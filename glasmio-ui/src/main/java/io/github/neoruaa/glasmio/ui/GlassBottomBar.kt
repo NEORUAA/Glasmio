@@ -126,13 +126,13 @@ internal val LocalLiquidTabScale = staticCompositionLocalOf { { 1f } }
 val CompactBottomControlIconSize = 28.dp
 
 /** Compact touch surface shared by the navigation material and the search control. */
-val CompactBottomControlSize = 48.dp
+val CompactBottomControlSize = 44.dp
 
 /** Resting height of the navigation material, excluding system insets. */
-val NavigationBarSurfaceHeight = 62.dp
+val NavigationBarSurfaceHeight = 58.dp
 
 private val ExpandedNavigationIconSize = 28.dp
-private val ExpandedNavigationItemHeight = 54.dp
+private val ExpandedNavigationItemHeight = 50.dp
 private val ExpandedNavigationItemMinWidth = 75.dp
 private val NavigationItemIconClearance = 4.dp
 
@@ -211,7 +211,7 @@ private fun <T> hasNativeShortTabs(items: List<GlasmioTabItem<T>>): Boolean {
         val maximumIntrinsicWidth = with(density) { 42.dp.toPx() }
         val symbolPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             typeface = android.graphics.Typeface.create(symbolTypeface, FontWeight.Medium.weight, false)
-            textSize = with(density) { 18.sp.toPx() }
+            textSize = with(density) { 16.sp.toPx() }
             fontFeatureSettings = "'ss16' 1"
         }
         items.all { item ->
@@ -729,7 +729,7 @@ fun <T> GlasmioNavigationBar(
                     morphSurfaceWidthPx(fullWidthPx, compactWidthPx, progress).roundToInt(),
                 )
                 val height = constraints.constrainHeight(lerp(
-                    62.dp.toPx(),
+                    NavigationBarSurfaceHeight.toPx(),
                     compactSize.toPx(),
                     progress,
                 ).roundToInt())
@@ -1256,7 +1256,7 @@ private fun <T> NavigationTabContent(
         contentDescription = item.contentDescription,
         tint = if (selected) selectedIconTint ?: colors.accent else colors.content,
         size = ExpandedNavigationIconSize,
-        fontSize = 18.sp,
+        fontSize = 16.sp,
         weight = FontWeight.Medium,
         fontFeatureSettings = "'ss16' 1",
         fitGlyphToBounds = false,
