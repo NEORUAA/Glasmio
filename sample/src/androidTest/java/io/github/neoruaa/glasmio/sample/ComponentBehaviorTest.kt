@@ -1810,6 +1810,8 @@ class SampleNavigationBehaviorTest {
         val previewButton = hasClickAction() and hasAnyAncestor(hasTestTag("catalog-materials-preview"))
         awaitDisplayed(previewButton).performTouchInput { click() }
         awaitDisplayed(hasText("Regular Small"))
+        awaitDisplayed(tab and hasContentDescription("Home")).assertIsSelected()
+        rule.onNode(tab and hasContentDescription("Search")).assertIsDisplayed()
         awaitDisplayed(hasContentDescription("Back") and hasClickAction()).performTouchInput { click() }
         awaitSampleHome()
         awaitDisplayed(previewButton)
@@ -1980,6 +1982,46 @@ class SampleNavigationBehaviorTest {
         rule.onNode(tab and hasContentDescription("Materials")).performClick().assertIsSelected()
         awaitDisplayed(hasText("Regular Small"))
         rule.onAllNodes(tab).assertCountEquals(5)
+    }
+
+    @Test fun tabSwitchRestoresItsLastPageAndTheDetailDrivesBottomBarScroll() {
+        awaitSampleHome()
+        openCatalogEntry("Lists")
+        awaitDisplayed(hasContentDescription("Show grid")).performClick()
+        val grid = hasTestTag("lists-demo-grid")
+        awaitDisplayed(grid).performTouchInput {
+            swipeUp(startY = height * 0.75f, endY = height * 0.3f, durationMillis = 400)
+        }
+        rule.waitUntil(10_000) { rule.onAllNodes(tab).fetchSemanticsNodes().size == 2 }
+        awaitDisplayed(tab and hasContentDescription("Home")).assertIsSelected().performTouchInput { click() }
+        rule.waitUntil(10_000) { rule.onAllNodes(tab).fetchSemanticsNodes().size == 5 }
+        awaitDisplayed(grid)
+        awaitDisplayed(hasContentDescription("Show list"))
+        awaitDisplayed(tab and hasContentDescription("Materials")).performClick()
+        awaitDisplayed(hasText("Regular Small"))
+        rule.onNode(hasText("Adaptive Glass") and hasClickAction()).performScrollTo().performClick()
+        awaitDisplayed(hasTestTag("adaptive-glass-block"))
+        awaitDisplayed(tab and hasContentDescription("Home")).performClick().assertIsSelected()
+        awaitDisplayed(hasContentDescription("Show list"))
+        awaitDisplayed(tab and hasContentDescription("Materials")).performClick()
+        awaitDisplayed(hasTestTag("adaptive-glass-block"))
+        awaitDisplayed(tab and hasContentDescription("Home")).performClick()
+        awaitDisplayed(hasContentDescription("Show list"))
+        awaitDisplayed(tab and hasContentDescription("Home")).assertIsSelected().performTouchInput { click() }
+        awaitSampleHome()
+        awaitDisplayed(tab and hasContentDescription("Materials")).performTouchInput { click() }
+        awaitDisplayed(hasTestTag("adaptive-glass-block"))
+        awaitDisplayed(tab and hasContentDescription("Home")).performTouchInput { click() }
+        awaitSampleHome()
+
+        awaitDisplayed(tab and hasContentDescription("Materials")).performTouchInput { click() }
+        awaitDisplayed(hasTestTag("adaptive-glass-block"))
+        awaitDisplayed(tab and hasContentDescription("Materials")).assertIsSelected().performTouchInput { click() }
+        awaitDisplayed(hasText("Regular Small"))
+        awaitDisplayed(tab and hasContentDescription("Home")).performTouchInput { click() }
+        awaitSampleHome()
+        awaitDisplayed(tab and hasContentDescription("Materials")).performTouchInput { click() }
+        awaitDisplayed(hasText("Regular Small"))
     }
 
     @Test fun toolbarMenuOpensAndClosesFromItsRealAnchor() {

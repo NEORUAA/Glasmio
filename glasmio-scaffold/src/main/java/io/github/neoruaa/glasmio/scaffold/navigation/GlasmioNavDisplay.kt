@@ -159,7 +159,7 @@ fun <T : Any> GlasmioNavDisplay(
             entryProvider = entryProvider,
         )
 
-    GlasmioNavDisplay(
+    GlasmioDecoratedNavDisplay(
         entries = entries,
         motion = motion,
         modifier = modifier,
@@ -224,7 +224,7 @@ fun <T : Any> GlasmioNavDisplay(
  * @see [rememberDecoratedNavEntries]
  */
 @Composable
-private fun <T : Any> GlasmioNavDisplay(
+fun <T : Any> GlasmioDecoratedNavDisplay(
     entries: List<NavEntry<T>>,
     motion: GlasmioNavHeaderMotion,
     modifier: Modifier = Modifier,
@@ -238,7 +238,7 @@ private fun <T : Any> GlasmioNavDisplay(
     AnimatedContentTransitionScope<Scene<T>>.(@NavigationEvent.SwipeEdge Int) -> ContentTransform =
         iosPredictivePopTransitionSpec(LocalLayoutDirection.current, LocalDensity.current.density),
     transitionEffects: NavDisplayTransitionEffects = IosNavigationTransitionEffects,
-    swipeBackEnabled: Boolean,
+    swipeBackEnabled: Boolean = true,
     retainedTabKeys: Set<Any> = emptySet(),
     onBack: () -> Unit,
 ) {
@@ -350,7 +350,8 @@ fun <T : Any> GlasmioNavDisplay(
         }
     }
     if (closingScene == null && isPopRef.previousKeys != currentContentKeys) {
-        isPopRef.isPop = isPop(isPopRef.previousKeys, currentContentKeys, retainedTabKeys)
+        isPopRef.isPop = isPop(isPopRef.previousKeys, currentContentKeys, retainedTabKeys) &&
+            motion.resolveOperation(isPopRef.previousKeys.last(), currentContentKeys.last(), true) != GlasmioNavigationOperation.Tab
         isPopRef.previousKeys = currentContentKeys
     }
     val isPop = isPopRef.isPop
@@ -358,7 +359,8 @@ fun <T : Any> GlasmioNavDisplay(
     // Set up Gesture Back tracking
     val previousScene = if (closingScene == null) sceneState.previousScenes.lastOrNull() else null
 
-    val hasPreviousScene = previousScene != null
+    val hasPreviousScene = previousScene != null && motion.resolveOperation(scene.entries.last().contentKey,
+        previousScene.entries.last().contentKey, true) != GlasmioNavigationOperation.Tab
     val swipe = remember { IosSwipeBackState() }
     val systemTracking = navigationEventState.transitionState is InProgress
     SideEffect { if (systemTracking) swipe.cancel() }
@@ -390,9 +392,7 @@ fun <T : Any> GlasmioNavDisplay(
         predictivePresentation && transitionState.currentState == currentScene -> transitionState.fraction
         else -> 0f
     }.coerceIn(0f, 1f)
-    val canSwipeBack = swipeBackEnabled && hasPreviousScene && onBack != null &&
-        motion.resolveOperation(scene.entries.last().contentKey,
-            previousScene?.entries?.last()?.contentKey ?: scene.entries.last().contentKey, true) != GlasmioNavigationOperation.Tab
+    val canSwipeBack = swipeBackEnabled && hasPreviousScene && onBack != null
     val currentCanSwipeBack by androidx.compose.runtime.rememberUpdatedState(canSwipeBack)
     val swipeModifier = Modifier.onGloballyPositioned { displayCoordinates[0] = it }.iosSwipeBack(
         enabled = swipeBackEnabled && onBack != null,
@@ -677,7 +677,8 @@ fun <T : Any> GlasmioNavDisplay(
                 val currentEntryKey = transition.currentState.entries.last().contentKey
                 val targetEntryKey = transition.targetState.entries.last().contentKey
                 val isSettled = transition.currentState == transition.targetState
-                val isTabTransition = currentEntryKey in retainedTabKeys && targetEntryKey in retainedTabKeys
+                val isTabTransition = (currentEntryKey in retainedTabKeys && targetEntryKey in retainedTabKeys) ||
+                    motion.resolveOperation(currentEntryKey, targetEntryKey, isPop) == GlasmioNavigationOperation.Tab
                 retainedScenes.forEach { (tabKey, tabScene) ->
                     key(tabKey) {
                         val active = tabKey == targetEntryKey || (!isSettled && tabKey == currentEntryKey)
@@ -719,7 +720,8 @@ fun <T : Any> GlasmioNavDisplay(
                                         } else if (isTabTransition && !isSettled) {
                                             // Outgoing tab stays opaque underneath to avoid a second full-screen
                                             // FP16 offscreen layer; incoming tab fades cleanly 0 -> 1 on top.
-                                            alpha = if (tabKey == targetEntryKey) tabAlphaState.value else 1f
+                                            alpha = if (tabKey == targetEntryKey && currentEntryKey in retainedTabKeys)
+                                                tabAlphaState.value else 1f
                                             translationX = 0f
                                         } else if (!isTabTransition && !isSettled) {
                                             val physical = presentedProgress()

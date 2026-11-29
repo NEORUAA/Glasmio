@@ -275,6 +275,26 @@ fun <T> GlasmioNavigationBar(
     onItemBoundsChanged: ((T, Rect) -> Unit)? = null,
     compactItem: GlasmioTabItem<T>? = null,
     onItemIconBoundsChanged: ((T, Rect) -> Unit)? = null,
+) = GlasmioNavigationBar(
+    items, selectedKey, onSelected, onReselect = null, onExpand, compactProgress, compactSize,
+    modifier, backdrop, onItemBoundsChanged, compactItem, onItemIconBoundsChanged,
+)
+
+/** [onReselect] handles taps and accessibility clicks on the already selected item. */
+@Composable
+fun <T> GlasmioNavigationBar(
+    items: List<GlasmioTabItem<T>>,
+    selectedKey: T,
+    onSelected: (T) -> Unit,
+    onReselect: ((T) -> Unit)?,
+    onExpand: () -> Unit,
+    compactProgress: State<Float>,
+    compactSize: Dp,
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop = LocalGlassBackdrop.current,
+    onItemBoundsChanged: ((T, Rect) -> Unit)? = null,
+    compactItem: GlasmioTabItem<T>? = null,
+    onItemIconBoundsChanged: ((T, Rect) -> Unit)? = null,
 ) {
     require(items.isNotEmpty())
     val compactState = remember(compactProgress) {
@@ -287,6 +307,8 @@ fun <T> GlasmioNavigationBar(
         derivedStateOf { compactState.value > 0f }
     }
     val onSelectedState = rememberUpdatedState(onSelected)
+    val onReselectState = rememberUpdatedState(onReselect)
+    val currentSelectedKey = rememberUpdatedState(selectedKey)
     val stableOnSelected: (T) -> Unit = remember {
         { key -> onSelectedState.value(key) }
     }
@@ -414,6 +436,7 @@ fun <T> GlasmioNavigationBar(
 
         val selectionMotion = remember(animationScope, tabItems.size, isLtr, density.density, indicatorHeightPx) {
             var touchAnchor = 0f
+            var pressedIndex = -1
             fun settlePlatter() {
                 animationScope.launch { offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f)) }
             }
@@ -429,11 +452,12 @@ fun <T> GlasmioNavigationBar(
                     selectionPressOrigin.value = compactState.value < 0.05f
                     val geometry = currentExpandedTabs.value
                     val logicalX = logicalTouchX(position)
-                    val center = geometry.center(touchedIndex(logicalX).toFloat())
+                    pressedIndex = touchedIndex(logicalX)
+                    val center = geometry.center(pressedIndex.toFloat())
                     touchAnchor = ((logicalX - center) / geometry.widthPx).coerceIn(-0.5f, 0.5f)
                     moveTo(center, geometry.widthPx)
                 },
-                onDragStopped = { position ->
+                onDragStopped = { position, isTap ->
                     val compact = compactState.value >= 0.74f
                     val target = if (compact) selectedIndexState.value else touchedIndex(logicalTouchX(position))
                     val geometry = currentExpandedTabs.value
@@ -442,6 +466,8 @@ fun <T> GlasmioNavigationBar(
                         onExpandState.value()
                     } else if (target != selectedItemIndexState.value) {
                         stableOnSelected(tabItemsState.value[target].key)
+                    } else if (isTap && pressedIndex == target) {
+                        onReselectState.value?.invoke(tabItemsState.value[target].key)
                     }
                     settlePlatter()
                 },
@@ -465,7 +491,9 @@ fun <T> GlasmioNavigationBar(
             { key ->
                 selectionPressOrigin.value = compactState.value < 0.05f
                 selectionMotion.press()
-                stableOnSelected(key)
+                val reselect = onReselectState.value
+                if (key == currentSelectedKey.value && reselect != null) reselect(key)
+                else stableOnSelected(key)
                 selectionMotion.release()
             }
         }

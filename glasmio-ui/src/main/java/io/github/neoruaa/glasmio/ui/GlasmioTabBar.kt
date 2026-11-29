@@ -250,7 +250,7 @@ fun <T> GlasmioTabBar(
                     touchAnchor = ((x - currentLefts[index]) / width).coerceIn(0f, 1f)
                     moveTo(currentCenters[index], width, tracking = true)
                 },
-                onDragStopped = { position ->
+                onDragStopped = { position, _ ->
                     val index = indexAt(currentLogicalX(position))
                     moveTo(currentCenters[index], currentWidths[index])
                     if (index != currentSelection) select(currentItems[index].key)

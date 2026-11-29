@@ -33,7 +33,7 @@ internal class NavigationTabMotion(
     private val heightPx: Float,
     private val dragCoordinateSpace: () -> LayoutCoordinates?,
     private val onDragStarted: NavigationTabMotion.(position: Offset) -> Unit,
-    private val onDragStopped: NavigationTabMotion.(position: Offset) -> Unit,
+    private val onDragStopped: NavigationTabMotion.(position: Offset, isTap: Boolean) -> Unit,
     private val onDragCancelled: NavigationTabMotion.() -> Unit,
     private val onDrag: NavigationTabMotion.(position: Offset, amount: Offset) -> Unit,
 ) {
@@ -84,6 +84,7 @@ internal class NavigationTabMotion(
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val downPosition = inTabCoordinates(down.position)
                 var previousX = downPosition.x
+                var tapCandidate = true
                 isDragging = true
                 try {
                     press()
@@ -91,10 +92,14 @@ internal class NavigationTabMotion(
                     while (isDragging) {
                         // The original finger owns the position and the release target.
                         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        if (tapCandidate && (change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                            tapCandidate = false
+                        }
                         if (change.changedToUpIgnoreConsumed()) {
                             if (change.isConsumed) break
                             isDragging = false
-                            onDragStopped(inTabCoordinates(change.position))
+                            val isTap = tapCandidate && change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis
+                            onDragStopped(inTabCoordinates(change.position), isTap)
                             release()
                             break
                         }

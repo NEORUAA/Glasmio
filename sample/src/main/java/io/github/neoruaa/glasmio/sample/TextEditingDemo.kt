@@ -1,5 +1,7 @@
 package io.github.neoruaa.glasmio.sample
 
+import androidx.compose.foundation.rememberScrollState
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -39,11 +41,14 @@ import io.github.neoruaa.glasmio.ui.GlasmioEditableText
 @Composable
 internal fun TextEditingDemo(value: MutableState<TextFieldValue>, padding: PaddingValues) {
     val colors = LocalGlassColors.current
+    val scroll = rememberScrollState()
+    BindSamplePageScroll(scroll)
     Box(Modifier.fillMaxSize().background(if (colors.isDark) Color.Black else Color.White)
         .padding(padding).consumeWindowInsets(padding).imePadding()) {
         GlasmioEditableText(
             value = value.value,
             onValueChange = { value.value = it },
+            scrollState = scroll,
             textStyle = IosTypography.body.copy(color = colors.content, lineHeight = 20.sp),
             singleLine = false,
             modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 16.dp)

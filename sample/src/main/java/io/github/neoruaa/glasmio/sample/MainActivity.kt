@@ -87,8 +87,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.core.view.WindowCompat
 import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.rememberDecoratedNavEntries
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
-import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioNavDisplay
+import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioDecoratedNavDisplay
 import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioNavHeaderMotion
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigation3.ui.NavDisplayTransitionEffects
@@ -341,23 +343,29 @@ private fun SampleNavigation(
         ),
     ) { topLevelRoutes.associateWith { sampleEntryKey(it) } }
     val retainedTopLevelKeys = remember(topLevelKeys) { topLevelKeys.values.toSet() }
-    val backStack = rememberSaveable(
-        saver = listSaver<SnapshotStateList<String>, String>(save = { it.toList() }, restore = { it.toMutableStateList() }),
-    ) { mutableStateListOf(topLevelKeys.getValue("Home")) }
-    val homeListState = rememberLazyListState()
-    val materialsListState = rememberLazyListState()
-    val settingsListState = rememberLazyListState()
-    val aboutListState = rememberLazyListState()
-    val rootListStates = remember(homeListState, materialsListState, settingsListState, aboutListState) {
-        mapOf("Home" to homeListState, "MaterialTab" to materialsListState, "SettingsTab" to settingsListState, "About" to aboutListState)
-    }
+    var selectedRoot by rememberSaveable { mutableStateOf("Home") }
+    val tabStacks = rememberSaveable(
+        saver = listSaver<Map<String, SnapshotStateList<String>>, String>(
+            save = { stacks -> topLevelRoutes.map { stacks.getValue(it).joinToString("\n") } },
+            restore = { saved ->
+                if (saved.size != topLevelRoutes.size) null else {
+                    val stacks = topLevelRoutes.zip(saved).associate { (tab, stack) -> tab to stack.split('\n').toMutableStateList() }
+                    stacks.takeIf { it.all { (tab, stack) -> stack.first() == topLevelKeys.getValue(tab) } }
+                }
+            },
+        ),
+    ) { topLevelRoutes.associateWith { mutableStateListOf(topLevelKeys.getValue(it)) } }
+    val activeStack = tabStacks.getValue(selectedRoot)
+    val currentKey by rememberUpdatedState(activeStack.last())
+    val currentRoute = rememberUpdatedState(currentKey.sampleRouteName())
+    val headerEntries = remember { mutableMapOf<String, SampleHeaderEntry>() }
+    fun headerEntry(key: String): SampleHeaderEntry = headerEntries.getOrPut(key, ::SampleHeaderEntry)
     var searchQuery by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var searchSourceBounds by remember { mutableStateOf<Rect?>(null) }
-    val currentRoute = rememberUpdatedState(backStack.lastOrNull()?.sampleRouteName())
     val searchTransition = rememberGlasmioSearchTransition(currentRoute.value == "Search")
     val navigationScrollState = rememberGlasmioNavigationScrollState(
-        listState = rootListStates[currentRoute.value] ?: homeListState,
-        enabled = currentRoute.value in topLevelRoutes,
+        scrollState = headerEntry(currentKey).pageScroll,
+        enabled = currentRoute.value != "Search",
     )
     val compactProgress = navigationScrollState.compactProgress
     val currentDark by rememberUpdatedState(dark)
@@ -373,46 +381,36 @@ private fun SampleNavigation(
     val currentDetachTrailingItem by rememberUpdatedState(detachTrailingItem)
     val currentOnDetachTrailingItem by rememberUpdatedState(onDetachTrailingItem)
     val navigate: (String) -> Unit = { route ->
-        if (backStack.lastOrNull()?.sampleRouteName() != route) {
-            backStack.add(sampleEntryKey(route))
-        }
+        val stack = tabStacks.getValue(selectedRoot)
+        if (stack.last().sampleRouteName() != route) stack.add(sampleEntryKey(route, selectedRoot))
     }
     val navigateBack: () -> Unit = {
-        if (backStack.size > 1) {
-            val target = backStack[backStack.lastIndex - 1].sampleRouteName()
-            backStack.removeAt(backStack.lastIndex)
-        }
+        val stack = tabStacks.getValue(selectedRoot)
+        if (stack.size > 1) stack.removeLast()
+        else selectedRoot = "Home"
     }
-    val selectTab: (String) -> Unit = { route ->
-        if (backStack.lastOrNull()?.sampleRouteName() != route) {
-            backStack.clear()
-            backStack.add(topLevelKeys.getValue("Home"))
-            if (route != "Home") backStack.add(topLevelKeys[route] ?: sampleEntryKey(route))
-        }
+    val selectTab: (String) -> Unit = { route -> if (route in topLevelRoutes) selectedRoot = route }
+    fun popSelectedTabToRoot() {
+        val stack = tabStacks.getValue(selectedRoot)
+        if (stack.size > 1) stack.subList(1, stack.size).clear()
     }
     val navigationBackdrop = rememberLayerBackdrop()
     val headerMotion = remember {
-        GlasmioNavHeaderMotion(backStack.last()) { from, to, pop ->
-            if ((from as? String)?.sampleRouteName() in topLevelRoutes && (to as? String)?.sampleRouteName() in topLevelRoutes) GlasmioNavigationOperation.Tab
+        GlasmioNavHeaderMotion(currentKey) { from, to, pop ->
+            if ((from as String).sampleTabOwner() != (to as String).sampleTabOwner()) GlasmioNavigationOperation.Tab
             else if (pop) GlasmioNavigationOperation.Pop else GlasmioNavigationOperation.Push
         }
     }
-    val headerEntries = remember { mutableMapOf<String, SampleHeaderEntry>() }
-    fun headerEntry(key: String): SampleHeaderEntry = headerEntries.getOrPut(key) {
-        SampleHeaderEntry()
-    }
     SideEffect {
         val frame = headerMotion.frame.value
-        headerEntries.keys.retainAll(backStack.toSet() + retainedTopLevelKeys + setOf(frame.fromEntryKey, frame.toEntryKey))
+        headerEntries.keys.retainAll(tabStacks.values.flatten().toSet() + setOf(frame.fromEntryKey, frame.toEntryKey))
     }
     val bottomBackdrop = rememberSharedGlassBackdrop(navigationBackdrop, navigationBackdrop)
     val adaptiveNavigation = rememberGlasmioAdaptiveNavigationState()
     val navigationLayout = glasmioNavigationLayout()
     val topTabs = navigationLayout == GlasmioNavigationLayout.TopTabs
     val currentTopTabs by rememberUpdatedState(topTabs)
-    val tabItems = sampleTabItems(currentRoute.value ?: "Home")
-    val selectedRoot = backStack.asReversed().firstOrNull { it.sampleRouteName() in topLevelRoutes }
-        ?.sampleRouteName() ?: "Home"
+    val tabItems = sampleTabItems(selectedRoot)
     val editingValue = rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue("Hello World"))
     }
@@ -444,7 +442,7 @@ private fun SampleNavigation(
             sourceBoundsInWindow = searchSourceBounds,
             results = { padding -> SearchResults(searchQuery.text, padding, navigate) },
         ) {
-            Box(Modifier.fillMaxSize().nestedScroll(navigationScrollState.nestedScrollConnection)) {
+            Box(Modifier.fillMaxSize()) {
                 GlasmioNavigationScaffold(
                     contentBackdrop = navigationBackdrop,
                     motion = headerMotion,
@@ -483,43 +481,24 @@ private fun SampleNavigation(
                 ) { headerPadding ->
                 CompositionLocalProvider(LocalSampleBodyPadding provides headerPadding) {
                 Box(Modifier.fillMaxSize()) {
-                    GlasmioNavDisplay(
-                        motion = headerMotion,
-                        backStack = backStack,
-                        modifier = Modifier.fillMaxSize(),
-                        retainedTabKeys = retainedTopLevelKeys,
-                        onBack = navigateBack,
-                        transitionSpec = {
-                            if (usesRootTabTransition()) rootTabTransition()
-                            else iosTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this)
-                        },
-                        popTransitionSpec = {
-                            if (usesRootTabTransition()) rootTabTransition()
-                            else iosPopTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this)
-                        },
-                        predictivePopTransitionSpec = { swipeEdge ->
-                            if (usesRootTabTransition()) rootTabTransition()
-                            else iosPredictivePopTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this, swipeEdge)
-                        },
-                        entryProvider = { entryKey ->
+                    val entryProvider: (String) -> NavEntry<String> = { entryKey ->
                             NavEntry(key = entryKey, contentKey = entryKey) {
                                 val route = entryKey.sampleRouteName()
-                                val entryListState = rootListStates[route] ?: rememberLazyListState()
                                 CompositionLocalProvider(LocalSampleHeaderEntry provides headerEntry(entryKey)) {
                                 val wallpaper = route in wallpaperRoutes
                                 val overlay: @Composable BoxScope.(LayerBackdrop) -> Unit = { source ->
-                                        val isTopLevel = route in topLevelRoutes
                                         val navigationInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                                        val bottomPadding = navigationInset + if (!currentTopTabs && (isTopLevel || route == "Search")) NavigationBarSurfaceHeight + 8.dp else 0.dp
+                                        val bottomPadding = navigationInset + if (!currentTopTabs) NavigationBarSurfaceHeight + 8.dp else 0.dp
                                         // Reuse GlasmioNavigationScaffold's navigationBackdrop directly for modal blur consumers
                                         // instead of nesting an extra full-screen LayerBackdrop inside every page.
                                         CompositionLocalProvider(LocalBlurBackdrop provides navigationBackdrop) {
-                                            Box(Modifier.fillMaxSize()) {
+                                            Box(Modifier.fillMaxSize().then(if (currentKey == entryKey)
+                                                Modifier.nestedScroll(navigationScrollState.nestedScrollConnection) else Modifier)) {
                                                 Box(Modifier.fillMaxSize()) {
                                                     if (route == "Adaptive Glass") {
                                                         AdaptiveGlassDemo(bottomPadding)
                                                     } else if (route == "Lists") {
-                                                        ListDemo()
+                                                        ListDemo(bottomPadding + 24.dp)
                                                     } else if (route == "Menus") {
                                                         MenusDemo(bottomPadding, currentDark, currentOnDark)
                                                     } else {
@@ -534,7 +513,6 @@ private fun SampleNavigation(
                                                             title = title,
                                                             bottomPadding = bottomPadding,
                                                             wallpaper = source.takeIf { wallpaper },
-                                                            listState = entryListState,
                                                             alwaysCompact = route == "Text Editing",
                                                             topPaddingAdjustment = if (currentTopTabs && route == "Search")
                                                                 GlasmioAdaptiveNavigationDefaults.SearchTopPadding + 56.dp - 72.dp else 0.dp,
@@ -596,6 +574,37 @@ private fun SampleNavigation(
                                 }
                                 }
                             }
+                    }
+                    // Decorate every stack independently so parked pages keep their saveable state.
+                    val tabEntries = topLevelRoutes.associateWith { tab ->
+                        key(tab) {
+                            rememberDecoratedNavEntries(
+                                backStack = tabStacks.getValue(tab),
+                                entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+                                entryProvider = entryProvider,
+                            )
+                        }
+                    }
+                    val selectedEntries = tabEntries.getValue(selectedRoot)
+                    val activeEntries = if (selectedRoot == "Home") selectedEntries
+                        else listOf(tabEntries.getValue("Home").last()) + selectedEntries
+                    GlasmioDecoratedNavDisplay<String>(
+                        motion = headerMotion,
+                        entries = activeEntries,
+                        modifier = Modifier.fillMaxSize(),
+                        retainedTabKeys = retainedTopLevelKeys,
+                        onBack = navigateBack,
+                        transitionSpec = {
+                            if (usesRootTabTransition()) rootTabTransition()
+                            else iosTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this)
+                        },
+                        popTransitionSpec = {
+                            if (usesRootTabTransition()) rootTabTransition()
+                            else iosPopTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this)
+                        },
+                        predictivePopTransitionSpec = { swipeEdge ->
+                            if (usesRootTabTransition()) rootTabTransition()
+                            else iosPredictivePopTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this, swipeEdge)
                         },
                     )
                 }
@@ -603,11 +612,12 @@ private fun SampleNavigation(
                 }
                 val activeRoute = currentRoute.value
                 val searchMorph = searchTransition.progressState.value.coerceIn(0f, 1f)
-                if (!topTabs && activeRoute != null && (activeRoute in topLevelRoutes || searchMorph > 0f)) {
+                if (!topTabs && activeRoute != null && (activeRoute != "Search" || searchMorph > 0f)) {
                     GlasmioBackdropProvider(bottomBackdrop) {
                         SampleBottomBar(
-                            selected = activeRoute,
+                            selected = if (activeRoute == "Search") "Search" else selectedRoot,
                             onSelected = selectTab,
+                            onReselect = { tab -> if (tab == selectedRoot) popSelectedTabToRoot() },
                             onSearch = { navigate("Search") },
                             detachTrailingItem = detachTrailingItem,
                             onItemBoundsChanged = { key, bounds -> if (key == "Search") searchSourceBounds = bounds },
@@ -685,10 +695,10 @@ private fun SampleSidebar(
     }
 }
 
-private fun Scene<String>.sampleRoute(): String? = entries.lastOrNull()?.contentKey?.let { (it as? String)?.sampleRouteName() }
+private fun Scene<String>.sampleTab(): String? = (entries.lastOrNull()?.contentKey as? String)?.sampleTabOwner()
 
 private fun AnimatedContentTransitionScope<Scene<String>>.usesRootTabTransition(): Boolean =
-    initialState.sampleRoute() in topLevelRoutes && targetState.sampleRoute() in topLevelRoutes
+    initialState.sampleTab() != targetState.sampleTab()
 
 private fun AnimatedContentTransitionScope<Scene<String>>.rootTabTransition(): ContentTransform =
     fadeIn() togetherWith fadeOut()
@@ -723,6 +733,7 @@ private fun SamplePinnedPage(
     content: @Composable (SamplePageLayout) -> Unit,
 ) {
     val state = listState ?: rememberLazyListState()
+    if (!alwaysCompact) BindSamplePageScroll(state)
     // The title collapses on a breakpoint; the top bar material keeps tracking the scroll offset.
     val collapseProgress = if (alwaysCompact) {
         remember { mutableFloatStateOf(1f) }
@@ -798,6 +809,7 @@ private fun DemoList(layout: SamplePageLayout, content: LazyListScope.() -> Unit
 private fun SampleBottomBar(
     selected: String,
     onSelected: (String) -> Unit,
+    onReselect: (String) -> Unit,
     onSearch: () -> Unit,
     backdrop: Backdrop,
     compactProgress: State<Float>,
@@ -813,6 +825,7 @@ private fun SampleBottomBar(
         trailingItem = GlasmioTabItem("Search", "Search", SfSymbol.Search),
         selectedKey = selected,
         onSelected = { key -> if (key == "Search") onSearch() else onSelected(key) },
+        onReselect = onReselect,
         onExpand = onExpand,
         compactProgress = compactProgress,
         compactSize = CompactBottomControlSize,
@@ -1350,7 +1363,7 @@ private fun NavigationDemo(layout: SamplePageLayout) {
 }
 
 @Composable
-private fun ListDemo() {
+private fun ListDemo(bottomPadding: Dp) {
     var reordered by remember { mutableStateOf(listOf("First", "Second", "Third")) }
     var grid by rememberSaveable { mutableStateOf(false) }
     var entries by remember { mutableStateOf((1..24).toList()) }
@@ -1378,6 +1391,7 @@ private fun ListDemo() {
     }
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
+    BindSamplePageScroll(if (grid) gridState else listState)
     val collapseProgress = if (grid) rememberGlasmioHeaderCollapse(gridState) else rememberGlasmioHeaderCollapse(listState)
     val edgeProgress = if (grid) rememberGlasmioHeaderScrollEdge(gridState) else rememberGlasmioHeaderScrollEdge(listState)
     val headerEntry = LocalSampleHeaderEntry.current
@@ -1397,7 +1411,7 @@ private fun ListDemo() {
     val headerPadding = LocalSampleBodyPadding.current
     GlasmioPageBody(
         PaddingValues(start = IosPageHorizontalPadding, top = headerPadding.calculateTopPadding(), end = IosPageHorizontalPadding,
-            bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp),
+            bottom = bottomPadding),
         topBarBlurProgress = edgeProgress,
     ) { padding ->
         GlasmioPullToRefreshBox(
@@ -1411,6 +1425,7 @@ private fun ListDemo() {
                     columns = GridCells.Adaptive(150.dp),
                     state = gridState,
                     modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge()
+                        .testTag("lists-demo-grid")
                         .consumeWindowInsets(padding),
                     contentPadding = glasmioHorizontalContentPadding(padding),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

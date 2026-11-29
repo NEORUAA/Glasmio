@@ -90,7 +90,7 @@ class NavigationTabMotionTest {
         heightPx = 54f,
         dragCoordinateSpace = { null },
         onDragStarted = {},
-        onDragStopped = {},
+        onDragStopped = { _, _ -> },
         onDragCancelled = {},
         onDrag = { _, _ -> },
     )

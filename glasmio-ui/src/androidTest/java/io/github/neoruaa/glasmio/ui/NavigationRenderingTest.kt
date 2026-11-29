@@ -2873,6 +2873,8 @@ half4 main(half4 src, half4 dst) {
         val direction = mutableStateOf(LayoutDirection.Ltr)
         val compact = mutableFloatStateOf(0f)
         val requests = mutableListOf<String>()
+        val reselections = mutableListOf<String>()
+        val handleReselect = mutableStateOf(false)
         val itemBounds = mutableMapOf<String, Rect>()
         var barBounds = Rect.Zero
         var expansions = 0
@@ -2883,6 +2885,7 @@ half4 main(half4 src, half4 dst) {
                         items = items,
                         selectedKey = selected.value,
                         onSelected = { requests += it; selected.value = it },
+                        onReselect = if (handleReselect.value) ({ key -> reselections += key }) else null,
                         onExpand = { expansions++ },
                         compactProgress = compact,
                         compactSize = 48.dp,
@@ -2924,7 +2927,19 @@ half4 main(half4 src, half4 dst) {
             compose.onNodeWithContentDescription("Search").performClick()
             compose.runOnIdle { assertEquals(listOf("more", "search"), requests) }
         }
-        compose.runOnIdle { compact.floatValue = 1f; requests.clear() }
+        compose.runOnIdle { handleReselect.value = true; requests.clear() }
+        val currentCenter = center("search")
+        val neighborCenter = center("more")
+        bar.performTouchInput { down(currentCenter); moveTo(neighborCenter); moveTo(currentCenter); up() }
+        bar.performTouchInput { down(currentCenter); advanceEventTime(1_000); up() }
+        compose.runOnIdle { assertTrue(reselections.isEmpty()) }
+        bar.performTouchInput { click(currentCenter) }
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("search", "search"), reselections)
+            assertTrue(requests.isEmpty())
+            compact.floatValue = 1f
+        }
         bar.performTouchInput { click() }
         compose.runOnIdle {
             assertEquals("Compact input still expands the bar", 1, expansions)

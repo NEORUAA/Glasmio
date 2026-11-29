@@ -356,6 +356,26 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
     compactSize: Dp = CompactBottomControlSize,
     backdrop: Backdrop = LocalGlassBackdrop.current,
     onItemBoundsChanged: ((T, Rect) -> Unit)? = null,
+) = GlasmioNavigationBarWithTrailingItem(
+    items, trailingItem, selectedKey, onSelected, onReselect = null, onExpand, compactProgress,
+    modifier, detachTrailingItem, compactSize, backdrop, onItemBoundsChanged,
+)
+
+/** [onReselect] observes a tap on the already selected navigation tab. */
+@Composable
+fun <T> GlasmioNavigationBarWithTrailingItem(
+    items: List<GlasmioTabItem<T>>,
+    trailingItem: GlasmioTabItem<T>,
+    selectedKey: T,
+    onSelected: (T) -> Unit,
+    onReselect: ((T) -> Unit)?,
+    onExpand: () -> Unit,
+    compactProgress: State<Float>,
+    modifier: Modifier = Modifier,
+    detachTrailingItem: Boolean = true,
+    compactSize: Dp = CompactBottomControlSize,
+    backdrop: Backdrop = LocalGlassBackdrop.current,
+    onItemBoundsChanged: ((T, Rect) -> Unit)? = null,
 ) {
     require(items.isNotEmpty()) { "At least one main navigation item is required." }
     require(items.none { it.key == trailingItem.key }) { "The trailing item key must be unique." }
@@ -384,6 +404,7 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                     items = mainItems,
                     selectedKey = selectedKey,
                     onSelected = onSelected,
+                    onReselect = onReselect,
                     onExpand = onExpand,
                     compactProgress = compactProgress,
                     compactSize = compactSize,
