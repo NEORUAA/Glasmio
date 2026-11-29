@@ -7,6 +7,7 @@ import io.github.neoruaa.glasmio.icons.*
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -242,6 +243,27 @@ private fun morphSurfaceWidthPx(
 
 private fun compactIndicatorVisibility(compactProgress: Float): Float {
     return (1f - compactProgress).coerceIn(0f, 1f)
+}
+
+internal fun navigationPlatterPressScale(
+    expandedWidth: Float,
+    expandedHeight: Float,
+    compactSize: Float,
+    compactProgress: Float,
+    pressProgress: Float,
+): Float {
+    fun liftPoints(shortDimension: Float, longDimension: Float): Float =
+        if (longDimension < 120f) 16f else 16f - 12f * ((shortDimension - 44f) / 116f).coerceIn(0f, 1f)
+
+    val expandedLength = maxOf(expandedWidth, expandedHeight)
+    val expandedLift = liftPoints(minOf(expandedWidth, expandedHeight), expandedLength)
+    val compactLift = liftPoints(compactSize, compactSize)
+    val progress = compactProgress.coerceIn(0f, 1f)
+    val liftProgress = progress * progress * (3f - 2f * progress)
+    // Normalize against the moving contour, including its overshoot, so the press
+    // displacement follows the same geometry on both sides of the endpoint.
+    val length = lerp(expandedLength, compactSize, compactProgress)
+    return navigationPressScale(length, lerp(expandedLift, compactLift, liftProgress), pressProgress)
 }
 
 internal fun compactIconLateProgress(compactProgress: Float): Float {
@@ -581,14 +603,9 @@ fun <T> GlasmioNavigationBar(
             { (1f - compactState.value).coerceIn(0f, 1f) }
         }
         val pressProgressState = selectionMotion.pressProgressState
-        val platterPuff = remember { Animatable(0f, .001f) }
-        val flexWidth = if (compactMode) compactWidthPx else fullWidthPx
-        val flexHeight = with(density) { (if (compactMode) compactSize else NavigationBarSurfaceHeight).toPx() }
-        val flexShortDimension = minOf(flexWidth, flexHeight) / density.density
-        val flexLongDimension = maxOf(flexWidth, flexHeight) / density.density
-        val flexSizeProgress = if (flexLongDimension < 120f) 0f else ((flexShortDimension - 44f) / 116f).coerceIn(0f, 1f)
-        val flexSpringProgress = if (flexLongDimension < 120f) 0f else ((flexLongDimension - 44f) / 116f).coerceIn(0f, 1f)
-        val puffLiftPoints = 16f - 12f * flexSizeProgress
+        val expandedWidth = fullWidthPx / density.density
+        val platterLength = if (compactMode) compactSize.value else maxOf(expandedWidth, NavigationBarSurfaceHeight.value)
+        val flexSpringProgress = if (platterLength < 120f) 0f else ((platterLength - 44f) / 116f).coerceIn(0f, 1f)
         val puffPressSpring = remember(flexSpringProgress) {
             val response = .262 + (.314 - .262) * flexSpringProgress
             spring<Float>(.625f, (4.0 * PI * PI / (response * response)).toFloat(), .001f)
@@ -598,11 +615,14 @@ fun <T> GlasmioNavigationBar(
             spring<Float>(lerp(.375f, .6f, flexSpringProgress),
                 (4.0 * PI * PI / (response * response)).toFloat(), .001f)
         }
-        LaunchedEffect(interactiveHighlight.isPressed, puffPressSpring, puffReleaseSpring) {
-            val pressed = interactiveHighlight.isPressed
-            platterPuff.animateTo(if (pressed) 1f else 0f,
-                if (pressed) puffPressSpring else puffReleaseSpring)
-        }
+        // Keep the in-flight spring running when only the platter's layout changes.
+        val pressed = interactiveHighlight.isPressed
+        val platterPuff = animateFloatAsState(
+            targetValue = if (pressed) 1f else 0f,
+            animationSpec = if (pressed) puffPressSpring else puffReleaseSpring,
+            visibilityThreshold = .001f,
+            label = "Navigation platter press",
+        )
         val selectedIconColorFilterState: State<ColorFilter> = remember(
             compactState,
             selectionPressProgressState,
@@ -644,10 +664,15 @@ fun <T> GlasmioNavigationBar(
         val selectedContentLateScaleProvider: () -> Float = remember {
             { 1f }
         }
-        val panelPressScale = remember(platterPuff, puffLiftPoints, flexLongDimension) {
+        val panelPressScale = remember(platterPuff, compactProgress, expandedWidth, compactSize) {
             derivedStateOf {
-                // UIKit animates the platter's outermost layer independently from its lens.
-                1f + puffLiftPoints * platterPuff.value / flexLongDimension.coerceAtLeast(1f)
+                navigationPlatterPressScale(
+                    expandedWidth = expandedWidth,
+                    expandedHeight = NavigationBarSurfaceHeight.value,
+                    compactSize = compactSize.value,
+                    compactProgress = compactProgress.value,
+                    pressProgress = platterPuff.value,
+                )
             }
         }
         val pressLayerBlock: GraphicsLayerScope.() -> Unit = remember(panelPressScale) {

@@ -81,6 +81,21 @@ class NavigationTabMotionTest {
         assertTrue("The lens narrows and grows taller when coming to rest", recoiled)
     }
 
+    @Test
+    fun platterPressScalePreservesBothEndpointsAndCrossesThemContinuously() {
+        fun scale(compactProgress: Float, pressProgress: Float) =
+            navigationPlatterPressScale(280f, 58f, 44f, compactProgress, pressProgress)
+
+        assertEquals(1f + 16f / 44f, scale(1f, 1f), .00001f)
+        assertEquals(1f + (16f - 12f * 14f / 116f) / 280f, scale(0f, 1f), .00001f)
+        for (endpoint in listOf(0f, 1f)) {
+            val scaleAtEndpoint = scale(endpoint, -.05f)
+            assertTrue(scaleAtEndpoint < 1f)
+            assertEquals(scaleAtEndpoint, scale(endpoint - .0001f, -.05f), .00002f)
+            assertEquals(scaleAtEndpoint, scale(endpoint + .0001f, -.05f), .00002f)
+        }
+    }
+
     private fun motion(isTopBar: Boolean = false) = NavigationTabMotion(
         animationScope = CoroutineScope(Job().apply { cancel() }),
         isTopBar = isTopBar,
