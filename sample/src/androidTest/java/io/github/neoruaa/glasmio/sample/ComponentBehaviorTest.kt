@@ -1892,6 +1892,7 @@ class SampleNavigationBehaviorTest {
         rule.onNodeWithContentDescription("Search").performClick()
         val editor = SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)
         val input = awaitDisplayed(editor)
+        rule.onNode(hasContentDescription("Back") and hasClickAction()).assertDoesNotExist()
         val screen = rule.onRoot().fetchSemanticsNode().boundsInRoot
         val inputBounds = input.fetchSemanticsNode().boundsInRoot
         assertTrue("Search must float in the lower half of the screen", inputBounds.top > screen.height * 0.4f)
@@ -1906,6 +1907,25 @@ class SampleNavigationBehaviorTest {
         rule.onNodeWithContentDescription("Search").performClick()
         awaitDisplayed(editor).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
         rule.onNodeWithContentDescription("Cancel").performClick()
+    }
+
+    @Test fun catalogSearchRemainsADetailWithAToolbarBackButton() {
+        awaitSampleHome()
+        openCatalogEntry("Search")
+        awaitDisplayed(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))
+        awaitDisplayed(hasContentDescription("Back") and hasClickAction())
+    }
+
+    @Test fun siblingComponentsUseTabMotionButTheirBackUsesPageMotion() {
+        val home = sampleEntryKey("Home")
+        val lists = sampleEntryKey("Lists", "Home", level = 1)
+        val menus = sampleEntryKey("Menus", "Home", level = 1)
+        val search = sampleEntryKey("Search", "Home", level = 2)
+        assertTrue(sampleUsesTabTransition(lists, menus))
+        assertTrue(sampleUsesTabTransition("Lists#Home#legacy-entry", menus))
+        assertTrue(sampleUsesTabTransition(menus, sampleEntryKey("SettingsTab")))
+        assertFalse(sampleUsesTabTransition(lists, search))
+        assertFalse(sampleUsesTabTransition(menus, home))
     }
 
     @Test fun floatingSearchFindsDescriptionsAndKeepsOriginalRoutes() {
@@ -2159,6 +2179,20 @@ class SampleNavigationBehaviorTest {
             initial.save(context)
             rule.activityRule.scenario.recreate()
         }
+    }
+
+    @Test fun headerTitleUsesThePageStyleBeforeItsScrollStateIsBound() {
+        val home = SampleHeaderEntry(alwaysCompact = false)
+        val compact = SampleHeaderEntry(alwaysCompact = true)
+        val homeHeader = home.scroll
+        assertEquals(0f, homeHeader.collapseProgress(), 0f)
+        assertEquals(1f, compact.scroll.collapseProgress(), 0f)
+
+        val scrolledProgress = mutableFloatStateOf(1f)
+        home.collapseProgress = scrolledProgress
+        assertEquals(1f, homeHeader.collapseProgress(), 0f)
+        scrolledProgress.floatValue = 0f
+        assertEquals(0f, homeHeader.collapseProgress(), 0f)
     }
 
     @Test fun settingsScrollShowsTheCenteredTitleAndSurvivesRootTabSwitches() {

@@ -2804,6 +2804,7 @@ half4 main(half4 src, half4 dst) {
         val selected = mutableStateOf(library.key)
         val direction = mutableStateOf(LayoutDirection.Ltr)
         val requests = mutableListOf<String>()
+        val reselections = mutableListOf<String>()
         var sidebarRequests = 0
         compose.setContent {
             GlasmioTheme(appearance = GlassAppearance(reduceTransparency = true)) {
@@ -2812,6 +2813,7 @@ half4 main(half4 src, half4 dst) {
                         items = listOf(library, GlasmioTabItem("long", "Longer tab label", SfSymbol.MusicNoteList)),
                         selectedKey = selected.value,
                         onSelected = { requests += it; selected.value = it },
+                        onReselect = { reselections += it },
                         onSearchClick = { requests += "search"; selected.value = "search" },
                         searchKey = "search",
                         onSidebarToggle = { sidebarRequests++ },
@@ -2830,6 +2832,7 @@ half4 main(half4 src, half4 dst) {
                 direction.value = layoutDirection
                 selected.value = library.key
                 requests.clear()
+                reselections.clear()
             }
             val target = center("Longer tab label")
             val search = center("Search")
@@ -2853,6 +2856,10 @@ half4 main(half4 src, half4 dst) {
             bar.performTouchInput { down(target); up() }
             compose.runOnIdle { assertEquals(listOf("long"), requests) }
             val dragStart = center("Longer tab label")
+            bar.performTouchInput { down(dragStart); moveTo(search); moveTo(dragStart); up() }
+            compose.runOnIdle { assertTrue(reselections.isEmpty()) }
+            bar.performTouchInput { click(dragStart) }
+            compose.runOnIdle { assertEquals(listOf("long"), reselections) }
             bar.performTouchInput { down(dragStart); moveTo(search); up() }
             compose.runOnIdle { assertEquals(listOf("long", "search"), requests) }
             val sidebar = center("Show Sidebar")

@@ -2,6 +2,7 @@ package io.github.neoruaa.glasmio.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -145,6 +146,26 @@ fun <T> GlasmioTabBar(
     sidebarToggleLabel: String = "Show Sidebar",
     backdrop: Backdrop = LocalGlassBackdrop.current,
     onSearchBoundsChanged: ((Rect) -> Unit)? = null,
+) = GlasmioTabBar(
+    items, selectedKey, onSelected, onReselect = null, onSearchClick, searchKey, modifier,
+    searchLabel, onSidebarToggle, sidebarToggleLabel, backdrop, onSearchBoundsChanged,
+)
+
+/** [onReselect] handles a tap or accessibility click on the already selected tab. */
+@Composable
+fun <T> GlasmioTabBar(
+    items: List<GlasmioTabItem<T>>,
+    selectedKey: T,
+    onSelected: (T) -> Unit,
+    onReselect: ((T) -> Unit)?,
+    onSearchClick: () -> Unit,
+    searchKey: T,
+    modifier: Modifier = Modifier,
+    searchLabel: String = "Search",
+    onSidebarToggle: (() -> Unit)? = null,
+    sidebarToggleLabel: String = "Show Sidebar",
+    backdrop: Backdrop = LocalGlassBackdrop.current,
+    onSearchBoundsChanged: ((Rect) -> Unit)? = null,
 ) {
     require(items.none { it.key == searchKey }) { "The search key must not duplicate a tab key" }
     require(items.map { it.key }.distinct().size == items.size) { "Duplicate tab keys" }
@@ -167,6 +188,7 @@ fun <T> GlasmioTabBar(
     val selectedIndex = tabs.indexOfFirst { it.key == selectedKey }
     val currentItems by rememberUpdatedState(tabs)
     val currentSelection by rememberUpdatedState(selectedIndex)
+    val reselect by rememberUpdatedState(onReselect)
     val select by rememberUpdatedState<(T) -> Unit> { key ->
         if (key == searchKey) onSearchClick() else onSelected(key)
     }
@@ -235,6 +257,7 @@ fun <T> GlasmioTabBar(
         val dragOffset = remember { Animatable(0f) }
         val animation = remember(scope, tabs.size, isLtr, density.density) {
             var touchAnchor = .5f
+            var pressedIndex = -1
             NavigationTabMotion(
                 animationScope = scope,
                 isTopBar = true,
@@ -246,14 +269,16 @@ fun <T> GlasmioTabBar(
                 onDragStarted = { position ->
                     val x = currentLogicalX(position)
                     val index = indexAt(x)
+                    pressedIndex = index
                     val width = currentWidths[index]
                     touchAnchor = ((x - currentLefts[index]) / width).coerceIn(0f, 1f)
                     moveTo(currentCenters[index], width, tracking = true)
                 },
-                onDragStopped = { position, _ ->
+                onDragStopped = { position, isTap ->
                     val index = indexAt(currentLogicalX(position))
                     moveTo(currentCenters[index], currentWidths[index])
                     if (index != currentSelection) select(currentItems[index].key)
+                    else if (isTap && index == pressedIndex) reselect?.invoke(currentItems[index].key)
                     scope.launch { dragOffset.animateTo(0f, spring(1f, 300f, .5f)) }
                 },
                 onDragCancelled = {
@@ -293,32 +318,37 @@ fun <T> GlasmioTabBar(
             }
         }
         val onUserSelected: (T) -> Unit = remember(animation) {
-            { key -> animation.press(); select(key); animation.release() }
+            { key ->
+                animation.press()
+                val onReselect = reselect
+                if (onReselect != null && currentItems.getOrNull(currentSelection)?.key == key) onReselect(key)
+                else select(key)
+                animation.release()
+            }
         }
 
         fun panelOffset(): Float {
             val fraction = (dragOffset.value / surfaceWidthPx).coerceIn(-1f, 1f)
             return paddingPx * fraction.sign * EaseOut.transform(abs(fraction))
         }
-        val highlight = remember(scope, animation, surfaceWidthPx, isLtr) {
-            InteractiveHighlight(scope) { size, _ ->
-                val center = animation.centerPx
-                Offset((if (isLtr) paddingPx + center else surfaceWidthPx - paddingPx - center) + panelOffset(),
-                    size.height / 2f)
-            }
+        val highlightCenterX by rememberUpdatedState<() -> Float> {
+            val center = animation.centerPx
+            (if (isLtr) paddingPx + center else surfaceWidthPx - paddingPx - center) + panelOffset()
+        }
+        val highlight = remember(scope, animation) {
+            InteractiveHighlight(scope) { size, _ -> Offset(highlightCenterX(), size.height / 2f) }
         }
         LaunchedEffect(highlight, isInteractive) { if (!isInteractive) highlight.cancelPress() }
-        val puff = remember { Animatable(0f, .001f) }
         val longDimension = with(density) { surfaceWidthPx.toDp().value }.coerceAtLeast(44f)
         val springProgress = if (longDimension < 120f) 0f else ((longDimension - 44f) / 116f).coerceIn(0f, 1f)
-        LaunchedEffect(highlight.isPressed, springProgress) {
-            val pressed = highlight.isPressed
+        val pressed = highlight.isPressed
+        val puffSpring = remember(pressed, springProgress) {
             val response = if (pressed) .262 + (.314 - .262) * springProgress
                 else .4 + (.36 - .4) * springProgress
             val damping = if (pressed) .625f else .375f + .225f * springProgress
-            puff.animateTo(if (pressed) 1f else 0f,
-                spring(damping, (4.0 * PI * PI / (response * response)).toFloat(), .001f))
+            spring<Float>(damping, (4.0 * PI * PI / (response * response)).toFloat(), .001f)
         }
+        val puff = animateFloatAsState(if (pressed) 1f else 0f, puffSpring, .001f, "Top tabs press")
         fun panelScale() = 1f + 16f * puff.value / longDimension
         val panelTransform = Modifier.graphicsLayer {
             translationX = panelOffset()

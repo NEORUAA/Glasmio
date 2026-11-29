@@ -474,24 +474,30 @@ private fun GlasmioTopNavigationSlot(
         // side actions make that unsafe, clamp only the centered origin to the
         // remaining safe interval; do not center it inside the whole asymmetric
         // interval, which would push it much farther than the actions require.
-        val centeredOriginPx = (with(density) { maxWidth.toPx() } - renderedWidthPx) / 2f
-        val maxOriginPx = (with(density) { maxWidth.toPx() } - endBound - renderedWidthPx).coerceAtLeast(startBound)
+        val viewportWidthPx = with(density) { maxWidth.toPx() }
+        val centeredOriginPx = (viewportWidthPx - renderedWidthPx) / 2f
+        val maxOriginPx = (viewportWidthPx - endBound - renderedWidthPx).coerceAtLeast(startBound)
         val originPx = centeredOriginPx.coerceIn(startBound, maxOriginPx)
-        val presentedOrigin = animateFloatAsState(
-            targetValue = originPx,
+        val presentedCenter = animateFloatAsState(
+            targetValue = originPx + renderedWidthPx / 2f,
             animationSpec = GlasmioHeaderCollapseDefaults.Spring,
-            label = "TopTabsOrigin",
+            label = "TopTabsCenter",
         )
-        val availableWidth = with(density) { renderedWidthPx.toDp() }
+        val presentedWidth by animateFloatAsState(
+            targetValue = renderedWidthPx,
+            animationSpec = GlasmioHeaderCollapseDefaults.Spring,
+            label = "TopTabsWidth",
+        )
+        val widthPx = presentedWidth.coerceIn(0f, viewportWidthPx)
+        val availableWidth = with(density) { widthPx.toDp() }
         if (availableWidth >= 44.dp) {
             CompositionLocalProvider(LocalGlasmioTabBarPresentation provides
                 (adaptive?.tabPresentation ?: LocalGlasmioTabBarPresentation.current)) {
                 Box(
                     Modifier.fillMaxHeight()
                         .width(availableWidth)
-                        // Read the spring during placement so sliding the tabs does not
-                        // recompose the page or rebuild its glass/content layers.
-                        .offset { IntOffset(presentedOrigin.value.roundToInt(), 0) },
+                        // Keep width changes centered on the presented position.
+                        .offset { IntOffset((presentedCenter.value - widthPx / 2f).roundToInt(), 0) },
                     contentAlignment = Alignment.Center,
                 ) {
                     content(availableWidth)
