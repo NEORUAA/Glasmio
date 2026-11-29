@@ -178,18 +178,11 @@ fun BottomNavigationContact(
                     opticalCenter = {
                         contact.referenceCenter() - (renderedLensSurface.value?.bounds?.topLeft ?: Offset.Zero)
                     },
-                    pressGlow = {
+                    sampledPressHighlight = {
                         val surface = renderedLensSurface.value
                         val transform = renderedLensTransform.value
                         if (surface != null && transform != null)
-                            contact.sampledPressHighlight(surface.bounds.topLeft, transform)?.highlight else null
-                    },
-                    pressGlowBounds = { size ->
-                        val surface = renderedLensSurface.value
-                        val transform = renderedLensTransform.value
-                        if (surface != null && transform != null)
-                            contact.sampledPressHighlight(surface.bounds.topLeft, transform)?.bounds ?: Rect(Offset.Zero, size)
-                        else Rect(Offset.Zero, size)
+                            contact.sampledPressHighlight(surface.bounds.topLeft, transform) else null
                     },
                     pressOverlay = {
                         if (contact.surface.value != null) {
@@ -462,7 +455,7 @@ class BottomControlContact(
             // only depends on capsule geometry and smoothness. Retain its lazy path.
             val native = cachedContactShape?.nativeUnion?.takeIf {
                 localFirst == cachedFirst && localSecond == cachedSecond && nativeSmoothness == cachedNativeSmoothness
-            } ?: nativeSmoothness?.let { NavigationNativeUnion.create(localFirst, localSecond, it) }
+            } ?: nativeSmoothness?.let { NavigationNativeUnion.create(localFirst, localSecond, it, allowOffAxisDrag = true) }
             if (native != null) LiquidContactShape(native.first, native.second ?: native.first, native.smoothness)
                 .withNativeUnion(native)
             else localSecond?.let { liquidContactShape(localFirst, it, contactDistance, includeDisconnected = true)
@@ -523,14 +516,15 @@ class BottomControlContact(
     internal fun sampledPressHighlight(origin: Offset, transform: BottomContactLensTransform? = null): SampledPressHighlight? {
         val active = members.maxByOrNull { it.pressHighlight().glowProgress } ?: return null
         val press = active.pressHighlight()
-        val bounds = active.capsule()?.bounds ?: return null
+        val capsule = active.capsule() ?: return null
+        val bounds = capsule.bounds
         val point = bounds.topLeft + Offset(bounds.width * press.position.x, bounds.height * press.position.y)
         val projectedBounds = transform?.bounds(bounds) ?: bounds
         val projectedPoint = transform?.point(point) ?: point
         val local = projectedPoint - projectedBounds.topLeft
         return SampledPressHighlight(press.copy(position = Offset(
             local.x / projectedBounds.width.coerceAtLeast(1f), local.y / projectedBounds.height.coerceAtLeast(1f))),
-            projectedBounds.translate(-origin))
+            projectedBounds.translate(-origin), roundBounds = capsule.size.width == capsule.size.height)
     }
 
     fun drawPressHighlight(
@@ -542,7 +536,8 @@ class BottomControlContact(
     ) {
         val active = members.maxByOrNull { it.pressHighlight().glowProgress } ?: return
         val press = active.pressHighlight()
-        val bounds = active.capsule()?.bounds ?: return
+        val capsule = active.capsule() ?: return
+        val bounds = capsule.bounds
         val sourcePosition = bounds.topLeft +
             Offset(bounds.width * press.position.x, bounds.height * press.position.y)
         val position = (transform?.point(sourcePosition) ?: sourcePosition) - origin
@@ -552,6 +547,7 @@ class BottomControlContact(
         // radius follows the transformed source bounds; the horizontal radius follows scaleX.
         val renderer = if (transform == null) pressRenderer else lensPressRenderer
         renderer.draw(scope, press.glowProgress, position, sourceBounds = localBounds,
-            horizontalRadius = horizontalRadius, isDark = isDark, dissipationProgress = press.dissipationProgress)
+            horizontalRadius = horizontalRadius, isDark = isDark, dissipationProgress = press.dissipationProgress,
+            roundBounds = capsule.size.width == capsule.size.height)
     }
 }

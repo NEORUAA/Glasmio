@@ -1178,8 +1178,15 @@ struct NavigationUnionPath {
     float rootX(float outside, float inside) {
         // The inside endpoint is a capsule centre on the centre line.
         const float none = std::numeric_limits<float>::quiet_NaN();
-        return findRoot(outside, inside, [this](float x) { return distance(x, centerY); },
+        return findRoot(outside, inside, [this](float x) { return distance(x, rayCenterY(x)); },
                         RootRequest{centerY, outside, none, none, singleCrossingRays, true, false, false});
+    }
+
+    float rayCenterY(float x) const {
+        if (singleCrossingRays || nearlyCoaxial || distance(x, centerY) <= 0.0f) return centerY;
+        const float firstY = (ag[1] + ag[3]) * 0.5f;
+        const float secondY = (bg[1] + bg[3]) * 0.5f;
+        return a.distance(x, firstY) <= b.distance(x, secondY) ? firstY : secondY;
     }
 
     // On a common centre line, a column within either capsule's horizontal span (by one pixel)
@@ -1239,7 +1246,7 @@ struct NavigationUnionPath {
                 const RootRequest &r = requests[next];
                 lane.index = next++;
                 lane.x = r.x;
-                if (startSearch(lane.search, r.outer, centerY, r)) return;
+                if (startSearch(lane.search, r.outer, rayCenterY(r.x), r)) return;
                 roots[lane.index] = lane.search.result;
                 decided[lane.index] = lane.search.decided;
             }
@@ -1271,7 +1278,7 @@ struct NavigationUnionPath {
         for (int i = 0; i < count; ++i) {
             const RootRequest &r = requests[i];
             const float x = r.x;
-            roots[i] = findRoot(r.outer, centerY, [this, x](float y) { return distance(x, y); }, r, &decided[i]);
+            roots[i] = findRoot(r.outer, rayCenterY(x), [this, x](float y) { return distance(x, y); }, r, &decided[i]);
         }
 #endif
         requests.clear();
@@ -1439,10 +1446,10 @@ struct NavigationUnionPath {
     void build() {
         const float firstCenterX = (ag[0] + ag[2]) / 2.0f;
         const float secondCenterX = hasSecond ? (bg[0] + bg[2]) / 2.0f : firstCenterX;
-        if (!hasSecond || distance((ag[2] + (hasSecond ? bg[0] : ag[0])) * 0.5f, centerY) <= 0.0f) {
+        const float gap = (ag[2] + bg[0]) * 0.5f;
+        if (!hasSecond || distance(gap, rayCenterY(gap)) <= 0.0f) {
             append(rootX(left - guard, firstCenterX), rootX(right + guard, secondCenterX));
         } else {
-            const float gap = (ag[2] + bg[0]) * 0.5f;
             append(rootX(ag[0] - guard, firstCenterX), rootX(gap, firstCenterX));
             append(rootX(gap, secondCenterX), rootX(bg[2] + guard, secondCenterX));
         }

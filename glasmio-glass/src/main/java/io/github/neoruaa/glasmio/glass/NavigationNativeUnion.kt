@@ -56,7 +56,8 @@ internal class NavigationNativeUnion private constructor(
     private data class AxisRange(val left: Float, val right: Float)
     private val axisRanges by lazy(LazyThreadSafetyMode.NONE) { createAxisRanges() }
     val isConnected: Boolean = if (multipleElements.isNotEmpty()) axisRanges.size == 1 else second?.let {
-        distance((first.bounds.right + it.bounds.left) * .5f, centerY) <= 0f
+        val gap = (first.bounds.right + it.bounds.left) * .5f
+        distance(gap, rayCenterY(gap)) <= 0f
     } ?: false
     val path: Path by lazy(LazyThreadSafetyMode.NONE) {
         // Evaluate the same roots and subdivision rules in C++; keep the reference for JVM and 3+ nodes.
@@ -118,6 +119,14 @@ internal class NavigationNativeUnion private constructor(
 
     private fun distance(x: Float, y: Float): Float =
         if (b == null) a.field.distance(x, y) else field(x, y, sample)[0]
+
+    private fun rayCenterY(x: Float): Float {
+        val other = b ?: return centerY
+        val firstY = a.bounds.center.y
+        val secondY = other.bounds.center.y
+        if (multipleElements.isNotEmpty() || abs(firstY - secondY) <= 1f || distance(x, centerY) <= 0f) return centerY
+        return if (a.field.distance(x, firstY) <= other.field.distance(x, secondY)) firstY else secondY
+    }
 
     private fun mipFaceRegions(scale: Offset, translation: Offset): Pair<Rect, Rect>? {
         val other = b ?: return null
@@ -181,7 +190,7 @@ internal class NavigationNativeUnion private constructor(
         var hi = inside
         repeat(20) {
             val mid = (lo + hi) * .5f
-            if (distance(mid, centerY) > 0f) lo = mid else hi = mid
+            if (distance(mid, rayCenterY(mid)) > 0f) lo = mid else hi = mid
         }
         return (lo + hi) * .5f
     }
@@ -230,7 +239,7 @@ internal class NavigationNativeUnion private constructor(
             val key = (x.toRawBits().toLong() shl 32) or (outer.toRawBits().toLong() and 0xffffffffL)
             return edgeRoots.getOrPut(key) {
                 var lo = outer
-                var hi = centerY
+                var hi = rayCenterY(x)
                 repeat(20) {
                     val mid = (lo + hi) * .5f
                     if (distance(x, mid) > 0f) lo = mid else hi = mid
@@ -311,14 +320,24 @@ internal class NavigationNativeUnion private constructor(
             return NavigationNativeUnion(ordered[0], ordered[1], smoothness, ordered.drop(2))
         }
 
-        fun create(first: LiquidContactCapsule, second: LiquidContactCapsule?, smoothness: Float): NavigationNativeUnion? {
+        fun create(
+            first: LiquidContactCapsule,
+            second: LiquidContactCapsule?,
+            smoothness: Float,
+            allowOffAxisDrag: Boolean = false,
+        ): NavigationNativeUnion? {
             fun valid(c: LiquidContactCapsule) = c.size.width > 0f && c.size.height > 0f &&
                 c.bounds.width > 0f && c.bounds.height > 0f && c.size.width.isFinite() &&
                 c.size.height.isFinite() && c.bounds.left.isFinite() && c.bounds.top.isFinite() &&
                 c.bounds.right.isFinite() && c.bounds.bottom.isFinite()
             if (!valid(first) || second?.let { !valid(it) } == true || !smoothness.isFinite() || smoothness <= 0f) return null
-            // Custom, noncoaxial floating-search surfaces retain their existing contour contract.
-            if (second != null && abs(first.bounds.center.y - second.bounds.center.y) > 1f) return null
+            // A bottom-row drag can move either center while both capsules still
+            // share a horizontal band containing their centers.
+            if (second != null) {
+                val separation = abs(first.bounds.center.y - second.bounds.center.y)
+                val limit = if (allowOffAxisDrag) min(first.bounds.height, second.bounds.height) * .5f else 1f
+                if (separation > limit) return null
+            }
             val left = if (second == null || first.bounds.center.x <= second.bounds.center.x) first else second
             val right = if (second == null) null else if (left === first) second else first
             return NavigationNativeUnion(left, right, smoothness)

@@ -58,6 +58,25 @@ class NavigationIndicatorLensTest {
     }
 
     @Test
+    fun bottomDragKeepsTheSameFusionFieldAcrossTheFormerOnePixelCutoff() {
+        for (density in listOf(1f, 3f)) for (driftDirection in listOf(-1f, 1f)) {
+            val main = LiquidContactCapsule(Size(263f, 56f) * density, Rect(0f, 0f, 263f * density, 56f * density))
+            val button = LiquidContactCapsule(Size(56f, 56f) * density,
+                Rect(260f * density, -2f * density, 320f * density, 58f * density))
+            fun union(drift: Float) = requireNotNull(NavigationNativeUnion.create(main,
+                button.copy(bounds = button.bounds.translate(Offset(0f, drift * driftDirection))),
+                6f * density, allowOffAxisDrag = true))
+            val before = union(0.99f)
+            val after = union(1.01f)
+            assertTrue(before.isConnected && after.isConnected)
+            for (x in listOf(259f, 261.5f, 264f)) for (y in listOf(12f, 20f, 28f, 36f, 44f)) {
+                assertEquals(before.field(x * density, y * density)[0], after.field(x * density, y * density)[0], 0.06f)
+            }
+            assertTrue(union(3f * density).isConnected)
+        }
+    }
+
+    @Test
     fun nativeNavigationSingleElementPreservesItsAffineDistanceAndNormal() {
         val size = Size(100f, 40f)
         val center = Offset(60f, 40f)

@@ -168,6 +168,7 @@ internal fun configureNativeGlassCompletion(
             isDark = completion.isDark, tint = null, clear = false,
             dissipationProgress = press?.dissipationProgress ?: 0f,
             boundsHighlight = sample?.boundsHighlight ?: false,
+            roundBounds = sample?.roundBounds == true,
         )
     }
 }

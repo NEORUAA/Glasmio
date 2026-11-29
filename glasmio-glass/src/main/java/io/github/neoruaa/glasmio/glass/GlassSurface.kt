@@ -547,9 +547,28 @@ fun Modifier.navigationLensSourceBackground(
     opticalCenter: (() -> Offset)? = null,
     pressGlow: (() -> GlassPressHighlight?)? = null,
     pressGlowBounds: ((Size) -> Rect)? = null,
+): Modifier = navigationLensSourceBackground(
+    backdrop, shape, containerColor, isDark, appearance, pressProgressState, innerShadows,
+    pressOverlay, opticalCenter,
+    sampledPressHighlight = pressGlow?.let { read ->
+        { size -> read()?.let { SampledPressHighlight(it, pressGlowBounds?.invoke(size) ?: Rect(Offset.Zero, size)) } }
+    },
+)
+
+internal fun Modifier.navigationLensSourceBackground(
+    backdrop: Backdrop,
+    shape: () -> Shape,
+    containerColor: Color,
+    isDark: Boolean,
+    appearance: GlassAppearance,
+    pressProgressState: androidx.compose.runtime.State<Float>,
+    innerShadows: NavigationInnerShadowRenderer?,
+    pressOverlay: (DrawScope.() -> Unit)?,
+    opticalCenter: (() -> Offset)?,
+    sampledPressHighlight: ((Size) -> SampledPressHighlight?)?,
 ): Modifier {
     val recipe = NavigationMaterialRecipe.resolve(isDark, null)
-    val sampledPressRenderer = if (isRuntimeShaderSupported() && Build.VERSION.SDK_INT < 36 && pressGlow != null) PressHighlightRenderer() else null
+    val sampledPressRenderer = if (isRuntimeShaderSupported() && Build.VERSION.SDK_INT < 36 && sampledPressHighlight != null) PressHighlightRenderer() else null
     return navigationLensSourceDropShadow(shape).drawBackdrop(
     backdrop = backdrop,
     shape = shape,
@@ -579,12 +598,14 @@ fun Modifier.navigationLensSourceBackground(
             } ?: coating.asComposeRenderEffect()
         } else if (innerShadows == null && !isDark && appearance.usesBackdrop) liftNavigationShadows()
         if (isRuntimeShaderSupported() && sampledPressRenderer != null) {
-            val glow = pressGlow?.invoke()
-            if (glow != null && glow.glowProgress > 0f) {
-                val bounds = (pressGlowBounds?.invoke(size) ?: Rect(Offset.Zero, size)).translate(Offset(padding, padding))
+            val sample = sampledPressHighlight?.invoke(size)
+            val glow = sample?.highlight
+            if (sample != null && glow != null && glow.glowProgress > 0f) {
+                val bounds = sample.bounds.translate(Offset(padding, padding))
                 val light = sampledPressRenderer.effect(glow.glowProgress,
                     bounds.topLeft + Offset(bounds.width * glow.position.x, bounds.height * glow.position.y),
-                    bounds, density, isDark, null, false, glow.dissipationProgress)
+                    bounds, density, isDark, null, false, glow.dissipationProgress,
+                    boundsHighlight = sample.boundsHighlight, roundBounds = sample.roundBounds)
                 renderEffect = renderEffect?.let {
                     RenderEffect.createChainEffect(light, it.asAndroidRenderEffect()).asComposeRenderEffect()
                 } ?: light.asComposeRenderEffect()
@@ -905,6 +926,7 @@ internal fun Modifier.navigationGlassBackgroundResolved(
                             bounds, if (fullResolution) requireNotNull(storage).sourceDensity.density else density, isDark, prominentTint,
                             material == NavigationGlassMaterial.Clear, press.dissipationProgress,
                             boundsHighlight = source.boundsHighlight,
+                            roundBounds = source.roundBounds,
                         )
                         renderEffect = renderEffect?.let {
                             RenderEffect.createChainEffect(light, it.asAndroidRenderEffect()).asComposeRenderEffect()

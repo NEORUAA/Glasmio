@@ -4228,6 +4228,34 @@ half4 main(half4 src, half4 dst) {
     }
 
     @Test
+    fun roundPressWashTracksAStretchedButtonWithoutChangingTheRadialLight() {
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 33)
+        val round = mutableStateOf(false)
+        compose.setContent {
+            val shader = remember { android.graphics.RuntimeShader(
+                io.github.neoruaa.glasmio.glass.NativePressGlowFunctions + io.github.neoruaa.glasmio.glass.PressMaskMain,
+            ) }
+            val paint = remember(shader) { android.graphics.Paint().apply { this.shader = shader } }
+            Canvas(Modifier.size(120.dp, 72.dp).testTag("stretched-press-wash")) {
+                val bounds = Rect(size.width * .1f, size.height * .15f, size.width * .9f, size.height * .85f)
+                io.github.neoruaa.glasmio.glass.configureNativePressGlow(shader, 1f, bounds.center, bounds,
+                    density, true, null, false, null, false, 0f, roundBounds = round.value)
+                drawContext.canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
+            }
+        }
+        val node = compose.onNodeWithTag("stretched-press-wash")
+        val rectangle = node.captureToImage().toPixelMap()
+        compose.runOnIdle { round.value = true }
+        val ellipse = node.captureToImage().toPixelMap()
+        val cornerX = (ellipse.width * .14f).toInt()
+        val cornerY = (ellipse.height * .19f).toInt()
+        assertTrue(rectangle[cornerX, cornerY].red > .9f)
+        assertTrue(ellipse[cornerX, cornerY].red < .01f)
+        assertTrue(ellipse[(ellipse.width * .18f).toInt(), ellipse.height / 2].red > .9f)
+        assertEquals(rectangle[cornerX, cornerY].green, ellipse[cornerX, cornerY].green, .01f)
+    }
+
+    @Test
     fun menuTintReturnsToItsActualGlassAnchorAcrossSourceMaterials() {
         val scene = mutableStateOf(0)
         val showMorph = mutableStateOf(false)
