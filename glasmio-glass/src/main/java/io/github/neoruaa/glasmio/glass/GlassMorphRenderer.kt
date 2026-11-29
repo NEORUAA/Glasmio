@@ -411,7 +411,7 @@ class GlassMorphRenderer(
         )
         val contourField = cornerRadii != null || secondaryLensBounds != null || menuField != null
         @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-        fun fieldAdapter(scale: Offset, offset: Offset, fieldOrigin: Offset): NativeGlassFilterField {
+        fun fieldAdapter(scale: Offset, offset: Offset, fieldOrigin: Offset, anchorOptics: Boolean = false): NativeGlassFilterField {
             val primary = lensBounds ?: bounds
             val secondary = secondaryLensBounds ?: primary
             return NativeGlassFilterField(MorphGlassFieldShader) { program ->
@@ -425,10 +425,12 @@ class GlassMorphRenderer(
                 program.setFloatUniform("secondaryRadii", (secondaryLensRadii?.x ?: radius) * scale.x, (secondaryLensRadii?.y ?: radius) * scale.y)
                 program.setFloatUniform("smoothing", lensSmoothing * minOf(scale.x, scale.y))
                 program.setFloatUniform("shapeNormalMix", .5f * menuStyle)
+                program.setFloatUniform("anchorOpticsMix", if (anchorOptics && secondaryLensBounds != null) 1f - menuStyle else 0f)
                 bindLiquidMenuField(program, menuField, scale, offset)
             }
         }
-        val filterField = if (isRuntimeShaderSupported() && contourField) fieldAdapter(effectScale, effectOffset, effectOrigin) else null
+        val filterField = if (isRuntimeShaderSupported() && contourField)
+            fieldAdapter(effectScale, effectOffset, effectOrigin, anchorOptics = true) else null
         val edgeField = if (isRuntimeShaderSupported() && contourField) fieldAdapter(Offset(1f, 1f), Offset.Zero, bounds.topLeft) else null
         // The analytic shadow field is sampled over a larger region. Its interior
         // is not the visible outline when the menu contour is rounded or smoothed.
@@ -542,9 +544,11 @@ class GlassMorphRenderer(
         val clearFraction = if (sourceFilterProgress == null) {
             if (materialPreset == NavigationGlassMaterial.Clear) 1f else 0f
         } else if (sourceFilterMaterial == NavigationGlassMaterial.Clear) 1f - sourceFilterProgress else 0f
-        val geometry = if (sourceFilterProgress == null)
-            navigationGlassGeometryProfile(bounds.size.minDimension / scope.density, materialPreset)
-        else navigationGlassMorphProfile(bounds.size.minDimension / scope.density, sourceFilterMaterial, materialPreset, sourceFilterProgress)
+        val extent = bounds.size.minDimension / scope.density
+        val anchorExtent = sourceNativeMaterial?.minimumDimension?.takeIf(Float::isFinite) ?: extent
+        val opticalExtent = anchorExtent + (extent - anchorExtent) * menuStyle
+        val geometry = if (sourceFilterProgress == null) navigationGlassGeometryProfile(extent, materialPreset)
+        else navigationGlassMorphProfile(opticalExtent, sourceFilterMaterial, materialPreset, sourceFilterProgress)
         val lensHeight = if (refractionHeight.value.isFinite()) with(scope) { refractionHeight.toPx() } else geometry.innerHeight * scope.density
         val lensAmount = if (refractionAmount.value.isFinite()) with(scope) { refractionAmount.toPx() } else geometry.innerAmount * scope.density
         val nativeBackgroundEffect = if (nativeBackgroundFilter) {
@@ -1249,6 +1253,7 @@ float3 liquidFieldGradient(float2 point) {
 private const val MorphGlassFieldShader = """
 uniform float2 nativeFieldOrigin;
 uniform float shapeNormalMix;
+uniform float anchorOpticsMix;
 uniform float2 center;
 uniform float2 halfSize;
 uniform float2 cornerRadii;
@@ -1258,7 +1263,14 @@ uniform float2 secondaryHalfSize;
 uniform float2 secondaryRadii;
 uniform float smoothing;
 $LiquidMorphFieldShader
-float3 navigationGlassField(float2 point) { return liquidFieldGradient(point + nativeFieldOrigin, shapeNormalMix); }
+float3 navigationGlassField(float2 point) {
+    float2 p = point + nativeFieldOrigin;
+    if (anchorOpticsMix >= 1.0) return nativeGlassRoundedField(p - secondaryCenter, secondaryHalfSize, secondaryRadii, 0.0);
+    float3 contour = liquidFieldGradient(p, shapeNormalMix);
+    if (anchorOpticsMix <= 0.0) return contour;
+    float3 anchor = nativeGlassRoundedField(p - secondaryCenter, secondaryHalfSize, secondaryRadii, 0.0);
+    return mix(contour, anchor, anchorOpticsMix);
+}
 float navigationGlassShadowDistance(float2 point) { return liquidAnalyticFieldGradient(point + nativeFieldOrigin).x; }
 """
 

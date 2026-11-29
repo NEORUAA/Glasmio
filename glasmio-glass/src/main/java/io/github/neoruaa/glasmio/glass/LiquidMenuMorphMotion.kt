@@ -60,6 +60,9 @@ class LiquidMenuMorphMotion {
 
     private var source = Rect.Zero
     internal val sourceBounds: Rect get() = source
+    internal val renderedSourceBlend: Float
+        get() = ((1f - frame.contentProgress / .12f) * (sourcePositionMerge.value / .98f).coerceIn(0f, 1f))
+            .coerceIn(0f, 1f)
     private var through = Rect.Zero
     private var destination = Rect.Zero
     private var destinationRadius = 0f

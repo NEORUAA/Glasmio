@@ -1,7 +1,12 @@
 package io.github.neoruaa.glasmio.glass
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 
 /** Native control/panel measurements expressed in points before host-density conversion. */
 internal data class NavigationGlassGeometryProfile(
@@ -68,3 +73,23 @@ internal fun navigationGlassMorphProfile(
 /** Scalar policy used by the capture node without allocating a profile on each frame. */
 internal fun navigationGlassCaptureScale(minimumDimension: Float): Float =
     if (minimumDimension.isFinite() && minimumDimension > 0f) (50f / minimumDimension).coerceIn(.25f, .5f) else .5f
+
+internal fun navigationGlassMipSupport(maximumLod: Float): Float = 4.5f * (2f.pow(ceil(maximumLod)) - 1f)
+
+/** Expand the capture without changing the phase of the anchor's native mip pyramid. */
+internal fun alignNavigationGlassCapture(
+    viewport: Rect,
+    anchorOrigin: Offset,
+    padding: Float,
+    scale: Float,
+    maximumLod: Float,
+): Rect {
+    val origin = anchorOrigin - Offset(padding / scale, padding / scale)
+    val stride = 2f.pow(ceil(maximumLod)) / scale
+    return Rect(
+        origin.x + floor((viewport.left - origin.x) / stride) * stride,
+        origin.y + floor((viewport.top - origin.y) / stride) * stride,
+        viewport.right,
+        viewport.bottom,
+    )
+}

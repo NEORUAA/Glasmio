@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
@@ -37,6 +39,7 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.graphicsLayer
@@ -135,6 +138,8 @@ fun LiquidMenuMorphSurface(
     val foreground = rememberGraphicsLayer()
     val sourceContents = rememberGraphicsLayer()
     val materialOpacity = rememberGraphicsLayer()
+    val sourceGroupPaint = remember { Paint() }
+    val sourceBlendPaint = remember { Paint() }
     val drawCache = remember(motion) { LiquidMenuDrawCache() }
     val luminanceModifier = remember(source, context.luminanceState, motion, screenOrigin, sourceHasGlassBackground) {
         val luminance = context.luminanceState
@@ -195,12 +200,52 @@ fun LiquidMenuMorphSurface(
             drawLayer(sourceContents)
         }
     }
+    fun DrawScope.drawRenderedSource(source: MenuSourceSurface, frame: LiquidMenuMorphFrame, target: Rect) {
+        val crop = source.bounds
+        withTransform({
+            translate(target.left, target.top)
+            scale(target.width / crop.width, target.height / crop.height, Offset.Zero)
+            translate(-crop.left, -crop.top)
+        }) { drawLayer(source.layer) }
+        if (!source.includesForeground) drawSourceForeground(frame)
+    }
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     // A fixed capture band avoids changing the sampled background as the contour moves.
     Box(
         Modifier.fillMaxSize()
             .onGloballyPositioned { coordinates = it }
             .then(luminanceModifier)
+            .drawWithContent {
+                val frame = motion.frame
+                val blend = motion.renderedSourceBlend
+                val retained = if (blend > 0f) sourcePortal?.renderedSource?.invoke() else null
+                val target = frame.sourceLobe?.translate(-screenOrigin)
+                if (retained == null || target == null || target.isEmpty) {
+                    drawContent()
+                } else if (blend >= 1f) {
+                    drawRenderedSource(retained, frame, target)
+                } else {
+                    val menu = frame.bounds.translate(-screenOrigin)
+                    val band = Rect(minOf(target.left, menu.left), minOf(target.top, menu.top),
+                        maxOf(target.right, menu.right), maxOf(target.bottom, menu.bottom)).inflate(56.dp.toPx())
+                    val canvas = drawContext.canvas
+                    fun drawPart(alpha: Float, mode: BlendMode, draw: () -> Unit) {
+                        sourceBlendPaint.alpha = alpha
+                        sourceBlendPaint.blendMode = mode
+                        canvas.saveLayer(band, sourceBlendPaint)
+                        try { draw() } finally { canvas.restore() }
+                    }
+                    // Mix the two premultiplied surfaces inside the contour's capture band.
+                    // The popup stays visible and the exact source owns the entire last frame.
+                    canvas.saveLayer(band, sourceGroupPaint)
+                    try {
+                        drawPart(1f - blend, BlendMode.SrcOver) { drawContent() }
+                        drawPart(blend, BlendMode.Plus) { drawRenderedSource(retained, frame, target) }
+                    } finally {
+                        canvas.restore()
+                    }
+                }
+            }
             .graphicsLayer(menuLayerBlock)
             .then(if (panelTransform == null) highlight.gestureModifier else Modifier)
             .then(if (exportChildBackdrop) Modifier.layerBackdrop(childBackdrop).trackBackdropPosition(childBackdrop) else Modifier)
@@ -222,9 +267,10 @@ fun LiquidMenuMorphSurface(
                 val sourceExtent = motion.sourceBounds.size.minDimension
                 val knownSourceMaterial = sourceNativeMaterial ?: standardSourceMaterial?.takeIf { sourceExtent > 0f }
                     ?.forSize(sourceExtent / density)
+                val sourceFrost = sourceFrostRadius ?: sourceMaterial?.frostRadius ?: 5.dp
+                val hasMenuRefraction = !sourceHasGlassBackground || lensHeight > 0.01f
                 renderer.updateBlurRadius(
                     if (sourceHasGlassBackground) {
-                        val sourceFrost = sourceFrostRadius ?: sourceMaterial?.frostRadius ?: 5.dp
                         sourceFrost + (NavigationGlassMaterial.RegularMedium.frostRadius - sourceFrost) * frame.contentProgress
                     } else NavigationGlassMaterial.RegularMedium.frostRadius,
                 )
@@ -265,7 +311,8 @@ fun LiquidMenuMorphSurface(
                 samplingLayer.reset(this, size)
                 menuLayerBlock(samplingLayer)
                 val sampleScale = Offset(samplingLayer.scaleX, samplingLayer.scaleY)
-                val stableOrigin = screenOrigin - host.findRootCoordinates().localToScreen(Offset.Zero)
+                val rootScreenOrigin = host.findRootCoordinates().localToScreen(Offset.Zero)
+                val stableOrigin = screenOrigin - rootScreenOrigin
                 val origin = stableOrigin + Offset(
                     size.width * samplingLayer.transformOrigin.pivotFractionX * (1f - sampleScale.x) + samplingLayer.translationX,
                     size.height * samplingLayer.transformOrigin.pivotFractionY * (1f - sampleScale.y) + samplingLayer.translationY,
@@ -280,7 +327,7 @@ fun LiquidMenuMorphSurface(
                 val opticalGuard = 2f * kotlin.math.abs(lensAmount) * maxOf(1f, sampleScale.x, sampleScale.y) + 50.dp.toPx()
                 val required = visualBounds.inflate(opticalGuard)
                 val previousCapture = drawCache.viewport
-                val capture = if (previousCapture == null) Rect(
+                val captureBounds = if (previousCapture == null) Rect(
                     minOf(origin.x, visualBounds.left) - sampleGuard,
                     minOf(origin.y, visualBounds.top) - sampleGuard,
                     maxOf(origin.x + size.width * sampleScale.x, visualBounds.right) + sampleGuard,
@@ -291,7 +338,19 @@ fun LiquidMenuMorphSurface(
                     minOf(required.left, previousCapture.left), minOf(required.top, previousCapture.top),
                     maxOf(required.right, previousCapture.right), maxOf(required.bottom, previousCapture.bottom),
                 ) else previousCapture
-                drawCache.viewport = capture
+                drawCache.viewport = captureBounds
+                val sourceGeometry = knownSourceMaterial?.let {
+                    navigationGlassGeometryProfile(it.minimumDimension.takeIf(Float::isFinite) ?: (sourceExtent / density), sourceMaterial)
+                }
+                val capture = if (appearance.usesBackdrop && sourceGeometry?.captureScale == 0.5f) {
+                    val frost = sourceFrost.toPx() * sourceGeometry.captureScale
+                    val clear = sourceMaterial == NavigationGlassMaterial.Clear
+                    val maximumLod = nativeNavigationGlassLod(if (clear) frost else frost * (8f / 5f))
+                    val outer = if (clear || !appearance.usesRefraction) 0f else
+                        sourceGeometry.outerAmount * density * sourceGeometry.captureScale
+                    alignNavigationGlassCapture(captureBounds, motion.sourceBounds.topLeft - rootScreenOrigin,
+                        navigationGlassMipSupport(maximumLod) + outer, sourceGeometry.captureScale, maximumLod)
+                } else captureBounds
                 if (sourceHasGlassBackground && knownSourceMaterial == null && frame.contentProgress < 1f && outgoing != null) {
                     val sourceShape = LiquidMenuContour(Rect(Offset.Zero, outgoing.size),
                         Offset(frame.sourceRadiusX, frame.sourceRadiusY), null, Offset.Zero, 0f)
@@ -325,8 +384,8 @@ fun LiquidMenuMorphSurface(
                         outlinePath = path,
                         tint = colors.container,
                         highlightAlpha = 1f,
-                        refractionHeight = lensHeight.toDp(),
-                        refractionAmount = (-lensAmount).toDp(),
+                        refractionHeight = if (hasMenuRefraction) lensHeight.toDp() else Dp.Unspecified,
+                        refractionAmount = if (hasMenuRefraction) (-lensAmount).toDp() else Dp.Unspecified,
                         additionalOptics = true,
                         navigationMaterial = true,
                         shadowLiftProgress = if (sourceHasGlassBackground && !sourceUsesShadowLift) frame.contentProgress else 1f,

@@ -4265,7 +4265,7 @@ half4 main(half4 src, half4 dst) {
         var source: Rect? = null
         var target: Rect? = null
         var density = 1f
-        val names = listOf("Navigation", "Small", "Medium", "Clear", "Custom tint", "Prominent")
+        val names = listOf("Navigation", "Small", "Medium", "Clear", "Custom tint", "Prominent", "Patterned backdrop")
         compose.setContent {
             density = LocalDensity.current.density
             val material = when (scene.value) {
@@ -4278,7 +4278,21 @@ half4 main(half4 src, half4 dst) {
                 GlasmioBackdropHost(
                     modifier = Modifier.size(330.dp).testTag("source-tint-handoff")
                         .onGloballyPositioned { hostOrigin = it.localToScreen(Offset.Zero) },
-                    sampledContent = { Box(Modifier.fillMaxSize().background(Color(0xFF315473))) },
+                    sampledContent = {
+                        Canvas(Modifier.fillMaxSize()) {
+                            drawRect(Color(0xFF315473))
+                            if (scene.value == 6) {
+                                val pitch = 21.dp.toPx()
+                                val band = 5.dp.toPx()
+                                for (line in 0..(size.width / pitch).toInt()) {
+                                    drawRect(Color(0xFF406C8D), Offset(line * pitch, 0f), Size(band, size.height))
+                                }
+                                for (line in 0..(size.height / pitch).toInt()) {
+                                    drawRect(Color(0xFF42648A), Offset(0f, line * pitch), Size(size.width, band))
+                                }
+                            }
+                        }
+                    },
                     overlayContent = { backdrop ->
                         val menuBackdrop = rememberCanvasBackdrop(Color(0xFFC08A63))
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -4330,13 +4344,16 @@ half4 main(half4 src, half4 dst) {
             compose.runOnIdle { motion.retarget(true); motion.advanceBy(3f) }
             compose.runOnIdle { motion.retarget(false); motion.advanceBy(3f) }
             val closing = compose.onNodeWithTag("source-tint-handoff").captureToImage().toPixelMap()
+            compose.runOnIdle { anchor.restoreLiveSource(); showMorph.value = false }
+            val restored = compose.onNodeWithTag("source-tint-handoff").captureToImage().toPixelMap()
             for ((endpoint, pixels) in listOf("opening" to opening, "closing" to closing)) {
+                val reference = if (endpoint == "closing") restored else static
                 var error = 0.0
                 var maximum = 0f
                 var count = 0
                 for (y in (sample.top + 16f * density).roundToInt() until (sample.bottom - 16f * density).roundToInt()) {
                     for (x in (sample.left + 28f * density).roundToInt() until (sample.right - 28f * density).roundToInt()) {
-                        val a = static[x, y]
+                        val a = reference[x, y]
                         val b = pixels[x, y]
                         val difference = maxOf(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue))
                         error += difference
@@ -4344,8 +4361,13 @@ half4 main(half4 src, half4 dst) {
                         count++
                     }
                 }
+                val maximumError = when {
+                    endpoint == "closing" -> 1.5f / 255f
+                    index == 6 -> 10f / 255f
+                    else -> 4f / 255f
+                }
                 assertTrue("$name $endpoint must use the live anchor's backdrop and tint: max=$maximum mean=${error / count}",
-                    maximum < 4f / 255f && error / count < 2.0 / 255.0)
+                    maximum < maximumError && error / count < 2.0 / 255.0)
             }
         }
         compose.runOnIdle { anchor.release() }

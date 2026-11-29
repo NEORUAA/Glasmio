@@ -301,6 +301,7 @@ class LiquidMenuMorphMotionTest {
             assertEquals(anchor.width, restored.width, 0.01f)
             assertEquals(anchor.height, restored.height, 0.01f)
             assertEquals(anchor.size.minDimension / 2f, motion.frame.sourceRadiusX, 0.01f)
+            assertEquals(1f, motion.renderedSourceBlend, 0.0001f)
             motion.advanceBy(frameTime)
             val stretched = requireNotNull(motion.frame.sourceLobe)
             assertTrue("The existing outline stretch is preserved",
@@ -330,6 +331,7 @@ class LiquidMenuMorphMotionTest {
             }
             assertTrue("The rebound and closing animation settle in the same tail", finished)
             val finalFrame = motion.frame
+            assertEquals(1f, motion.renderedSourceBlend, 0f)
             assertTrue(motion.advanceBy(frameTime))
             assertEquals(finalFrame, motion.frame)
         }
@@ -351,6 +353,24 @@ class LiquidMenuMorphMotionTest {
             assertTrue(motion.advanceBy(1f))
             assertRectEquals(source, requireNotNull(motion.frame.sourceLobe))
         }
+    }
+
+    @Test
+    fun growingMenuCaptureRetainsTheAnchorsNativeMipGrid() {
+        val anchor = Offset(129.25f, 73.75f)
+        val viewport = Rect(22.7f, -32.05f, 410f, 702f)
+        val lod = 2.4f
+        val scale = 0.5f
+        val padding = navigationGlassMipSupport(lod) + 12.25f
+        val first = alignNavigationGlassCapture(viewport, anchor, padding, scale, lod)
+        val expanded = alignNavigationGlassCapture(viewport.inflate(23f), anchor, padding, scale, lod)
+        for (capture in listOf(first, expanded)) {
+            val textureOrigin = (anchor - capture.topLeft) * scale
+            assertEquals(0f, (textureOrigin.x - padding) % 8f, 0.0001f)
+            assertEquals(0f, (textureOrigin.y - padding) % 8f, 0.0001f)
+        }
+        assertTrue(first.left <= viewport.left && first.top <= viewport.top)
+        assertEquals(viewport.bottomRight, first.bottomRight)
     }
 
     @Test

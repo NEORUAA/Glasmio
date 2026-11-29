@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -1414,6 +1415,20 @@ fun GlassSurface(
             },
         )
     }
+    val toolbarSourceLayer = if (toolbarMember != null && !sharesToolbarSurface) rememberGraphicsLayer() else null
+    val toolbarSourceCapture = if (toolbarMember != null && toolbarSourceLayer != null) {
+        val run = remember(toolbarMember) { listOf(toolbarMember) }
+        val group = toolbarMember.group
+        DisposableEffect(group, run, toolbarSourceLayer) {
+            onDispose { group.clearMenuSurface(run, toolbarSourceLayer) }
+        }
+        Modifier.drawWithContent {
+            if (group.isMenuSourcePortaled(toolbarMember)) {
+                toolbarSourceLayer.record { this@drawWithContent.drawContent() }
+                group.recordMenuSurface(run, toolbarSourceLayer, includesForeground = true)
+            } else drawContent()
+        }
+    } else Modifier
     val measuredModifier = if (navigationFlexSize != null) modifier.onSizeChanged {
         navigationFlexSize.value = Size(it.width.toFloat(), it.height.toFloat())
     } else modifier
@@ -1430,7 +1445,7 @@ fun GlassSurface(
             },
             propagateMinConstraints = true,
         ) {
-            drawSurface(anchorGeometry.then(glassModifier))
+            drawSurface(anchorGeometry.then(toolbarSourceCapture).then(glassModifier))
         }
     }
 }

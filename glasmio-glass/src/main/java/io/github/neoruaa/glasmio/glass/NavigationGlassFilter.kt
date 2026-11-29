@@ -122,7 +122,7 @@ internal fun BackdropEffectScope.nativeNavigationGlassFilter(
     if (sourceSize == null) {
         // The outermost compute tap reaches four previous-level texels, with a
         // half-texel bilinear footprint. Keep the complete recursively sampled source.
-        val mipSupport = 4.5f * (2f.pow(ceil(maximumLod)) - 1f)
+        val mipSupport = navigationGlassMipSupport(maximumLod)
         padding = max(padding, mipSupport + if (outerOpacity > 0f) profile.outerAmount * density else 0f)
     }
     val texture = sourceSize ?: Size(size.width + padding * 2f, size.height + padding * 2f)
