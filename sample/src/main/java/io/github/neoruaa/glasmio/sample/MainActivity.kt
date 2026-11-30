@@ -418,7 +418,7 @@ private fun SampleNavigation(
     }
     val navigateBack: () -> Unit = {
         val stack = tabStacks.getValue(selectedRoot)
-        if (stack.size > 1) stack.removeLast()
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
         else selectedRoot = if (selectedRoot == SearchTab) searchReturnTab else "Home"
     }
     fun selectTab(route: String) {
