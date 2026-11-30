@@ -8,8 +8,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -178,6 +178,7 @@ fun GlasmioSwitch(
                 updateValue(fraction)
             },
             consumeGestures = true,
+            horizontalDragOnly = true,
             onDragCancelled = {
                 didDrag = false
                 fraction = if (currentChecked) 1f else 0f
@@ -453,37 +454,28 @@ fun GlasmioSlider(
             Modifier.fillMaxSize()
                 .pointerInput(enabled, valueRange, animation) {
                     if (!enabled) return@pointerInput
-                    detectTapGestures(
-                        onPress = {
-                            animation.press()
-                            tryAwaitRelease()
-                            if (!dragging) animation.release()
-                        },
-                        onTap = { position ->
-                            if (currentEnabled) {
-                                updateFromPosition(position.x)
-                                currentOnValueChangeFinished?.invoke()
-                            }
-                        },
-                    )
-                }
-                .pointerInput(enabled, valueRange, animation) {
-                    if (!enabled) return@pointerInput
-                    detectHorizontalDragGestures(
-                        onDragStart = { position ->
-                            if (currentEnabled) {
-                                dragValue = currentValue
-                                dragging = true
-                                animation.press()
-                                updateFromPosition(position.x)
-                            }
-                        },
-                        onDragEnd = { finishGesture() },
-                        onDragCancel = { finishGesture() },
-                        onHorizontalDrag = { change, _ ->
-                            if (currentEnabled) updateFromPosition(change.position.x)
-                        },
-                    )
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        animation.press()
+                        try {
+                            awaitHorizontalControlGesture(
+                                down,
+                                onTap = { up ->
+                                    updateFromPosition(up.position.x)
+                                    currentOnValueChangeFinished?.invoke()
+                                },
+                                onDrag = { _, position, _ ->
+                                    if (!dragging) {
+                                        dragValue = currentValue
+                                        dragging = true
+                                    }
+                                    updateFromPosition(position.x)
+                                },
+                            )
+                        } finally {
+                            if (dragging) finishGesture() else animation.release()
+                        }
+                    }
                 },
         )
     }
@@ -599,6 +591,7 @@ fun <T> GlasmioSegmentedControl(
                 pressedScale = SegmentedIndicatorPressedScale,
                 dragCoordinateSpace = { dragCoordinateSpace.value },
                 sharedValueAnimation = positionAnimation,
+                consumeGestures = true,
                 horizontalDragOnly = true,
                 onDragStarted = {},
                 onDragStopped = {

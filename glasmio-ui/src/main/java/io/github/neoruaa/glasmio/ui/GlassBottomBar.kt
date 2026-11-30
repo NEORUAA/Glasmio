@@ -1099,8 +1099,7 @@ fun <T> GlasmioNavigationBar(
             Box(
                 Modifier.then(surfaceSizeModifier)
                     .then(commonTransform)
-                    .then(interactiveHighlight.gestureModifier)
-                    .then(selectionMotion.modifier),
+                    .then(selectionMotion.gestureModifier(interactiveHighlight)),
             )
         }
         if (compactMode) CompositionLocalProvider(LocalViewConfiguration provides navigationViewConfiguration) {

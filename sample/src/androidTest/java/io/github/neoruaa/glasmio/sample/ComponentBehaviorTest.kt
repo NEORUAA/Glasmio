@@ -40,6 +40,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Density
@@ -1950,7 +1951,7 @@ class SampleNavigationBehaviorTest {
     @Test fun floatingSearchRecoversFromNoResultsWithWhitespaceQuery() {
         awaitSampleHome()
         rule.onNodeWithContentDescription("Search").performTouchInput { click() }
-        val editor = SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)
+        val editor = hasImeAction(ImeAction.Search)
         val input = awaitDisplayed(editor)
         input.performTextInput("__no_such_component__")
         awaitDisplayed(hasText("No Results"))

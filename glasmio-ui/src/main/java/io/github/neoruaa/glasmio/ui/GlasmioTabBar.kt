@@ -474,8 +474,7 @@ fun <T> GlasmioTabBar(
                     start = with(density) { (paddingPx + sidebarWidthPx).toDp() },
                     end = GlasmioTabBarDefaults.ContentPadding,
                 )
-                .then(highlight.gestureModifier)
-                .then(animation.modifier),
+                .then(animation.gestureModifier(highlight)),
         )
         if (selectedIndex >= 0 && appearance.usesRefraction && isRuntimeShaderSupported()) {
             var warmed by remember { mutableStateOf(false) }

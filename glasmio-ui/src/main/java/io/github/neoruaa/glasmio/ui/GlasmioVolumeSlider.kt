@@ -4,8 +4,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,7 +33,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.disabled
@@ -47,8 +44,8 @@ import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.segmentedControlBackground
 import io.github.neoruaa.glasmio.core.swipeBackExcluded
+import io.github.neoruaa.glasmio.glass.awaitHorizontalControlGesture
 import io.github.neoruaa.glasmio.icons.SfIcon
-import kotlin.math.abs
 
 /**
  * A filled iOS volume capsule with a normalized 0..1 value and immediate local drag feedback.
@@ -141,40 +138,22 @@ fun GlasmioVolumeSlider(
                     updateValue(if (ltr) fraction else 1f - fraction)
                 }
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var verticalIntent = false
+                    val down = awaitFirstDown()
                     try {
-                        val start = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
-                            if (!verticalIntent && abs(overSlop.x) > abs(overSlop.y)) {
-                                if (currentEnabled) {
-                                    change.consume()
-                                    dragValue = currentValue
-                                    dragging = true
-                                    updateFromPosition(change.position.x)
-                                }
-                            } else {
-                                // Once vertical intent wins, leave this gesture to the page.
-                                verticalIntent = true
-                            }
-                        }
-                        if (start != null && dragging) {
-                            val ended = drag(start.id) { change ->
-                                if (currentEnabled) {
-                                    change.consume()
-                                    updateFromPosition(change.position.x)
-                                }
-                            }
-                            if (ended) {
-                                currentEvent.changes.forEach { if (!it.pressed) it.consume() }
-                            }
-                        } else if (!verticalIntent && currentEnabled) {
-                            val up = currentEvent.changes.firstOrNull { it.id == down.id }
-                            if (up?.changedToUpIgnoreConsumed() == true && !up.isConsumed) {
-                                up.consume()
+                        awaitHorizontalControlGesture(
+                            down,
+                            onTap = { up ->
                                 updateFromPosition(up.position.x)
                                 currentOnValueChangeFinished?.invoke()
-                            }
-                        }
+                            },
+                            onDrag = { _, position, _ ->
+                                if (!dragging) {
+                                    dragValue = currentValue
+                                    dragging = true
+                                }
+                                updateFromPosition(position.x)
+                            },
+                        )
                     } finally {
                         if (dragging) finishGesture()
                     }
