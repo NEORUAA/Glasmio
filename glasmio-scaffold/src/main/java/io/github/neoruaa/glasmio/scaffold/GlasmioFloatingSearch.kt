@@ -294,10 +294,9 @@ private fun BoxScope.SearchBarLayer(
             it.left.isFinite() && it.top.isFinite() && it.right.isFinite() && it.bottom.isFinite()
     }
     Box(Modifier.align(if (topAligned) Alignment.TopCenter else Alignment.BottomCenter).fillMaxWidth()
-        .glasmioAdaptiveContent().padding(toolbarPadding)) {
+        .padding(glasmioHorizontalContentPadding(PaddingValues(horizontal = 8.dp))).padding(toolbarPadding)) {
         Box(
             Modifier.align(Alignment.BottomEnd)
-                .padding(horizontal = 8.dp)
                 .onGloballyPositioned { toolbarOriginInWindow = it.positionInWindow() }
                 .graphicsLayer { alpha = value.coerceIn(0f, 1f) }
                 .layout { measurable, constraints ->

@@ -604,9 +604,6 @@ fun GlasmioBottomSheet(
                                     Box(
                                         Modifier.fillMaxWidth()
                                             .padding(top = handleHeight)
-                                            .then(if (fullScreen && horizontalSafeAreaEnabled) {
-                                                Modifier.windowInsetsPadding(hardwareInsets)
-                                            } else Modifier)
                                             .onSizeChanged { toolbarHeight = it.height },
                                     ) {
                                         CompositionLocalProvider(LocalGlassBackdrop provides chromeBackdrop) {

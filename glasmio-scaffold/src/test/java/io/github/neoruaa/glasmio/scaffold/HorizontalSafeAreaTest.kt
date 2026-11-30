@@ -17,6 +17,33 @@ class HorizontalSafeAreaTest {
     }
 
     @Test
+    fun narrowWindowsRelaxMarginsInOrderAtTheWidthBoundaries() {
+        for ((left, right) in listOf(18 to 40, 40 to 18)) {
+            fun margins(width: Int) = resolvePageHorizontalInsets(left, right, true, viewportWidth = width, minWidth = 160)
+
+            assertEquals(HorizontalInsets(40, 40), margins(240))
+            assertEquals(HorizontalInsets(left, right), margins(239))
+            assertEquals(HorizontalInsets(left, right), margins(218))
+            assertEquals(HorizontalInsets(0, 0), margins(217))
+        }
+    }
+
+    @Test
+    fun fallbackKeepsTheSidebarAndUsesTheSameTierForResidualInsets() {
+        fun margins(width: Int, includeSidebar: Boolean) = resolvePageHorizontalInsets(
+            hardwareLeft = 80, hardwareRight = 18, horizontalSafeAreaEnabled = true, sidebarLeft = 90,
+            includeSidebar = includeSidebar, viewportWidth = width, minWidth = 160,
+        )
+
+        assertEquals(HorizontalInsets(90, 80), margins(330, includeSidebar = true))
+        assertEquals(HorizontalInsets(0, 80), margins(330, includeSidebar = false))
+        assertEquals(HorizontalInsets(90, 18), margins(268, includeSidebar = true))
+        assertEquals(HorizontalInsets(0, 18), margins(268, includeSidebar = false))
+        assertEquals(HorizontalInsets(90, 0), margins(267, includeSidebar = true))
+        assertEquals(HorizontalInsets(0, 0), margins(267, includeSidebar = false))
+    }
+
+    @Test
     fun sidebarReplacesTheFacingHardwareMargin() {
         assertEquals(
             HorizontalInsets(240, 80),

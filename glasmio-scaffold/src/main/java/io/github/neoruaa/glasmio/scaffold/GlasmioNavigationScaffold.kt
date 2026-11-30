@@ -579,7 +579,7 @@ fun GlasmioPageBody(
             ) {
                 GlasmioOverscrollHost {
                     Box(Modifier.fillMaxSize()
-                        .windowInsetsPadding(glasmioPageHorizontalInsets().add(LocalGlasmioSidebarInsets.current))) {
+                        .windowInsetsPadding(glasmioPageHorizontalInsets(includeSidebar = true))) {
                         content(contentPadding)
                     }
                 }

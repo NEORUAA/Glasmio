@@ -9,12 +9,23 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.LocalGlasmioHorizontalSafeAreaEnabled
+
+/**
+ * Minimum usable width before page content relaxes hardware-safe margins, after reserving the
+ * sidebar and any caller-provided content padding. Defaults to 280 dp. Provide at the page host
+ * so the body and its scrollers use the same threshold.
+ */
+val LocalGlasmioHorizontalSafeAreaMinWidth = compositionLocalOf { 280.dp }
 
 /** Inset shared by page headers and the scroll edge in fullscreen and freeform windows. */
 internal val WindowInsets.Companion.glasmioPageHeaderInsets: WindowInsets
@@ -32,10 +43,14 @@ internal val WindowInsets.Companion.glasmioPageSafeDrawing: WindowInsets
 internal fun glasmioPageHorizontalInsets(
     insets: WindowInsets = WindowInsets.safeDrawing,
     includeSidebar: Boolean = false,
+    extraHorizontalPadding: Dp = 0.dp,
 ): WindowInsets {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val (left, right) = resolvePageHorizontalInsets(insets, density, layoutDirection, includeSidebar)
+    val (left, right) = resolvePageHorizontalInsets(
+        insets, density, layoutDirection, includeSidebar,
+        extraHorizontalPaddingPx = with(density) { extraHorizontalPadding.roundToPx() },
+    )
     return WindowInsets(left = left, top = 0, right = right, bottom = 0)
 }
 
@@ -48,15 +63,27 @@ internal fun resolvePageHorizontalInsets(
     sidebarLeft: Int = 0,
     sidebarRight: Int = 0,
     includeSidebar: Boolean = true,
+    viewportWidth: Int = Int.MAX_VALUE,
+    minWidth: Int = 0,
 ): HorizontalInsets {
-    val safeZone = if (horizontalSafeAreaEnabled) maxOf(hardwareLeft, hardwareRight) else 0
-    // Let the sidebar absorb the facing margin gradually as its occupied width animates.
-    val left = (safeZone - sidebarLeft).coerceAtLeast(0)
-    val right = (safeZone - sidebarRight).coerceAtLeast(0)
-    return HorizontalInsets(
-        left + if (includeSidebar) sidebarLeft else 0,
-        right + if (includeSidebar) sidebarRight else 0,
-    )
+    // Test the total space even if this caller only needs the part beyond its sidebar.
+    fun fits(left: Int, right: Int): Boolean =
+        viewportWidth.toLong() - maxOf(left, sidebarLeft) - maxOf(right, sidebarRight) >= minWidth
+
+    var left = sidebarLeft
+    var right = sidebarRight
+    if (horizontalSafeAreaEnabled) {
+        val symmetric = maxOf(hardwareLeft, hardwareRight)
+        if (fits(symmetric, symmetric)) {
+            left = maxOf(symmetric, sidebarLeft)
+            right = maxOf(symmetric, sidebarRight)
+        } else if (fits(hardwareLeft, hardwareRight)) {
+            left = maxOf(hardwareLeft, sidebarLeft)
+            right = maxOf(hardwareRight, sidebarRight)
+        }
+    }
+    return if (includeSidebar) HorizontalInsets(left, right)
+    else HorizontalInsets(left - sidebarLeft, right - sidebarRight)
 }
 
 @Composable
@@ -65,6 +92,7 @@ internal fun resolvePageHorizontalInsets(
     density: Density,
     layoutDirection: LayoutDirection,
     includeSidebar: Boolean = false,
+    extraHorizontalPaddingPx: Int = 0,
 ): HorizontalInsets {
     val sidebar = LocalGlasmioSidebarInsets.current
     val sidebarLeft = sidebar.getLeft(density, layoutDirection)
@@ -74,8 +102,15 @@ internal fun resolvePageHorizontalInsets(
 
     val insetLeft = insets.getLeft(density, layoutDirection)
     val insetRight = insets.getRight(density, layoutDirection)
+    // Use the app window, not the physical display or a child that already consumed these insets.
+    val windowWidth = LocalWindowInfo.current.containerSize.width
+    val viewportWidth = if (windowWidth > 0) (windowWidth - extraHorizontalPaddingPx).coerceAtLeast(0)
+        else Int.MAX_VALUE
+    val minWidth = with(density) { LocalGlasmioHorizontalSafeAreaMinWidth.current.roundToPx() }.coerceAtLeast(0)
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-        return resolvePageHorizontalInsets(insetLeft, insetRight, true, sidebarLeft, sidebarRight, includeSidebar)
+        return resolvePageHorizontalInsets(
+            insetLeft, insetRight, true, sidebarLeft, sidebarRight, includeSidebar, viewportWidth, minWidth,
+        )
     }
 
     // A page consumes its Compose insets before nested scrollers expand through that area.
@@ -92,5 +127,7 @@ internal fun resolvePageHorizontalInsets(
         sidebarLeft = sidebarLeft,
         sidebarRight = sidebarRight,
         includeSidebar = includeSidebar,
+        viewportWidth = viewportWidth,
+        minWidth = minWidth,
     )
 }
