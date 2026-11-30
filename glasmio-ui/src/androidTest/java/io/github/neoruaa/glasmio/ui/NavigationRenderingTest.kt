@@ -2818,11 +2818,13 @@ half4 main(half4 src, half4 dst) {
                         searchKey = "search",
                         onSidebarToggle = { sidebarRequests++ },
                         modifier = Modifier.testTag("landscape-press"),
+                        backdrop = emptyBackdrop(),
                     )
                 }
             }
         }
         val bar = compose.onNodeWithTag("landscape-press")
+        val lens = compose.onNodeWithTag("LandscapeNavigationLiftedLens", useUnmergedTree = true)
         fun center(label: String): Offset {
             val tab = compose.onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot
             return tab.center - bar.fetchSemanticsNode().boundsInRoot.topLeft
@@ -2844,14 +2846,14 @@ half4 main(half4 src, half4 dst) {
                 up(1)
             }
             compose.runOnIdle { assertTrue("A second finger cannot take over tab selection", requests.isEmpty()) }
-            val originalIndicator = compose.onNodeWithTag("LandscapeNavigationIndicator").fetchSemanticsNode().boundsInRoot
+            val originalIndicator = lens.fetchSemanticsNode().boundsInRoot
             bar.performTouchInput { down(target) }
             compose.runOnIdle { assertTrue("A held landscape preview leaves the route selected", requests.isEmpty()) }
-            val preview = compose.onNodeWithTag("LandscapeNavigationIndicator").fetchSemanticsNode().boundsInRoot
+            val preview = lens.fetchSemanticsNode().boundsInRoot
             assertTrue("The lens must move on down before navigation commits", abs(preview.center.x - originalIndicator.center.x) > 1f)
             bar.performTouchInput { cancel() }
             compose.runOnIdle { assertTrue(requests.isEmpty()) }
-            val restored = compose.onNodeWithTag("LandscapeNavigationIndicator").fetchSemanticsNode().boundsInRoot
+            val restored = lens.fetchSemanticsNode().boundsInRoot
             assertEquals("Cancel restores the original lens", originalIndicator.center.x, restored.center.x, 1f)
             bar.performTouchInput { down(target); up() }
             compose.runOnIdle { assertEquals(listOf("long"), requests) }
@@ -2898,6 +2900,7 @@ half4 main(half4 src, half4 dst) {
                         compactSize = 48.dp,
                         modifier = Modifier.width(320.dp).testTag("press-navigation")
                             .onGloballyPositioned { barBounds = it.boundsInWindow() },
+                        backdrop = emptyBackdrop(),
                         onItemBoundsChanged = { key, bounds -> itemBounds[key] = bounds },
                     )
                 }
@@ -2947,7 +2950,7 @@ half4 main(half4 src, half4 dst) {
             assertTrue(requests.isEmpty())
             compact.floatValue = 1f
         }
-        bar.performTouchInput { click() }
+        compose.onNodeWithContentDescription("Search").assertIsSelected().performTouchInput { click(center) }
         compose.runOnIdle {
             assertEquals("Compact input still expands the bar", 1, expansions)
             assertTrue(requests.isEmpty())

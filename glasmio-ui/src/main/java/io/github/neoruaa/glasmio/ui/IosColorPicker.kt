@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +46,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.kyant.capsule.ContinuousRoundedRectangle
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Localizable labels for the color picker. */
@@ -212,11 +212,11 @@ private fun IosOpacitySlider(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
     val density = LocalDensity.current
     BoxWithConstraints(
         modifier.swipeBackExcluded().height(34.dp),
     ) {
-        val widthPx = constraints.maxWidth
         Box(
             Modifier
             .fillMaxSize()
@@ -236,42 +236,14 @@ private fun IosOpacitySlider(
                 }
             }
             .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0f), color)))
-            .glassGestureOwnership()
-            .pointerInput(widthPx) {
-                fun update(x: Float) = onValueChange((x / size.width).coerceIn(0f, 1f))
+            .pointerInput(Unit) {
+                fun update(x: Float) = currentOnValueChange((x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f))
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    var pointerId = down.id
-                    var moved = false
-                    var dragging = false
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val pointer = event.changes.firstOrNull { it.id == pointerId } ?: break
-                        if (pointer.isConsumed) break
-                        if (!pointer.pressed) {
-                            val next = event.changes.firstOrNull { it.pressed }
-                            event.changes.forEach { it.consume() }
-                            if (next == null) {
-                                if (!dragging && !moved) update(down.position.x)
-                                break
-                            }
-                            pointerId = next.id
-                            continue
-                        }
-                        if (!moved && (pointer.position - down.position).getDistance() > viewConfiguration.touchSlop) {
-                            moved = true
-                        }
-                        if (!dragging) {
-                            if (abs(pointer.position.x - down.position.x) > viewConfiguration.touchSlop) {
-                                dragging = true
-                                update(pointer.position.x)
-                            }
-                        } else if (pointer.position.x != pointer.previousPosition.x) {
-                            update(pointer.position.x)
-                        }
-                        event.changes.forEach { it.consume() }
-                    }
+                    awaitHorizontalControlGesture(
+                        awaitFirstDown(),
+                        onTap = { update(it.position.x) },
+                        onDrag = { _, position, _ -> update(position.x) },
+                    )
                 }
             },
         )

@@ -44,9 +44,8 @@ import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.segmentedControlBackground
 import io.github.neoruaa.glasmio.core.swipeBackExcluded
-import io.github.neoruaa.glasmio.glass.glassGestureOwnership
+import io.github.neoruaa.glasmio.glass.awaitHorizontalControlGesture
 import io.github.neoruaa.glasmio.icons.SfIcon
-import kotlin.math.abs
 
 /**
  * A filled iOS volume capsule with a normalized 0..1 value and immediate local drag feedback.
@@ -132,7 +131,6 @@ fun GlasmioVolumeSlider(
             }
             .onFocusChanged { focused = it.isFocused }
             .focusable(enabled = enabled)
-            .glassGestureOwnership(enabled)
             .pointerInput(enabled, ltr) {
                 if (!enabled) return@pointerInput
                 fun updateFromPosition(x: Float) {
@@ -140,42 +138,22 @@ fun GlasmioVolumeSlider(
                     updateValue(if (ltr) fraction else 1f - fraction)
                 }
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    var pointerId = down.id
-                    var moved = false
+                    val down = awaitFirstDown()
                     try {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val pointer = event.changes.firstOrNull { it.id == pointerId } ?: break
-                            if (pointer.isConsumed) break
-                            if (!pointer.pressed) {
-                                val next = event.changes.firstOrNull { it.pressed }
-                                event.changes.forEach { it.consume() }
-                                if (next == null) {
-                                    if (!dragging && !moved && currentEnabled) {
-                                        updateFromPosition(down.position.x)
-                                        currentOnValueChangeFinished?.invoke()
-                                    }
-                                    break
-                                }
-                                pointerId = next.id
-                                continue
-                            }
-                            if (!moved && (pointer.position - down.position).getDistance() > viewConfiguration.touchSlop) {
-                                moved = true
-                            }
-                            if (!dragging) {
-                                if (currentEnabled && abs(pointer.position.x - down.position.x) > viewConfiguration.touchSlop) {
+                        awaitHorizontalControlGesture(
+                            down,
+                            onTap = { up ->
+                                updateFromPosition(up.position.x)
+                                currentOnValueChangeFinished?.invoke()
+                            },
+                            onDrag = { _, position, _ ->
+                                if (!dragging) {
                                     dragValue = currentValue
                                     dragging = true
-                                    updateFromPosition(pointer.position.x)
                                 }
-                            } else if (currentEnabled && pointer.position.x != pointer.previousPosition.x) {
-                                updateFromPosition(pointer.position.x)
-                            }
-                            event.changes.forEach { it.consume() }
-                        }
+                                updateFromPosition(position.x)
+                            },
+                        )
                     } finally {
                         if (dragging) finishGesture()
                     }

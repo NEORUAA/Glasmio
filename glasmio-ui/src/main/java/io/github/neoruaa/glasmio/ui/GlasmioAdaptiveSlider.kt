@@ -13,7 +13,6 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
@@ -37,7 +36,6 @@ import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.SfIcon
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import java.text.NumberFormat
 
@@ -290,7 +288,6 @@ private fun <T> AdaptiveSegmentedRenderer(
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(
                 Modifier.fillMaxWidth().height(56.dp).alpha(if (enabled) 1f else .45f)
-                    .glassGestureOwnership(enabled)
                     .pointerInput(enabled, adaptiveEnabled, ltr, adaptiveItem, discrete) {
                         if (!enabled) return@pointerInput
                         fun logical(x: Float) = if (currentLtr) x else size.width - x
@@ -326,11 +323,15 @@ private fun <T> AdaptiveSegmentedRenderer(
                             else -> null
                         }
                         awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            down.consume()
+                            val down = awaitFirstDown()
                             val initialIndex = indexAt(logical(down.position.x))
                             val childGesture = initialIndex == currentAdaptiveIndex && currentExpanded
                             val modeGesture = !standalone && !currentExpanded && initialIndex == currentSelectedIndex
+                            if (childGesture && !currentAdaptiveEnabled) return@awaitEachGesture
+                            if (!childGesture && !modeGesture) {
+                                awaitHorizontalControlGesture(down, onTap = { submitMode(indexAt(logical(it.position.x))) })
+                                return@awaitEachGesture
+                            }
                             val modeStartCenter = currentGeometry.cells[initialIndex].center
                             var modeTarget = initialIndex
                             fun updateMode(x: Float) {
@@ -344,73 +345,48 @@ private fun <T> AdaptiveSegmentedRenderer(
                                 position.snap(lerp(before.toFloat(), after.toFloat(), progress))
                                 modeTarget = indexAt(center)
                             }
-                            val slopPx = with(density) { 10.dp.toPx() }
-                            var pointerId = down.id
-                            var lastX = down.position.x
-                            var exceededSlop = false
                             var completed = false
                             var routedMode: Int? = null
                             lastPreview = null
                             try {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val pointer = event.changes.firstOrNull { it.id == pointerId } ?: break
-                                    if (pointer.isConsumed) break
-                                    if (!pointer.pressed) {
-                                        val next = event.changes.firstOrNull { it.pressed }
-                                        event.changes.forEach { it.consume() }
-                                        if (next == null) {
-                                            if (dragKind != 0) {
-                                                lastX = pointer.position.x
-                                                if (dragKind == 2) {
-                                                    updateMode(lastX)
-                                                    submitMode(modeTarget)
-                                                } else if (routedMode == null && currentExpanded && currentAdaptiveEnabled) {
-                                                    updateChild(lastX)
-                                                    submitChild(draft.coerceIn(0f, 1f))
-                                                }
-                                                completed = true
-                                            } else if (!exceededSlop && currentEnabled && (!childGesture || currentAdaptiveEnabled)) {
-                                                if (childGesture) {
-                                                    updateChild(down.position.x, emit = false)
-                                                    submitChild(draft)
-                                                } else submitMode(indexAt(logical(down.position.x)))
-                                                completed = true
-                                            }
-                                            break
-                                        }
-                                        pointerId = next.id
-                                        continue
-                                    }
-                                    if (!exceededSlop && (pointer.position - down.position).getDistance() >= slopPx) {
-                                        exceededSlop = true
-                                    }
-                                    if (dragKind == 0) {
-                                        if (abs(pointer.position.x - down.position.x) >= slopPx) {
-                                            if (currentEnabled && childGesture && currentAdaptiveEnabled) {
-                                            dragKind = 1
-                                            lastX = pointer.position.x
-                                            scale.target(1.3f)
-                                            val target = neighborAt(logical(pointer.position.x))
-                                            if (target == null) updateChild(pointer.position.x)
-                                            else { routedMode = target; submitMode(target) }
-                                            } else if (currentEnabled && modeGesture) {
+                                awaitHorizontalControlGesture(
+                                    down,
+                                    onTap = { up ->
+                                        if (childGesture) {
+                                            updateChild(up.position.x, emit = false)
+                                            submitChild(draft)
+                                        } else submitMode(indexAt(logical(up.position.x)))
+                                        completed = true
+                                    },
+                                    onDrag = { _, pointerPosition, _ ->
+                                        if (modeGesture) {
                                             dragKind = 2
-                                            lastX = pointer.position.x
-                                            updateMode(lastX)
+                                            updateMode(pointerPosition.x)
+                                        } else if (routedMode == null && currentExpanded && currentAdaptiveEnabled) {
+                                            if (dragKind == 0) {
+                                                dragKind = 1
+                                                scale.target(1.3f)
+                                            }
+                                            val target = neighborAt(logical(pointerPosition.x))
+                                            if (target == null) {
+                                                updateChild(pointerPosition.x)
+                                            } else {
+                                                routedMode = target
+                                                submitMode(target)
                                             }
                                         }
-                                    } else if (pointer.position.x != pointer.previousPosition.x) {
-                                        lastX = pointer.position.x
-                                        if (dragKind == 2) updateMode(lastX)
-                                        else if (routedMode == null && currentExpanded && currentAdaptiveEnabled) {
-                                            val target = neighborAt(logical(pointer.position.x))
-                                            if (target == null) updateChild(pointer.position.x)
-                                            else if (routedMode != target) { routedMode = target; submitMode(target) }
+                                    },
+                                    onDragEnd = { _, pointerPosition ->
+                                        if (modeGesture) {
+                                            updateMode(pointerPosition.x)
+                                            submitMode(modeTarget)
+                                        } else if (routedMode == null && currentExpanded && currentAdaptiveEnabled) {
+                                            updateChild(pointerPosition.x)
+                                            submitChild(draft.coerceIn(0f, 1f))
                                         }
-                                    }
-                                    event.changes.forEach { it.consume() }
-                                }
+                                        completed = true
+                                    },
+                                )
                             } finally {
                                 val modeDrag = dragKind == 2
                                 dragKind = 0
