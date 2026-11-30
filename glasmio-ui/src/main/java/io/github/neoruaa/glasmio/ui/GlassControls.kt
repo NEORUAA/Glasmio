@@ -8,8 +8,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -85,6 +85,7 @@ import io.github.neoruaa.glasmio.glass.render.drawPlainBackdrop
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.glass.DampedDragAnimation
+import kotlin.math.abs
 
 internal val LocalMergedGlassCards = staticCompositionLocalOf { false }
 
@@ -246,6 +247,7 @@ fun GlasmioSwitch(
                     currentEnabled
                 }
             }
+            .glassGestureOwnership(enabled)
             .then(if (enabled) animation.modifier else Modifier),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -451,39 +453,51 @@ fun GlasmioSlider(
         // coordinates subtracts its own movement and makes dragging feel damped.
         Box(
             Modifier.fillMaxSize()
+                .glassGestureOwnership(enabled)
                 .pointerInput(enabled, valueRange, animation) {
                     if (!enabled) return@pointerInput
-                    detectTapGestures(
-                        onPress = {
-                            animation.press()
-                            tryAwaitRelease()
-                            if (!dragging) animation.release()
-                        },
-                        onTap = { position ->
-                            if (currentEnabled) {
-                                updateFromPosition(position.x)
-                                currentOnValueChangeFinished?.invoke()
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        animation.press()
+                        var pointerId = down.id
+                        var moved = false
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pointer = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                if (pointer.isConsumed) break
+                                if (!pointer.pressed) {
+                                    val next = event.changes.firstOrNull { it.pressed }
+                                    event.changes.forEach { it.consume() }
+                                    if (next == null) {
+                                        if (!dragging && !moved && currentEnabled) {
+                                            updateFromPosition(down.position.x)
+                                            currentOnValueChangeFinished?.invoke()
+                                        }
+                                        break
+                                    }
+                                    pointerId = next.id
+                                    continue
+                                }
+                                if (!moved && (pointer.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                    moved = true
+                                }
+                                if (!dragging) {
+                                    if (currentEnabled && abs(pointer.position.x - down.position.x) > viewConfiguration.touchSlop) {
+                                        dragValue = currentValue
+                                        dragging = true
+                                        updateFromPosition(pointer.position.x)
+                                    }
+                                } else if (currentEnabled && pointer.position.x != pointer.previousPosition.x) {
+                                    updateFromPosition(pointer.position.x)
+                                }
+                                event.changes.forEach { it.consume() }
                             }
-                        },
-                    )
-                }
-                .pointerInput(enabled, valueRange, animation) {
-                    if (!enabled) return@pointerInput
-                    detectHorizontalDragGestures(
-                        onDragStart = { position ->
-                            if (currentEnabled) {
-                                dragValue = currentValue
-                                dragging = true
-                                animation.press()
-                                updateFromPosition(position.x)
-                            }
-                        },
-                        onDragEnd = { finishGesture() },
-                        onDragCancel = { finishGesture() },
-                        onHorizontalDrag = { change, _ ->
-                            if (currentEnabled) updateFromPosition(change.position.x)
-                        },
-                    )
+                        } finally {
+                            if (dragging) finishGesture() else animation.release()
+                        }
+                    }
                 },
         )
     }
@@ -599,6 +613,7 @@ fun <T> GlasmioSegmentedControl(
                 pressedScale = SegmentedIndicatorPressedScale,
                 dragCoordinateSpace = { dragCoordinateSpace.value },
                 sharedValueAnimation = positionAnimation,
+                consumeGestures = true,
                 horizontalDragOnly = true,
                 onDragStarted = {},
                 onDragStopped = {
@@ -736,6 +751,7 @@ fun <T> GlasmioSegmentedControl(
                     translationY = 2.dp.toPx()
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin.Center
                 }
+                .glassGestureOwnership(enabled)
                 .then(if (enabled) animation.modifier else Modifier)
                 .height(indicatorHeight)
                 .clearAndSetSemantics { }

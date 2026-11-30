@@ -52,25 +52,39 @@ suspend fun PointerInputScope.inspectDragGestures(
         if (horizontalDragOnly) {
             var ended = false
             try {
-                var verticalIntent = false
-                val start = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
-                    if (!verticalIntent && abs(overSlop.x) > abs(overSlop.y)) {
+                if (consumeGestures) {
+                    onDrag(drag, Offset.Zero)
+                    val up = drag(drag.id) { change ->
+                        val dx = change.positionChange().x
+                        if (dx != 0f) onDrag(change, Offset(dx, 0f))
                         change.consume()
-                        onDrag(change, Offset(overSlop.x, 0f))
-                    } else {
-                        // Leave vertical movement available to the enclosing scrollable.
-                        verticalIntent = true
                     }
-                } ?: return@awaitEachGesture
-                val up = drag(start.id) { change ->
-                    onDrag(change, Offset(change.positionChange().x, 0f))
-                    // Once horizontal intent wins, do not let later vertical drift scroll.
-                    change.consume()
-                }
-                if (up != null) {
-                    up.consume()
-                    ended = true
-                    onDragEnd(up)
+                    if (up != null) {
+                        up.consume()
+                        ended = true
+                        onDragEnd(up)
+                    }
+                } else {
+                    var verticalIntent = false
+                    val start = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
+                        if (!verticalIntent && abs(overSlop.x) > abs(overSlop.y)) {
+                            change.consume()
+                            onDrag(change, Offset(overSlop.x, 0f))
+                        } else {
+                            // Leave vertical movement available to the enclosing scrollable.
+                            verticalIntent = true
+                        }
+                    } ?: return@awaitEachGesture
+                    val up = drag(start.id) { change ->
+                        onDrag(change, Offset(change.positionChange().x, 0f))
+                        // Once horizontal intent wins, do not let later vertical drift scroll.
+                        change.consume()
+                    }
+                    if (up != null) {
+                        up.consume()
+                        ended = true
+                        onDragEnd(up)
+                    }
                 }
             } finally {
                 if (!ended) onDragCancel()

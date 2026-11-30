@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.util.lerp
 import io.github.neoruaa.glasmio.glass.LiquidMenuSpring
 import io.github.neoruaa.glasmio.glass.LiquidMenuSpringSpec
+import io.github.neoruaa.glasmio.glass.glassGestureOwnership
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -79,6 +80,7 @@ internal class NavigationTabMotion(
     private var inputCoordinates: LayoutCoordinates? = null
     val modifier: Modifier = Modifier
         .onGloballyPositioned { inputCoordinates = it }
+        .glassGestureOwnership()
         .pointerInput(this) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)

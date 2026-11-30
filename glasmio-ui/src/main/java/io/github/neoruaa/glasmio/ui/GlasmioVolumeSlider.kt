@@ -4,8 +4,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,7 +33,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.disabled
@@ -47,6 +44,7 @@ import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.segmentedControlBackground
 import io.github.neoruaa.glasmio.core.swipeBackExcluded
+import io.github.neoruaa.glasmio.glass.glassGestureOwnership
 import io.github.neoruaa.glasmio.icons.SfIcon
 import kotlin.math.abs
 
@@ -134,6 +132,7 @@ fun GlasmioVolumeSlider(
             }
             .onFocusChanged { focused = it.isFocused }
             .focusable(enabled = enabled)
+            .glassGestureOwnership(enabled)
             .pointerInput(enabled, ltr) {
                 if (!enabled) return@pointerInput
                 fun updateFromPosition(x: Float) {
@@ -142,38 +141,40 @@ fun GlasmioVolumeSlider(
                 }
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    var verticalIntent = false
+                    down.consume()
+                    var pointerId = down.id
+                    var moved = false
                     try {
-                        val start = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
-                            if (!verticalIntent && abs(overSlop.x) > abs(overSlop.y)) {
-                                if (currentEnabled) {
-                                    change.consume()
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pointer = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            if (pointer.isConsumed) break
+                            if (!pointer.pressed) {
+                                val next = event.changes.firstOrNull { it.pressed }
+                                event.changes.forEach { it.consume() }
+                                if (next == null) {
+                                    if (!dragging && !moved && currentEnabled) {
+                                        updateFromPosition(down.position.x)
+                                        currentOnValueChangeFinished?.invoke()
+                                    }
+                                    break
+                                }
+                                pointerId = next.id
+                                continue
+                            }
+                            if (!moved && (pointer.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                moved = true
+                            }
+                            if (!dragging) {
+                                if (currentEnabled && abs(pointer.position.x - down.position.x) > viewConfiguration.touchSlop) {
                                     dragValue = currentValue
                                     dragging = true
-                                    updateFromPosition(change.position.x)
+                                    updateFromPosition(pointer.position.x)
                                 }
-                            } else {
-                                // Once vertical intent wins, leave this gesture to the page.
-                                verticalIntent = true
+                            } else if (currentEnabled && pointer.position.x != pointer.previousPosition.x) {
+                                updateFromPosition(pointer.position.x)
                             }
-                        }
-                        if (start != null && dragging) {
-                            val ended = drag(start.id) { change ->
-                                if (currentEnabled) {
-                                    change.consume()
-                                    updateFromPosition(change.position.x)
-                                }
-                            }
-                            if (ended) {
-                                currentEvent.changes.forEach { if (!it.pressed) it.consume() }
-                            }
-                        } else if (!verticalIntent && currentEnabled) {
-                            val up = currentEvent.changes.firstOrNull { it.id == down.id }
-                            if (up?.changedToUpIgnoreConsumed() == true && !up.isConsumed) {
-                                up.consume()
-                                updateFromPosition(up.position.x)
-                                currentOnValueChangeFinished?.invoke()
-                            }
+                            event.changes.forEach { it.consume() }
                         }
                     } finally {
                         if (dragging) finishGesture()
