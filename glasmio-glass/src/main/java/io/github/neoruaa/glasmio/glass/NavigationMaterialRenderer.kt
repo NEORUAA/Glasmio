@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
+import io.github.neoruaa.glasmio.core.DefaultGlassDiffusion
+import io.github.neoruaa.glasmio.core.normalizeGlassDiffusion
 import io.github.neoruaa.glasmio.glass.render.BackdropEffectScope
 import io.github.neoruaa.glasmio.glass.render.GlassColorSpaceShaderFunctions
 import io.github.neoruaa.glasmio.glass.render.cachedResource
@@ -36,11 +38,13 @@ internal data class NavigationMaterialRecipe(
     val overlay: Color?,
     val darkFraction: Float = 0f,
     val appearanceAlternate: NavigationMaterialRecipe? = null,
+    val glassDiffusion: Float = DefaultGlassDiffusion,
 ) {
     fun matches(other: NavigationMaterialRecipe?): Boolean = other != null &&
         nativeFace == other.nativeFace && automaticSize == other.automaticSize && saturation == other.saturation && black == other.black &&
         white == other.white && faceFill == other.faceFill && luminanceRollOff == other.luminanceRollOff &&
         fills == other.fills && tint == other.tint && overlay == other.overlay && darkFraction == other.darkFraction &&
+        glassDiffusion == other.glassDiffusion &&
         (appearanceAlternate?.matches(other.appearanceAlternate) ?: (other.appearanceAlternate == null)) &&
         (tintMatrix?.contentEquals(other.tintMatrix) ?: (other.tintMatrix == null))
 
@@ -54,13 +58,15 @@ internal data class NavigationMaterialRecipe(
             prominentTint: Color? = null,
             materialTint: Color? = null,
             alphaMultiplier: Float = 1.25f,
+            glassDiffusion: Float = DefaultGlassDiffusion,
         ): NavigationMaterialRecipe {
             val fraction = darkFraction.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-            if (fraction == 0f) return resolve(false, material, prominentTint, materialTint, alphaMultiplier)
-            if (fraction == 1f) return resolve(true, material, prominentTint, materialTint, alphaMultiplier)
-            return resolve(false, material, prominentTint, materialTint, alphaMultiplier).copy(
+            val diffusion = normalizeGlassDiffusion(glassDiffusion)
+            if (fraction == 0f) return resolve(false, material, prominentTint, materialTint, alphaMultiplier, diffusion)
+            if (fraction == 1f) return resolve(true, material, prominentTint, materialTint, alphaMultiplier, diffusion)
+            return resolve(false, material, prominentTint, materialTint, alphaMultiplier, diffusion).copy(
                 darkFraction = fraction,
-                appearanceAlternate = resolve(true, material, prominentTint, materialTint, alphaMultiplier),
+                appearanceAlternate = resolve(true, material, prominentTint, materialTint, alphaMultiplier, diffusion),
             )
         }
 
@@ -70,22 +76,26 @@ internal data class NavigationMaterialRecipe(
             prominentTint: Color? = null,
             materialTint: Color? = null,
             alphaMultiplier: Float = 1.25f,
+            glassDiffusion: Float = DefaultGlassDiffusion,
         ): NavigationMaterialRecipe {
+            val diffusion = normalizeGlassDiffusion(glassDiffusion)
             val clear = material == NavigationGlassMaterial.Clear
             val wide = material == NavigationGlassMaterial.RegularMedium || material == NavigationGlassMaterial.RegularLarge
+            val baseRollOff = if (!clear && isDark) if (wide) .65f else .4f else 0f
             return NavigationMaterialRecipe(
                 nativeFace = true,
                 automaticSize = material == null,
                 saturation = if (clear) 1.06f else if (isDark) 1.3f else 1.2f,
                 black = if (clear || isDark) .125f else .4f,
                 white = if (clear) 1.08f else if (isDark) 1.125f else 1.03f,
-                faceFill = Color.White.copy(alpha = if (clear || isDark) 0f else .2f),
-                luminanceRollOff = if (!clear && isDark) if (wide) .65f else .4f else 0f,
+                faceFill = if (clear) Color.White.copy(alpha = 0f) else regularGlassDiffusionFaceFill(isDark, diffusion),
+                luminanceRollOff = if (clear) 0f else regularGlassDiffusionRollOff(baseRollOff, diffusion = diffusion),
                 fills = emptyList(),
                 tint = prominentTint,
                 tintMatrix = prominentTint?.let { navigationTintMatrix(it, isDark) },
                 overlay = materialTint?.let { it.copy(alpha = (it.alpha * alphaMultiplier).coerceIn(0f, 1f)) },
                 darkFraction = if (isDark) 1f else 0f,
+                glassDiffusion = diffusion,
             )
         }
     }
@@ -95,10 +105,13 @@ internal fun NavigationMaterialRecipe.hasFillLayers(): Boolean =
     fills.isNotEmpty() || appearanceAlternate?.hasFillLayers() == true
 
 /** Apply the Regular glass color response without imposing a rounded-box optical field. */
-fun BackdropEffectScope.regularGlassFace(darkFraction: Float) {
+fun BackdropEffectScope.regularGlassFace(
+    darkFraction: Float,
+    glassDiffusion: Float = DefaultGlassDiffusion,
+) {
     if (!isRuntimeShaderSupported()) return
     val renderer = cachedResource("Glasmio.RegularGlassFace", ::NavigationMaterialRenderer)
-    val recipe = NavigationMaterialRecipe.resolve(darkFraction, NavigationGlassMaterial.RegularMedium)
+    val recipe = NavigationMaterialRecipe.resolve(darkFraction, NavigationGlassMaterial.RegularMedium, glassDiffusion = glassDiffusion)
     effect(renderer.effect(recipe).asComposeRenderEffect())
 }
 

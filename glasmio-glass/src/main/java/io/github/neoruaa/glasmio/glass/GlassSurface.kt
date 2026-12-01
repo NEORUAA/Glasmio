@@ -568,7 +568,7 @@ internal fun Modifier.navigationLensSourceBackground(
     opticalCenter: (() -> Offset)?,
     sampledPressHighlight: ((Size) -> SampledPressHighlight?)?,
 ): Modifier {
-    val recipe = NavigationMaterialRecipe.resolve(isDark, null)
+    val recipe = NavigationMaterialRecipe.resolve(isDark, null, glassDiffusion = appearance.resolvedGlassDiffusion)
     val sampledPressRenderer = if (isRuntimeShaderSupported() && Build.VERSION.SDK_INT < 36 && sampledPressHighlight != null) PressHighlightRenderer() else null
     return navigationLensSourceDropShadow(shape).drawBackdrop(
     backdrop = backdrop,
@@ -761,9 +761,13 @@ internal fun Modifier.navigationGlassBackgroundResolved(
     glassFractionProvider: (() -> Float)? = null,
     overlayColorProvider: (() -> Color)? = null,
 ): Modifier {
+    val diffusion = appearance.resolvedGlassDiffusion
     val nativeRecipe = if (isRuntimeShaderSupported() && navigationMaterial && innerShadows != null && surfaceOverlay == null &&
         sampleBackdrop && appearance.usesBackdrop) {
-        NavigationMaterialRecipe.resolve(darkFraction, material, prominentTint, materialTint, containerAlphaMultiplier)
+        NavigationMaterialRecipe.resolve(
+            darkFraction, material, prominentTint, materialTint, containerAlphaMultiplier,
+            glassDiffusion = diffusion,
+        )
     } else null
     val completeNativeMaterial = nativeRecipe != null
     val decoupleExteriorShadow = completeNativeMaterial && dropShadow == null && !nativeRecipe.hasTintMatrix()
@@ -879,9 +883,13 @@ internal fun Modifier.navigationGlassBackgroundResolved(
                         field = nativeField,
                         completion = completion,
                         darkFraction = darkFraction,
+                        glassDiffusion = diffusion,
                     )
                 } else {
-                    val frost = if (blurRadius.value.isFinite()) blurRadius.toPx() else geometry.blurRadius * density
+                    val baseFrost = if (blurRadius.value.isFinite()) blurRadius.toPx() else geometry.blurRadius * density
+                    val frost = if (material == NavigationGlassMaterial.Clear && !blurRadius.value.isFinite()) {
+                        clearGlassDiffusionBlurRadius(baseFrost, diffusion)
+                    } else baseFrost
                     val explicitOptics: io.github.neoruaa.glasmio.glass.render.BackdropEffectScope.() -> Unit = {
                         if (nativeRecipe == null && !preserveBackdropColors) vibrancy()
                         blur(frost)
@@ -1124,6 +1132,7 @@ fun GlassSurface(
                     .takeIf { emphasis == GlassEmphasis.Prominent },
                 materialTint = navigationSurfaceColor.takeIf { emphasis == GlassEmphasis.Regular },
                 alphaMultiplier = navigationSurfaceAlphaMultiplier,
+                glassDiffusion = appearance.resolvedGlassDiffusion,
             )
         } else null
     }

@@ -95,9 +95,13 @@ fun LiquidMenuMorphSurface(
     val colors = context.colors
     val appearance = LocalGlassAppearance.current
     val standardSourceMaterial = remember(sourceHasGlassBackground, sourceMaterial, sourceMaterialPaint,
-        sourceMaterialEffect, context.darkFraction) {
+        sourceMaterialEffect, context.darkFraction, appearance.resolvedGlassDiffusion) {
         if (sourceHasGlassBackground && sourceMaterialPaint == null && sourceMaterialEffect == null)
-            GlassMaterialSource(NavigationMaterialRecipe.resolve(context.darkFraction, sourceMaterial)) else null
+            GlassMaterialSource(
+                NavigationMaterialRecipe.resolve(
+                    context.darkFraction, sourceMaterial, glassDiffusion = appearance.resolvedGlassDiffusion,
+                ),
+            ) else null
     }
     val source = rememberCrossWindowBackdrop(backdrop)
     val anchorBackdrop = sourceBackdrop?.let { rememberCrossWindowBackdrop(it) }

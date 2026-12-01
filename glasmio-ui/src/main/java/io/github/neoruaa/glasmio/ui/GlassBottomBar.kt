@@ -1157,7 +1157,7 @@ fun <T> GlasmioNavigationBar(
                             backdrop = emptyBackdrop(),
                             shape = { ContinuousRoundedRectangle(8.dp) },
                             samplingScale = { _, _ -> 0.5f },
-                            effects = { warmupNativeSheetGlass(!isLight) },
+                            effects = { warmupNativeSheetGlass(!isLight, appearance.resolvedGlassDiffusion) },
                         ),
                 )
             }

@@ -510,7 +510,7 @@ fun <T> GlasmioTabBar(
                             backdrop = emptyBackdrop(),
                             shape = { ContinuousRoundedRectangle(8.dp) },
                             samplingScale = { _, _ -> 0.5f },
-                            effects = { warmupNativeSheetGlass(colors.isDark) },
+                            effects = { warmupNativeSheetGlass(colors.isDark, appearance.resolvedGlassDiffusion) },
                         ),
                 )
             }

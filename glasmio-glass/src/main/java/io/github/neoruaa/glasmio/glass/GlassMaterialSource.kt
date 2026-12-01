@@ -24,9 +24,13 @@ class GlassMaterialSource internal constructor(
 
 internal fun NavigationMaterialRecipe.forMinimumDimension(minimumDimension: Float): NavigationMaterialRecipe {
     if (!minimumDimension.isFinite()) return this
-    val sized = if (automaticSize && luminanceRollOff != 0f)
-        copy(automaticSize = false, luminanceRollOff = if (navigationGlassUsesLargeFace(minimumDimension)) .65f else .4f)
-    else this
+    val sized = if (automaticSize && luminanceRollOff != 0f) {
+        val baseRollOff = if (navigationGlassUsesLargeFace(minimumDimension)) .65f else .4f
+        copy(
+            automaticSize = false,
+            luminanceRollOff = regularGlassDiffusionRollOff(baseRollOff, minimumDimension, glassDiffusion),
+        )
+    } else this
     val alternate = appearanceAlternate?.forMinimumDimension(minimumDimension)
     return if (alternate === appearanceAlternate) sized else sized.copy(appearanceAlternate = alternate)
 }

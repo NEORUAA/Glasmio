@@ -265,17 +265,25 @@ class GlassMorphRenderer(
 
     internal fun paintMaterial(scope: DrawScope, isDark: Boolean, material: NavigationGlassMaterial?, alpha: Float) {
         val index = (material?.ordinal ?: 4) * 2 + if (isDark) 1 else 0
+        val diffusion = appearance.resolvedGlassDiffusion
         val recipe = if (presentationDarkFraction > 0f && presentationDarkFraction < 1f)
-            NavigationMaterialRecipe.resolve(presentationDarkFraction, material)
-        else untintedRecipes[index] ?: NavigationMaterialRecipe.resolve(isDark, material).also { untintedRecipes[index] = it }
+            NavigationMaterialRecipe.resolve(presentationDarkFraction, material, glassDiffusion = diffusion)
+        else untintedRecipes[index] ?: NavigationMaterialRecipe.resolve(isDark, material, glassDiffusion = diffusion)
+            .also { untintedRecipes[index] = it }
         if (!innerShadows.paintMaterial(scope, recipe, alpha)) {
             scope.drawNavigationGlassMaterial(Color.Transparent, isDark, material = material, alpha = alpha)
         }
     }
 
     private fun resolveRecipe(isDark: Boolean, tint: Color?, multiplier: Float): NavigationMaterialRecipe {
-        if (nativeRecipe == null || nativeRecipeDark != isDark || nativeRecipeDarkFraction != presentationDarkFraction || nativeRecipeTint != tint || nativeRecipeMultiplier != multiplier) {
-            nativeRecipe = NavigationMaterialRecipe.resolve(presentationDarkFraction, materialPreset, materialTint = tint, alphaMultiplier = multiplier)
+        val diffusion = appearance.resolvedGlassDiffusion
+        if (nativeRecipe == null || nativeRecipeDark != isDark || nativeRecipeDarkFraction != presentationDarkFraction ||
+            nativeRecipe?.glassDiffusion != diffusion || nativeRecipeTint != tint || nativeRecipeMultiplier != multiplier
+        ) {
+            nativeRecipe = NavigationMaterialRecipe.resolve(
+                presentationDarkFraction, materialPreset, materialTint = tint, alphaMultiplier = multiplier,
+                glassDiffusion = diffusion,
+            )
             nativeRecipeDarkFraction = presentationDarkFraction
             nativeRecipeDark = isDark
             nativeRecipeTint = tint
@@ -576,6 +584,7 @@ class GlassMorphRenderer(
                         sourceFilterProgress else 1f,
                     outerOpacityMultiplier = if (sourceFilterProgress != null && sourceFilterMaterial == NavigationGlassMaterial.Clear)
                         sourceFilterProgress else 1f,
+                    glassDiffusion = appearance.resolvedGlassDiffusion,
                 )
             }
             nativeFilterScope.renderEffect?.asAndroidRenderEffect()

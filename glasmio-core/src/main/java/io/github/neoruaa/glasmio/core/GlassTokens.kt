@@ -17,18 +17,28 @@ import androidx.compose.ui.text.font.FontFamily
 @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU)
 fun supportsLiquidGlassShaders(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
+const val DefaultGlassDiffusion: Float = 0.5f
+
+fun normalizeGlassDiffusion(value: Float): Float =
+    value.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: DefaultGlassDiffusion
+
 @Immutable
 data class GlassAppearance(
     val liquidGlassEnabled: Boolean = true,
     val reduceTransparency: Boolean = false,
     /** Resolve an individual glass surface from its sampled backdrop, with hysteresis. */
     val adaptiveColorScheme: Boolean = false,
+    /** Normalized Clear-to-Tinted diffusion amount in 0f..1f (0.5f = native default). */
+    val glassDiffusion: Float = DefaultGlassDiffusion,
 ) {
     val usesRefraction: Boolean
         get() = liquidGlassEnabled && !reduceTransparency && supportsLiquidGlassShaders()
 
     val usesBackdrop: Boolean
         get() = !reduceTransparency
+
+    val resolvedGlassDiffusion: Float
+        get() = normalizeGlassDiffusion(glassDiffusion)
 }
 
 val LocalGlassAppearance = staticCompositionLocalOf { GlassAppearance() }

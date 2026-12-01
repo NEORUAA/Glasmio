@@ -62,7 +62,7 @@ internal fun Modifier.sidebarMaterialBackground(
         backdrop = backdrop,
         shape = shape,
         samplingScale = { _, _ -> .25f },
-        effects = { sidebarGlass(backdrop, colors.isDark) },
+        effects = { sidebarGlass(backdrop, colors.isDark, appearance.resolvedGlassDiffusion) },
     )
 }
 

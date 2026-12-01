@@ -585,7 +585,9 @@ fun GlasmioToolbarActionHost(
         ) else Modifier
     }
     val materialRenderer = remember(group) { NavigationMaterialRenderer() }
-    val materialRecipe = remember(darkFraction) { NavigationMaterialRecipe.resolve(darkFraction, null) }
+    val materialRecipe = remember(darkFraction, appearance.resolvedGlassDiffusion) {
+        NavigationMaterialRecipe.resolve(darkFraction, null, glassDiffusion = appearance.resolvedGlassDiffusion)
+    }
     group.nativeMaterialSource = remember(materialRecipe, appearance.reduceTransparency) {
         if (appearance.reduceTransparency) null else GlassMaterialSource(materialRecipe)
     }
