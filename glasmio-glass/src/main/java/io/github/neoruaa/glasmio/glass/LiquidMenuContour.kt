@@ -123,6 +123,7 @@ class LiquidMenuContourWorkspace {
     private val tangents = FloatArray(SampleCount * 2)
     private val controls = FloatArray(SampleCount * 4)
     private val radii = FloatArray(SampleCount)
+    private var independentRays = SampleCount
     private var hasSeeds = false
     var fieldEvaluations = 0
         private set
@@ -143,7 +144,10 @@ class LiquidMenuContourWorkspace {
         val exterior = contour.exteriorBounds()
         fieldEvaluations = 0
         val centerDistance = evaluate(contour, centerX, centerY)
-        repeat(SampleCount) { index ->
+        // One analytic lobe is symmetric about both center axes. The discrete Gaussian
+        // lattice and a union of two lobes need independent roots in every quadrant.
+        independentRays = if (source == null && contour.sampledField() == null) QuarterTurn + 1 else SampleCount
+        repeat(independentRays) { index ->
             val dx = Directions[index * 2]
             val dy = Directions[index * 2 + 1]
             val horizontal = when {
@@ -165,6 +169,12 @@ class LiquidMenuContourWorkspace {
             points[index * 2] = centerX + dx * radius
             points[index * 2 + 1] = centerY + dy * radius
         }
+        for (index in independentRays until SampleCount) {
+            val radius = radii[firstQuadrantRay(index)]
+            radii[index] = radius
+            points[index * 2] = centerX + Directions[index * 2] * radius
+            points[index * 2 + 1] = centerY + Directions[index * 2 + 1] * radius
+        }
         hasSeeds = true
         geometry = contour
         this.size = size
@@ -173,21 +183,33 @@ class LiquidMenuContourWorkspace {
 
     fun path(contour: LiquidMenuContour, size: Size): Path {
         if (pathGeometry == contour && pathSize == size) return requireNotNull(reusablePath)
-        vertices(contour, size)
-        val controls = controlPoints(contour, size)
         val path = reusablePath ?: Path().also { reusablePath = it }
         path.rewind()
-        path.moveTo(points[0], points[1])
-        repeat(SampleCount) { index ->
-            val c = (index + 1) % SampleCount * 2
-            val control = index * 4
-            path.cubicTo(
-                controls[control], controls[control + 1],
-                controls[control + 2], controls[control + 3],
-                points[c], points[c + 1],
-            )
+        val bounds = contour.incoming
+        // A single fully rounded lobe is an ellipse. Allow for float rounding when
+        // the surface translates its bounds from screen coordinates into the path.
+        if (contour.outgoing == null &&
+            abs(contour.incomingRadii.x - bounds.width / 2f) <= RootTolerance &&
+            abs(contour.incomingRadii.y - bounds.height / 2f) <= RootTolerance &&
+            contour.sampledField() == null
+        ) {
+            path.addOval(bounds, Path.Direction.Clockwise)
+            fieldEvaluations = 0
+        } else {
+            vertices(contour, size)
+            val controls = controlPoints(contour, size)
+            path.moveTo(points[0], points[1])
+            repeat(SampleCount) { index ->
+                val c = (index + 1) % SampleCount * 2
+                val control = index * 4
+                path.cubicTo(
+                    controls[control], controls[control + 1],
+                    controls[control + 2], controls[control + 3],
+                    points[c], points[c + 1],
+                )
+            }
+            path.close()
         }
-        path.close()
         pathGeometry = contour
         pathSize = size
         return path
@@ -196,7 +218,7 @@ class LiquidMenuContourWorkspace {
     internal fun controlPoints(contour: LiquidMenuContour, size: Size): FloatArray {
         if (curveGeometry == contour && curveSize == size) return controls
         vertices(contour, size)
-        repeat(SampleCount) { index ->
+        repeat(independentRays) { index ->
             val offset = index * 2
             val x = points[offset]
             val y = points[offset + 1]
@@ -217,6 +239,13 @@ class LiquidMenuContourWorkspace {
                 tangents[offset] = dx / span
                 tangents[offset + 1] = dy / span
             }
+        }
+        for (index in independentRays until SampleCount) {
+            val reference = firstQuadrantRay(index) * 2
+            // The clockwise tangent is (-normalY, normalX), so its component
+            // signs follow the opposite coordinate axes under reflection.
+            tangents[index * 2] = if (index > 2 * QuarterTurn) -tangents[reference] else tangents[reference]
+            tangents[index * 2 + 1] = if (index < 3 * QuarterTurn) -tangents[reference + 1] else tangents[reference + 1]
         }
         repeat(SampleCount) { index ->
             val a = index * 2
@@ -294,8 +323,16 @@ class LiquidMenuContourWorkspace {
 
     private companion object {
         const val SampleCount = 96
+        const val QuarterTurn = SampleCount / 4
         const val RootTolerance = 1f / 32f
         const val TangentProbe = RootTolerance * 4f
+
+        fun firstQuadrantRay(index: Int): Int {
+            val halfTurn = SampleCount / 2
+            val ray = index % halfTurn
+            return min(ray, halfTurn - ray)
+        }
+
         val Directions = FloatArray(SampleCount * 2).apply {
             repeat(SampleCount) { index ->
                 val angle = index * (2.0 * PI / SampleCount)

@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.RectangleShape
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -95,6 +96,32 @@ class LiquidMenuMorphMotionTest {
     }
 
     @Test
+    fun overroundedOpeningFramesFollowTheEllipseOfTheMovingBounds() {
+        for ((height, density, above) in listOf(Triple(152f, 1f, false), Triple(372f, 2.625f, true))) {
+            val top = if (above) 444f - height else 400f
+            val anchor = Rect(174f * density, 400f * density, 238f * density, 444f * density)
+            val target = Rect(0f, top * density, 238f * density, (top + height) * density)
+            val motion = LiquidMenuMorphMotion().apply {
+                initialize(anchor, target, 34f * density, density)
+                retarget(true)
+            }
+            repeat(7) { tick ->
+                motion.advanceBy(0.01f)
+                val frame = motion.frame
+                val bounds = frame.bounds
+                val skin = LiquidMenuContour(bounds, Offset(frame.radiusX, frame.radiusY), null, Offset.Zero, 0f)
+                // Include the four axis crossings, where overlapping quarter-arcs used to form cusps.
+                repeat(32) { index ->
+                    val angle = index * PI / 16
+                    val x = bounds.center.x + bounds.width * 0.5f * cos(angle).toFloat()
+                    val y = bounds.center.y + bounds.height * 0.5f * sin(angle).toFloat()
+                    assertEquals("238x$height opening tick $tick at angle $angle", 0f, skin.rawDistance(x, y), 0.001f)
+                }
+            }
+        }
+    }
+
+    @Test
     fun retargetingPreservesTheLiveGeometryAndMomentum() {
         val motion = motion()
         motion.retarget(true)
@@ -133,8 +160,11 @@ class LiquidMenuMorphMotionTest {
                 assertTrue(motion.updateTarget(shorter, 102f))
                 assertEquals("A new content size retains every live presentation channel", before, motion.frame)
                 assertTrue("A repeated layout report is not a new retarget", !motion.updateTarget(shorter, 102f))
-                motion.advanceBy(0.025f)
-                control.advanceBy(0.025f)
+                repeat(6) {
+                    motion.advanceBy(1f / 240f)
+                    control.advanceBy(1f / 240f)
+                    assertCornersFit(motion.frame)
+                }
                 assertEquals("Resizing must not replay the content reveal",
                     control.frame.contentProgress, motion.frame.contentProgress, 0.00001f)
                 assertEquals("Resizing must retain the lens release timeline",
@@ -212,6 +242,7 @@ class LiquidMenuMorphMotionTest {
                 if (index == 168) motion.retarget(true)
                 motion.advanceBy(1f / 240f)
                 val frame = motion.frame
+                assertCornersFit(frame)
                 val skin = contour(frame, workspace)
                 val sourceCenter = requireNotNull(frame.sourceLobe).center
                 repeat(65) { sample ->
@@ -769,6 +800,23 @@ class LiquidMenuMorphMotionTest {
         }
     }
 
+    @Test
+    fun singleLobeReflectionsMatchTheFullContinuousContour() {
+        val single = LiquidMenuContourWorkspace()
+        val full = LiquidMenuContourWorkspace()
+        for (height in listOf(152f, 548f)) {
+            val bounds = Rect(11.25f, -24.5f, 249.25f, height - 24.5f)
+            val radii = Offset(58f, 34f)
+            val skin = LiquidMenuContour(bounds, radii, null, Offset.Zero, 0f)
+            // A zero-smoothing union with an identical lobe has the same boundary,
+            // but the union solver samples every ray and tangent independently.
+            val union = skin.copy(outgoing = bounds, outgoingRadii = radii)
+            assertArrayEquals(full.vertices(union, bounds.size), single.vertices(skin, bounds.size), 0.065f)
+            assertArrayEquals(full.controlPoints(union, bounds.size), single.controlPoints(skin, bounds.size), 0.1f)
+            assertTrue(single.fieldEvaluations < full.fieldEvaluations / 2)
+        }
+    }
+
     private fun cubicVector(
         vertices: FloatArray,
         controls: FloatArray,
@@ -842,6 +890,14 @@ class LiquidMenuMorphMotionTest {
         frame.bounds, Offset(frame.radiusX, frame.radiusY), frame.sourceLobe,
         Offset(frame.sourceRadiusX, frame.sourceRadiusY), frame.smoothing, workspace,
     )
+
+    private fun assertCornersFit(frame: LiquidMenuMorphFrame) {
+        // Screen-space Rect endpoints can round independently at fractional positions.
+        assertTrue("Horizontal radius ${frame.radiusX} fits ${frame.bounds}",
+            frame.radiusX in 0f..(frame.bounds.width / 2f + 0.001f))
+        assertTrue("Vertical radius ${frame.radiusY} fits ${frame.bounds}",
+            frame.radiusY in 0f..(frame.bounds.height / 2f + 0.001f))
+    }
 
     private fun motion(
         source: Rect = this.source,

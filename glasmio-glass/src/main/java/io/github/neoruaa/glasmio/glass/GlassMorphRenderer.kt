@@ -330,6 +330,10 @@ class GlassMorphRenderer(
         return !resolveRecipe(isDark, null, 1.25f).hasTintMatrix()
     }
 
+    /**
+     * For a smooth menu, use the same radii for the outline and its optical field.
+     * Fit each lobe's horizontal and vertical radii to its current half-width and half-height.
+     */
     fun draw(
         scope: DrawScope,
         coordinates: LayoutCoordinates,
@@ -1212,8 +1216,6 @@ uniform float fieldDistanceScale;
 uniform float2 fieldGradientScale;
 uniform float2 fieldExtent;
 // QuartzCore supercircle_sdf_sampler (24A434, 0x1c39c8dd0).
-// Oversized radii are intentional during overrounding; the native builder's
-// curvature terms handle them before the two fields are combined.
 float3 liquidAnalyticFieldGradient(float2 point, float normalMix) {
     float3 a = float3(0.0);
     float3 b = float3(0.0);

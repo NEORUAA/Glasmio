@@ -477,10 +477,12 @@ class LiquidMenuMorphMotion {
         val lensFactor = lens.value.coerceIn(0f, 1f) *
             (lensDimension / (250f * density)).coerceAtMost(1f)
         val lensHeight = 75f * density * lensFactor
+        // The radius springs overdrive the droplet during ejection. Keep their momentum,
+        // but fit each visible corner to its half-extent so adjacent arcs meet tangentially.
         return LiquidMenuMorphFrame(
             bounds = incoming,
-            radiusX = (radiusX.value * scaleIn).coerceAtLeast(0f),
-            radiusY = (radiusY.value * scaleIn).coerceAtLeast(0f),
+            radiusX = (radiusX.value * scaleIn).coerceIn(0f, size.width / 2f),
+            radiusY = (radiusY.value * scaleIn).coerceIn(0f, size.height / 2f),
             contentProgress = content.value.coerceIn(0f, 1f),
             lensProgress = lens.value.coerceIn(0f, 1f),
             sourceLobe = sourceBounds,
