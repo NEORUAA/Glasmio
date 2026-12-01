@@ -40,7 +40,9 @@ All six libraries share version `0.1.4` and the Maven group `io.github.neoruaa.g
 
 [Download the Demo APK](https://github.com/NEORUAA/Glasmio/releases/latest/download/Glasmio-demo.apk)
 
-Requires Android 12 (API 31) or newer and compile SDK 37.1 or newer. The Demo includes SF Pro, SF Symbols, and real italic faces. Library artifacts contain no font files.
+The Demo requires Android 12 (API 31) or newer. SFCompose draws its icons, and the APK packages the symbols referenced in the library and Demo sources. It also bundles SF Pro upright and italic fonts for text.
+
+The `glasmio-icons` AAR includes the complete public catalog of static SF Symbols. Apps can render these icons by name with `SfIcon` without bundling SF Pro.
 
 ## Modules
 
@@ -60,7 +62,7 @@ UI dependencies expose their underlying modules transitively. Add the highest-le
 
 ## Build and run
 
-Requires JDK 21, Android SDK 37, NDK `27.1.12297006`, and CMake `3.22.1`. Source builds support Android 12 (API 31) or newer. On Android 12 and 12L, glass uses standard blur and simpler materials. AGSL refraction and related shader effects require API 33. The repository includes its Gradle wrapper.
+Requires JDK 21, Android SDK 37.1, NDK `27.1.12297006`, and CMake `3.22.1`. Source builds support Android 12 (API 31) or newer. On Android 12 and 12L, glass uses standard blur and simpler materials. AGSL refraction and related shader effects require API 33. The repository includes its Gradle wrapper.
 
 ```sh
 ./gradlew :sample:assembleDebug testDebugUnitTest lintDebug
@@ -77,7 +79,7 @@ The sample demonstrates materials, controls, navigation, lists, preferences, tex
 
 Settings contains persistent options that affect the Demo, including HDR Effects and FPS Counter, both off by default. The counter shows rendered-window FPS and the recent 1% Low without requesting extra animation frames. Preference component examples live in Controls under Preference Rows.
 
-Build the Demo with SF Pro and its real italic font:
+Pass the paths to the SF Pro upright and italic fonts when building the Demo.
 
 ```sh
 ./gradlew :sample:assembleDemo \
@@ -88,7 +90,7 @@ adb install -r sample/build/outputs/apk/demo/sample-demo.apk
 
 Both font properties are required for Demo builds; packaging fails when either is missing. The Demo uses release optimizations and the debug signing key, with the same application ID as the sample.
 
-You can also set `glasmio.symbolFont` and `glasmio.italicFont` in the ignored root `local.properties`. Debug builds accept the same optional properties and use system typography and SFCompose icons when omitted. The generated sample assets install one icon provider around the entire catalog. With the SF Pro variable font, the sample also selects text weight and optical size from that asset. These sample fonts are not included in library artifacts.
+You can also set these properties in the root `local.properties`, which Git ignores. Debug builds can omit the fonts and use system typography. Both builds use SFCompose to draw icons. When SF Pro is available, the sample uses it for text weight and optical size and aligns icons using its glyph metrics.
 
 ## Use in an application
 

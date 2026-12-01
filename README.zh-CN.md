@@ -40,7 +40,9 @@ Glasmio 为 Android 独立实现这些效果和交互，不执行 Apple 的 Meta
 
 [下载 Demo APK](https://github.com/NEORUAA/Glasmio/releases/latest/download/Glasmio-demo.apk)
 
-需要 Android 12（API 31）或更高版本，编译时使用 SDK 37.1 或更高版本。Demo 包含 SF Pro、SF Symbols 和真正的斜体字体；库产物不含字体文件。
+Demo 需要 Android 12（API 31）或更高版本。图标由 SFCompose 绘制，按组件库和 Demo 源码中引用的名称打包。APK 另附 SF Pro 正体和斜体字体，用于文字排版。
+
+`glasmio-icons` 的 AAR 内置完整的 SF Symbols 公开静态图标目录。应用使用 `SfIcon` 即可按名称显示这些图标，无需打包 SF Pro。
 
 ## 模块
 
@@ -60,7 +62,7 @@ UI 模块会传递暴露其底层依赖，添加所需的最高层模块即可�
 
 ## 构建与运行
 
-需要 JDK 21、Android SDK 37、NDK `27.1.12297006` 和 CMake `3.22.1`。源码构建支持 Android 12（API 31）及以上版本。在 Android 12 和 12L 上，玻璃材质使用普通模糊和简化渲染。AGSL 折射等着色器效果需要 API 33。仓库包含 Gradle Wrapper。
+需要 JDK 21、Android SDK 37.1、NDK `27.1.12297006` 和 CMake `3.22.1`。源码构建支持 Android 12（API 31）及以上版本。在 Android 12 和 12L 上，玻璃材质使用普通模糊和简化渲染。AGSL 折射等着色器效果需要 API 33。仓库包含 Gradle Wrapper。
 
 ```sh
 ./gradlew :sample:assembleDebug testDebugUnitTest lintDebug
@@ -77,7 +79,7 @@ adb install -r sample/build/outputs/apk/debug/sample-debug.apk
 
 Settings 中的持久化选项会影响 Demo，其中 HDR Effects 和 FPS Counter 默认关闭。帧率计数器显示窗口渲染帧率和近期 1% Low，不会额外请求动画帧。偏好设置组件示例位于 Controls 的 Preference Rows 中。
 
-使用 SF Pro 和其真正的斜体字体构建 Demo：
+构建 Demo 时，指定 SF Pro 正体和斜体字体的路径。
 
 ```sh
 ./gradlew :sample:assembleDemo \
@@ -88,7 +90,7 @@ adb install -r sample/build/outputs/apk/demo/sample-demo.apk
 
 Demo 构建必须同时提供这两个字体属性，缺少任一属性都会导致打包失败。Demo 启用 release 优化并使用 debug 签名密钥，与 sample 使用相同的应用 ID。
 
-也可以在已被 Git 忽略的根目录 `local.properties` 中设置 `glasmio.symbolFont` 和 `glasmio.italicFont`。Debug 构建接受同样的可选属性，未设置时使用系统字体和 SFCompose 图标。生成的示例资源为整个组件目录安装一个图标提供器；使用 SF Pro 可变字体时，示例还会从该资源选择字重和光学尺寸。这些示例字体不包含在库产物中。
+也可以在根目录的 `local.properties` 中设置这两个属性，该文件由 Git 忽略。Debug 构建可省略字体配置，使用系统字体排版。两种构建都使用 SFCompose 绘制图标。提供 SF Pro 时，Demo 还会用它选择文字的字重和光学尺寸，并按原有字形度量对齐图标。
 
 ## 在应用中使用
 
