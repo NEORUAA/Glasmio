@@ -16,9 +16,15 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Resolves semantic system names without requiring a bundled font or a resource ID. */
 fun interface GlasmioIconResolver {
@@ -35,6 +41,20 @@ val LocalGlasmioIconTint = staticCompositionLocalOf<@Composable () -> Color> {
 
 /** An Apache-2.0 Material icon fallback for the controls included in Glasmio. */
 object MaterialGlasmioIconResolver : GlasmioIconResolver {
+    private val progressIndicator by lazy {
+        ImageVector.Builder("ProgressIndicator", 24.dp, 24.dp, 24f, 24f).apply {
+            path(stroke = SolidColor(Color.Black), strokeLineWidth = 2.5f, strokeLineCap = StrokeCap.Round) {
+                repeat(8) { spoke ->
+                    val angle = spoke * PI / 4.0
+                    val dx = cos(angle).toFloat()
+                    val dy = sin(angle).toFloat()
+                    moveTo(12f + 5.5f * dx, 12f + 5.5f * dy)
+                    lineTo(12f + 9.25f * dx, 12f + 9.25f * dy)
+                }
+            }
+        }.build()
+    }
+
     override fun resolve(systemName: String): ImageVector = when {
         systemName == "xmark" || systemName.startsWith("xmark.circle") -> Icons.Default.Close
         systemName.startsWith("checkmark") -> Icons.Default.Check
@@ -54,8 +74,8 @@ object MaterialGlasmioIconResolver : GlasmioIconResolver {
         systemName.startsWith("arrow.up.arrow.down") -> Icons.Default.SwapVert
         systemName.startsWith("arrow.up") -> Icons.Default.ArrowUpward
         systemName.startsWith("arrow.down") -> Icons.Default.ArrowDownward
-        systemName == "progress.indicator" || systemName.startsWith("arrow.clockwise") ||
-            systemName.startsWith("arrow.triangle") -> Icons.Default.Refresh
+        systemName == "progress.indicator" -> progressIndicator
+        systemName.startsWith("arrow.clockwise") || systemName.startsWith("arrow.triangle") -> Icons.Default.Refresh
         systemName.startsWith("arrow.counterclockwise") -> Icons.Default.Replay
         systemName.startsWith("magnifyingglass") -> Icons.Default.Search
         systemName.startsWith("house") -> Icons.Default.Home

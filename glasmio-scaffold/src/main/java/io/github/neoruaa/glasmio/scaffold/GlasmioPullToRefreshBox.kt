@@ -5,9 +5,11 @@ import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -40,6 +42,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -121,8 +124,7 @@ fun GlasmioPullToRefreshBox(
 private class RefreshMotion {
     var releaseStiffness = 5f
     val pendingPopStiffness = mutableFloatStateOf(0f)
-    val popFraction = mutableFloatStateOf(0f)
-    val tick = mutableIntStateOf(0)
+    val spin = ProgressRingSpin()
     val exit = Animatable(0f)
     val active = mutableStateOf(false)
 }
@@ -141,11 +143,9 @@ private fun RefreshRing(
     }
     LaunchedEffect(state, isRefreshing, motion) {
         if (isRefreshing) {
-            motion.popFraction.floatValue = if (releaseStiffness > 0f) 0f else 1f
-            motion.tick.intValue = 0
             motion.exit.snapTo(0f)
             motion.active.value = true
-            spinRefreshRing(motion, releaseStiffness, coroutineContext[MotionDurationScale])
+            spinRefreshRing(motion.spin, releaseStiffness, coroutineContext[MotionDurationScale])
         } else if (motion.active.value) {
             coroutineScope {
                 val exitAnimation = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -177,70 +177,112 @@ private fun RefreshRing(
             }
             .then(progressSemantics),
     ) {
-        SfIcon(
-            systemName = "progress.indicator",
-            contentDescription = null,
-            tint = LocalGlassColors.current.content,
+        ProgressRingGlyph(
+            spin = motion.spin,
             size = RefreshRingSize,
-            weight = FontWeight.Black,
-            modifier = Modifier
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithCache {
-                    val diameter = size.maxDimension * 2f
-                    val maskSize = Size(diameter, diameter)
-                    val maskOrigin = Offset(
-                        (size.width - maskSize.width) / 2f,
-                        (size.height - maskSize.height) / 2f,
-                    )
-                    onDrawWithContent draw@{
-                        val spinning = motion.active.value
-                        val reveal = if (spinning) 1f else state.distanceFraction.coerceIn(0f, 1f)
-                        if (!spinning && reveal == 0f) return@draw
-                        val pop = motion.popFraction.floatValue
-                        val tick = motion.tick.intValue
-                        val rotation = if (spinning) {
-                            PopAngle * (pop + motion.exit.value) + tick * SpokeAngle
-                        } else 0f
-                        val pullShade = if (spinning) 1f else EaseInOut.transform(reveal)
-                        rotate(rotation) {
-                            this@draw.drawContent()
-                            // Mask the font's existing spokes. The opacity steps rotate with
-                            // the discrete tick; the glyph also turns independently on entry.
-                            for (index in 0 until SpokeCount) {
-                                val opacity = if (spinning) {
-                                    1f - pop * (1f - index * SpokeAlphaStep)
-                                } else {
-                                    (1f - index * (1f - pullShade)).coerceAtLeast(0f)
-                                }
-                                if (opacity < 1f) {
-                                    drawArc(
-                                        color = Color.White.copy(alpha = opacity),
-                                        startAngle = -112.5f + index * SpokeAngle,
-                                        sweepAngle = SpokeAngle,
-                                        useCenter = true,
-                                        topLeft = maskOrigin,
-                                        size = maskSize,
-                                        blendMode = BlendMode.DstIn,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                },
+            color = LocalGlassColors.current.content,
+            pullFraction = { if (motion.active.value) null else state.distanceFraction },
+            exitFraction = { motion.exit.value },
         )
     }
 }
 
+/** Displays the indeterminate, steadily ticking phase of the pull-to-refresh indicator. */
+@Composable
+fun GlasmioProgressIndicator(
+    modifier: Modifier = Modifier,
+    color: Color = LocalGlassColors.current.content,
+    size: Dp = RefreshRingSize,
+) {
+    val spin = remember { ProgressRingSpin() }
+    LaunchedEffect(spin) {
+        spinRefreshRing(spin, 0f, coroutineContext[MotionDurationScale])
+    }
+    BoxWithConstraints(
+        modifier = modifier.size(size).progressSemantics(),
+        contentAlignment = Alignment.Center,
+    ) {
+        ProgressRingGlyph(spin, minOf(maxWidth, maxHeight), color)
+    }
+}
+
+private class ProgressRingSpin {
+    val popFraction = mutableFloatStateOf(1f)
+    val tick = mutableIntStateOf(0)
+}
+
+@Composable
+private fun ProgressRingGlyph(
+    spin: ProgressRingSpin,
+    size: Dp,
+    color: Color,
+    pullFraction: () -> Float? = { null },
+    exitFraction: () -> Float = { 0f },
+) {
+    SfIcon(
+        systemName = "progress.indicator",
+        contentDescription = null,
+        tint = color,
+        size = size,
+        weight = FontWeight.Black,
+        modifier = Modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithCache {
+                val diameter = this.size.maxDimension * 2f
+                val maskSize = Size(diameter, diameter)
+                val maskOrigin = Offset(
+                    (this.size.width - maskSize.width) / 2f,
+                    (this.size.height - maskSize.height) / 2f,
+                )
+                onDrawWithContent draw@{
+                    val reveal = pullFraction()?.coerceIn(0f, 1f)
+                    if (reveal == 0f) return@draw
+                    val pop = spin.popFraction.floatValue
+                    val tick = spin.tick.intValue
+                    val rotation = if (reveal == null) {
+                        PopAngle * (pop + exitFraction()) + tick * SpokeAngle
+                    } else 0f
+                    val pullShade = if (reveal == null) 1f else EaseInOut.transform(reveal)
+                    rotate(rotation) {
+                        this@draw.drawContent()
+                        // Mask the font's existing spokes. The opacity steps rotate with
+                        // the discrete tick; the glyph also turns independently on entry.
+                        for (index in 0 until SpokeCount) {
+                            val opacity = if (reveal == null) {
+                                1f - pop * (1f - index * SpokeAlphaStep)
+                            } else {
+                                (1f - index * (1f - pullShade)).coerceAtLeast(0f)
+                            }
+                            if (opacity < 1f) {
+                                drawArc(
+                                    color = Color.White.copy(alpha = opacity),
+                                    startAngle = -112.5f + index * SpokeAngle,
+                                    sweepAngle = SpokeAngle,
+                                    useCenter = true,
+                                    topLeft = maskOrigin,
+                                    size = maskSize,
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+    )
+}
+
 private suspend fun spinRefreshRing(
-    motion: RefreshMotion,
+    spin: ProgressRingSpin,
     releaseStiffness: Float,
     durationScale: MotionDurationScale?,
 ) {
+    spin.popFraction.floatValue = if (releaseStiffness > 0f) 0f else 1f
+    spin.tick.intValue = 0
     val frequency = sqrt(releaseStiffness.toDouble())
     var elapsedSeconds = 0.0
     snapshotFlow { durationScale?.scaleFactor ?: 1f }.collectLatest { scale ->
         if (scale <= 0f) {
-            motion.popFraction.floatValue = 1f
+            spin.popFraction.floatValue = 1f
             return@collectLatest
         }
         val startNanos = System.nanoTime()
@@ -249,20 +291,20 @@ private suspend fun spinRefreshRing(
             while (true) {
                 val seconds = secondsNow()
                 val step = (seconds / TickSeconds).toLong()
-                motion.tick.intValue = (step % SpokeCount).toInt()
-                if (motion.popFraction.floatValue < 1f) {
+                spin.tick.intValue = (step % SpokeCount).toInt()
+                if (spin.popFraction.floatValue < 1f) {
                     // The native spring clamps excess damping to critical damping.
                     val time = frequency * seconds
-                    motion.popFraction.floatValue = if (seconds >= PopSeconds) 1f
+                    spin.popFraction.floatValue = if (seconds >= PopSeconds) 1f
                     else (1 - (1 + time) * exp(-time)).toFloat()
                 }
-                if (motion.popFraction.floatValue < 1f) {
-                    withFrameNanos { }
-                } else {
+                if (spin.popFraction.floatValue >= 1f) {
                     // Book the next discrete tick against elapsed time to avoid accumulating drift.
                     val remaining = ((step + 1) * TickSeconds - secondsNow()) * scale * 1000.0
                     delay(ceil(remaining).toLong().coerceAtLeast(1))
                 }
+                // A stopped window suspends its frame clock even while the composition is retained.
+                withFrameNanos { }
             }
         } finally {
             elapsedSeconds = secondsNow()
