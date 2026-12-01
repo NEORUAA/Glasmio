@@ -194,15 +194,16 @@ class MainActivity : ComponentActivity() {
             }
             // Persistent host settings take precedence over an old saved-instance snapshot.
             var preferences by remember { mutableStateOf(initialPreferences) }
-            fun updatePreferences(next: DemoPreferences) {
+            fun updatePreferences(next: DemoPreferences, synchronous: Boolean = true) {
                 if (next == preferences) return
                 val outputChanged = next.hdrOutput != preferences.hdrOutput
-                next.save(applicationContext)
+                next.save(applicationContext, synchronous = synchronous || outputChanged)
                 preferences = next
                 if (outputChanged) recreate()
             }
             val dark = preferences.dark
             val reduceTransparency = preferences.reduceTransparency
+            val glassDiffusion = preferences.glassDiffusion
             val rtl = preferences.rtl
             val context = LocalContext.current.applicationContext
             val fontResolver = LocalFontFamilyResolver.current
@@ -237,7 +238,10 @@ class MainActivity : ComponentActivity() {
                     GlasmioTheme(
                         isDark = dark,
                         typography = loadedAssets.typography,
-                        appearance = GlassAppearance(reduceTransparency = reduceTransparency),
+                        appearance = GlassAppearance(
+                            reduceTransparency = reduceTransparency,
+                            glassDiffusion = glassDiffusion,
+                        ),
                     ) {
                         CompositionLocalProvider(
                             LocalSampleAssets provides loadedAssets,
@@ -247,6 +251,7 @@ class MainActivity : ComponentActivity() {
                                 SampleNavigation(
                                     dark, { updatePreferences(preferences.copy(dark = it)) },
                                     reduceTransparency, { updatePreferences(preferences.copy(reduceTransparency = it)) },
+                                    glassDiffusion, { updatePreferences(preferences.copy(glassDiffusion = it), synchronous = false) },
                                     rtl, { updatePreferences(preferences.copy(rtl = it)) },
                                     preferences.hdrEffects, { updatePreferences(preferences.copy(hdrEffects = it)) },
                                     preferences.fpsCounter, { updatePreferences(preferences.copy(fpsCounter = it)) },
@@ -348,6 +353,8 @@ private fun SampleNavigation(
     onDark: (Boolean) -> Unit,
     reduceTransparency: Boolean,
     onReduceTransparency: (Boolean) -> Unit,
+    glassDiffusion: Float,
+    onGlassDiffusion: (Float) -> Unit,
     rtl: Boolean,
     onRtl: (Boolean) -> Unit,
     hdrEffects: Boolean,
@@ -404,6 +411,8 @@ private fun SampleNavigation(
     val currentOnDark by rememberUpdatedState(onDark)
     val currentReduceTransparency by rememberUpdatedState(reduceTransparency)
     val currentOnReduceTransparency by rememberUpdatedState(onReduceTransparency)
+    val currentGlassDiffusion by rememberUpdatedState(glassDiffusion)
+    val currentOnGlassDiffusion by rememberUpdatedState(onGlassDiffusion)
     val currentRtl by rememberUpdatedState(rtl)
     val currentOnRtl by rememberUpdatedState(onRtl)
     val currentHdrEffects by rememberUpdatedState(hdrEffects)
@@ -576,10 +585,19 @@ private fun SampleNavigation(
                                                                 "Navigation" -> NavigationDemo(layout)
                                                                 "SettingsTab" -> DemoSettings(
                                                                     layout, currentDark, currentOnDark, currentReduceTransparency,
-                                                                    currentOnReduceTransparency, currentRtl, currentOnRtl,
+                                                                    currentOnReduceTransparency, currentGlassDiffusion,
+                                                                    currentRtl, currentOnRtl,
                                                                     currentDetachTrailingItem, currentOnDetachTrailingItem,
                                                                     currentHdrEffects, currentOnHdrEffects,
                                                                     currentFpsCounter, currentOnFpsCounter,
+                                                                    navigate,
+                                                                )
+                                                                "Liquid Glass" -> LiquidGlassDemo(
+                                                                    listState = layout.listState,
+                                                                    contentPadding = layout.padding,
+                                                                    largeTitle = { SampleLargeTitle(layout.title, layout.collapseProgress) },
+                                                                    glassDiffusion = currentGlassDiffusion,
+                                                                    onGlassDiffusion = currentOnGlassDiffusion,
                                                                 )
                                                                 "Search", SearchTab -> SearchLanding(layout, navigate)
                                                                 "Text Styles and Dynamic Type" -> TypographyDemo(layout.listState, layout.padding) {
@@ -1610,6 +1628,7 @@ private fun DemoSettings(
     onDark: (Boolean) -> Unit,
     reduceTransparency: Boolean,
     onReduceTransparency: (Boolean) -> Unit,
+    glassDiffusion: Float,
     rtl: Boolean,
     onRtl: (Boolean) -> Unit,
     detachTrailingItem: Boolean,
@@ -1618,6 +1637,7 @@ private fun DemoSettings(
     onHdrEffects: (Boolean) -> Unit,
     fpsCounter: Boolean,
     onFpsCounter: (Boolean) -> Unit,
+    onOpen: (String) -> Unit,
 ) {
     val shaderEffectsSupported = isRuntimeShaderSupported()
     DemoList(layout) {
@@ -1628,6 +1648,20 @@ private fun DemoSettings(
                 Section("Appearance") {
                     GlasmioGroupedList {
                         GlasmioSwitchPreference(title = { Text("Dark Appearance") }, checked = dark, onCheckedChange = onDark, showTopSeparator = false)
+                        GlasmioListRow(
+                            "Liquid Glass",
+                            modifier = Modifier.testTag("settings-liquid-glass"),
+                            showTopSeparator = true,
+                            showDisclosure = true,
+                            trailing = {
+                                Text(
+                                    glassDiffusionLabel(glassDiffusion),
+                                    style = IosTypography.body,
+                                    color = LocalGlassColors.current.secondaryContent,
+                                )
+                            },
+                            onClick = { onOpen("Liquid Glass") },
+                        )
                         GlasmioSwitchPreference(title = { Text("Reduce Transparency") }, checked = reduceTransparency, onCheckedChange = onReduceTransparency, showTopSeparator = true)
                         GlasmioSwitchPreference(
                             modifier = Modifier.testTag("settings-hdr-effects"),
