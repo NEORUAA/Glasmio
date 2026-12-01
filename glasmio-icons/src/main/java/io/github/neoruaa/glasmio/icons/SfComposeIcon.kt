@@ -1,6 +1,8 @@
 package io.github.neoruaa.glasmio.icons
 
+import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -100,12 +102,47 @@ private suspend fun loadGlyph(request: SymbolRequest): SfComposeGlyph? {
 // but these renderer metrics are needed to honor SfIcon's visible-ink sizing and centering.
 @Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
 private fun SymbolInstance.withInkMetrics(): SfComposeGlyph? {
-    val ink = prepared.mode(SymbolRenderingMode.Monochrome).inkBounds
+    val ink = visibleMonochromeBounds()
     if (ink.isEmpty || unitsPerEm <= 0f) return null
     return SfComposeGlyph(
         this, ink.width() / unitsPerEm, ink.height() / unitsPerEm,
         (ink.centerX() - metricCenterX) / unitsPerEm, (metricCenterY - ink.centerY()) / unitsPerEm,
     )
+}
+
+@Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+private fun SymbolInstance.visibleMonochromeBounds(): RectF {
+    val monochrome = SymbolRenderingMode.Monochrome
+    val mode = prepared.mode(monochrome)
+
+    // Match the static painter at opaque tint. Native clear-behind copies its material into
+    // the layer. Legacy erase uses DST_OUT, so a partial erase retains visible destination ink.
+    fun operation(node: com.nevoit.sfcompose.symbols.PreparedSymbol.Node): Path.Op? {
+        val style = node.style(monochrome)
+        val alpha = if (style.native) (255f * style.materialOpacity).toInt()
+            else (255 * style.opacity / 100.0).toInt()
+        return when {
+            !style.native && style.erases -> if (alpha >= 255) Path.Op.DIFFERENCE else null
+            alpha > 0 -> Path.Op.UNION
+            style.clearBehind -> Path.Op.DIFFERENCE
+            else -> null
+        }
+    }
+
+    val hasCutout = mode.requiresIsolation && mode.layers.any { operation(it) == Path.Op.DIFFERENCE }
+    if (!hasCutout) {
+        return RectF().apply {
+            for (node in mode.layers) if (operation(node) == Path.Op.UNION) union(node.bounds)
+        }
+    }
+    // Work in the source path coordinates, in painter order. Leave its larger saveLayer bounds
+    // intact, since the painter still needs room to apply every erasing mask.
+    val visible = Path()
+    for (node in mode.layers) {
+        val op = operation(node) ?: continue
+        if (!visible.op(node.path, op)) return mode.inkBounds
+    }
+    return com.nevoit.sfcompose.symbols.symbolPathBounds(visible)
 }
 
 @Composable

@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
@@ -136,17 +137,25 @@ class ComponentBehaviorTest {
     }
 
     @Test fun sfComposePreservesTheSuppliedFontInkBounds() {
+        assertSymbolMatchesFontInk("microphone", 18.sp, FontWeight.SemiBold)
+    }
+
+    @Test fun sfComposeMeasuresVisibleInkAfterStackedAlbumMasks() {
+        assertSymbolMatchesFontInk("music.note.square.stack.fill", 32.sp, FontWeight.Medium)
+    }
+
+    private fun assertSymbolMatchesFontInk(name: String, fontSize: TextUnit, weight: FontWeight) {
         val assets = rule.activity.assets
         assumeTrue("This build supplies the host SF Pro font", "glasmio_symbols.ttf" in assets.list("").orEmpty())
         val font = Typeface.createFromAsset(assets, "glasmio_symbols.ttf")
         content {
             GlasmioIconProvider(symbolTypeface = font) {
                 Row(Modifier.background(Color.White)) {
-                    SfIcon("microphone", "vector", size = 48.dp, tint = Color.Black,
-                        fontSize = 18.sp, weight = FontWeight.SemiBold, fitGlyphToBounds = false)
+                    SfIcon(name, "vector", size = 96.dp, tint = Color.Black,
+                        fontSize = fontSize, weight = weight, fitGlyphToBounds = false)
                     // A supplementary OpenType feature intentionally selects the host-font renderer.
-                    SfIcon("microphone", "font", size = 48.dp, tint = Color.Black,
-                        fontSize = 18.sp, weight = FontWeight.SemiBold, fitGlyphToBounds = false,
+                    SfIcon(name, "font", size = 96.dp, tint = Color.Black,
+                        fontSize = fontSize, weight = weight, fitGlyphToBounds = false,
                         fontFeatureSettings = "'ss16' 1, 'kern' 0")
                 }
             }
