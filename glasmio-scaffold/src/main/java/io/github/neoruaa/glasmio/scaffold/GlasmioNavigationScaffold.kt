@@ -4,6 +4,7 @@ import android.graphics.RenderEffect
 import android.graphics.Shader
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
@@ -14,6 +15,8 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.graphicsLayer
@@ -549,7 +552,37 @@ fun GlasmioPageBody(
     backdrop: LayerBackdrop? = null,
     background: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable BoxScope.(PaddingValues) -> Unit,
+) = GlasmioPageBody(
+    contentPadding = contentPadding,
+    scrollBarState = null,
+    topBarBlurProgress = topBarBlurProgress,
+    modifier = modifier,
+    backgroundColor = backgroundColor,
+    backgroundBrush = backgroundBrush,
+    backdrop = backdrop,
+    background = background,
+    content = content,
+)
+
+/**
+ * Bind [scrollBarState] to the body's actual vertical list, grid or scrollable column. The track
+ * follows this page through navigation and uses the vertical [contentPadding] to clear its bars.
+ * Pass [reverseScrolling] for a column using `verticalScroll(reverseScrolling = true)`.
+ */
+@Composable
+fun GlasmioPageBody(
+    contentPadding: PaddingValues,
+    scrollBarState: ScrollableState?,
+    topBarBlurProgress: () -> Float = { 0f },
+    modifier: Modifier = Modifier,
+    backgroundColor: Color = LocalGlassColors.current.groupedBackground,
+    backgroundBrush: Brush? = null,
+    backdrop: LayerBackdrop? = null,
+    background: (@Composable BoxScope.() -> Unit)? = null,
+    reverseScrolling: Boolean = false,
+    content: @Composable BoxScope.(PaddingValues) -> Unit,
 ) {
+    val enclosingScrollBar = LocalPageScrollBarState.current
     val appearance = LocalGlassAppearance.current
     val headerTop = WindowInsets.glasmioPageHeaderInsets.asPaddingValues().calculateTopPadding()
     val headerHeight = headerTop + 62.dp
@@ -580,7 +613,9 @@ fun GlasmioPageBody(
                 GlasmioOverscrollHost {
                     Box(Modifier.fillMaxSize()
                         .windowInsetsPadding(glasmioPageHorizontalInsets(includeSidebar = true))) {
-                        content(contentPadding)
+                        CompositionLocalProvider(LocalPageScrollBarState provides (scrollBarState ?: enclosingScrollBar)) {
+                            content(contentPadding)
+                        }
                     }
                 }
             }
@@ -593,6 +628,9 @@ fun GlasmioPageBody(
                     Modifier.graphicsLayer { alpha = topBarBlurProgress().coerceIn(0f, 1f) }.background(backgroundColor.copy(alpha = 1f))
                 }),
         )
+        if (scrollBarState != null && scrollBarState !== enclosingScrollBar) {
+            PageScrollBar(scrollBarState, contentPadding, reverseScrolling)
+        }
     }
 }
 

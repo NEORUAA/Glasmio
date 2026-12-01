@@ -12,8 +12,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -65,6 +73,9 @@ import io.github.neoruaa.glasmio.glass.GlassSurface
 import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarWithTrailingItem
+import io.github.neoruaa.glasmio.scaffold.GlasmioVerticalScrollBar
+import io.github.neoruaa.glasmio.scaffold.GlasmioListPage
+import io.github.neoruaa.glasmio.scaffold.GlasmioPageBody
 import io.github.neoruaa.glasmio.icons.GlasmioIconProvider
 import io.github.neoruaa.glasmio.icons.GlasmioIconResolver
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -1170,6 +1181,62 @@ class ComponentBehaviorTest {
         }
     }
 
+    @Test fun pageScrollBarLetsEdgeTapsThroughAndDragsTheListToBothEnds() {
+        var clicked = -1
+        lateinit var list: LazyListState
+        content {
+            list = rememberLazyListState()
+            Box(Modifier.size(245.dp, 360.dp).testTag("viewport")) {
+                GlasmioPageBody(contentPadding = PaddingValues(0.dp), scrollBarState = list) { padding ->
+                    GlasmioListPage(state = list, contentPadding = padding) {
+                        items(100) { index ->
+                            Box(Modifier.fillMaxWidth().height(45.dp).clickable { clicked = index }) {
+                                Text("Item $index")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val viewport = rule.onNodeWithTag("viewport")
+        val bar = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        // The hidden bar overlaps this row. The click must still reach the content.
+        viewport.performTouchInput { click(Offset(right - 5f, centerY)) }
+        rule.runOnIdle { assertTrue(clicked >= 0) }
+        val edgeClicks = clicked
+        rule.mainClock.autoAdvance = false
+        try {
+            // Move the list without a fling so the thumb becomes visible at a known position.
+            rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).performScrollToIndex(10)
+            rule.mainClock.advanceTimeBy(32)
+            fun dragToEnd(bottom: Boolean) {
+                val page = viewport.fetchSemanticsNode().boundsInRoot
+                val thumb = bar.fetchSemanticsNode().boundsInRoot
+                viewport.performTouchInput {
+                    down(thumb.center - page.topLeft)
+                    moveTo(Offset(thumb.center.x - page.left, if (bottom) height - 1f else 1f))
+                    up()
+                }
+                rule.mainClock.advanceTimeBy(32)
+            }
+            dragToEnd(true)
+            rule.runOnIdle { assertFalse(list.canScrollForward) }
+            dragToEnd(false)
+            rule.runOnIdle {
+                assertFalse(list.canScrollBackward)
+                assertEquals(edgeClicks, clicked)
+            }
+            // Grab a moving thumb immediately after a touch fling, while the list can intercept down.
+            viewport.performTouchInput { swipeUp(durationMillis = 100) }
+            rule.mainClock.advanceTimeByFrame()
+            rule.runOnIdle { assertTrue(list.isScrollInProgress) }
+            dragToEnd(true)
+            rule.runOnIdle { assertFalse(list.canScrollForward) }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
+
     @Test fun disclosureRowWrapsItsWholeSubtitleAndKeepsCompactRowsAtTheirUsualHeight() {
         val description = "重启系统设置、系统界面、小米蓝牙和设备互联，需要 Root 权限"
         var clicks = 0
@@ -1196,6 +1263,114 @@ class ComponentBehaviorTest {
         assertTrue(subtitle.fetchSemanticsNode().boundsInRoot.bottom < bounds.bottom)
         row.performTouchInput { click(bottomCenter - Offset(0f, 2f)) }
         rule.runOnIdle { assertEquals(1, clicks) }
+    }
+
+    @Test fun reversedColumnScrollBarUsesTheRtlEdgeAndDisappearsWhenContentFits() {
+        var longContent by mutableStateOf(true)
+        lateinit var column: androidx.compose.foundation.ScrollState
+        content {
+            column = rememberScrollState()
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Box(Modifier.size(220.dp, 180.dp).testTag("column-viewport")) {
+                    Column(Modifier.verticalScroll(column, reverseScrolling = true)) {
+                        Spacer(Modifier.height(if (longContent) 900.dp else 120.dp))
+                    }
+                    GlasmioVerticalScrollBar(column, Modifier.align(Alignment.CenterEnd), reverseScrolling = true)
+                }
+            }
+        }
+        val thumb = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        val bounds = rule.onNodeWithTag("column-viewport").fetchSemanticsNode().boundsInRoot
+        assertEquals(bounds.left, thumb.fetchSemanticsNode().boundsInRoot.left, 1f)
+        thumb.performSemanticsAction(SemanticsActions.SetProgress) { it(.25f) }
+        rule.runOnIdle { assertEquals(column.maxValue * .75f, column.value.toFloat(), 1f) }
+        val position = thumb.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+        assertEquals(.25f, position, .001f)
+        rule.runOnIdle { longContent = false }
+        thumb.assertDoesNotExist()
+    }
+
+    @Test fun scrollBarSeeksThroughReversedListWithTallLastItemAndPadding() {
+        lateinit var list: LazyListState
+        content {
+            list = rememberLazyListState()
+            Box(Modifier.size(260.dp, 196.dp)) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    state = list,
+                    reverseLayout = true,
+                    contentPadding = PaddingValues(top = 35.dp, bottom = 11.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(24) { Spacer(Modifier.height(if (it % 3 == 0) 89.dp else 35.dp)) }
+                    item { Spacer(Modifier.height(430.dp)) }
+                }
+                GlasmioVerticalScrollBar(list, Modifier.align(Alignment.CenterEnd))
+            }
+        }
+        val thumb = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        assertEquals(1f, thumb.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, 0f)
+        thumb.performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        rule.runOnIdle {
+            assertFalse(list.canScrollForward)
+            val info = list.layoutInfo
+            val last = info.visibleItemsInfo.single { it.index == info.totalItemsCount - 1 }
+            assertTrue(last.size > info.viewportSize.height)
+            assertEquals(info.viewportEndOffset - info.afterContentPadding, last.offset + last.size)
+        }
+        thumb.performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+        rule.runOnIdle {
+            assertFalse(list.canScrollBackward)
+            assertEquals(0, list.firstVisibleItemIndex)
+            assertEquals(0, list.firstVisibleItemScrollOffset)
+        }
+    }
+
+    @Test fun scrollBarSeeksAdaptiveGridWithFullSpanRows() {
+        lateinit var grid: LazyGridState
+        content {
+            grid = rememberLazyGridState()
+            Box(Modifier.size(260.dp, 196.dp)) {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(72.dp),
+                    state = grid,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 19.dp, bottom = 31.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    items(
+                        count = 96,
+                        span = { GridItemSpan(if (it % 9 == 0) maxLineSpan else 1) },
+                    ) { Spacer(Modifier.height(if (it % 9 == 0) 33.dp else 56.dp)) }
+                }
+                GlasmioVerticalScrollBar(grid, Modifier.align(Alignment.CenterEnd))
+            }
+        }
+        rule.runOnIdle {
+            val info = grid.layoutInfo
+            assertTrue(info.maxSpan >= 2)
+            assertEquals(info.maxSpan, info.visibleItemsInfo.first { it.index == 0 }.span)
+        }
+        val thumb = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        thumb.performSemanticsAction(SemanticsActions.SetProgress) { it(.55f) }
+        rule.runOnIdle {
+            assertTrue(grid.firstVisibleItemIndex in 25..75)
+            assertTrue(grid.canScrollForward && grid.canScrollBackward)
+        }
+        thumb.performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+        rule.runOnIdle {
+            assertFalse(grid.canScrollForward)
+            val info = grid.layoutInfo
+            assertTrue(info.visibleItemsInfo.any { it.index == info.totalItemsCount - 1 })
+            val trailingEdge = info.visibleItemsInfo.maxOf { it.offset.y + it.size.height }
+            assertEquals(info.viewportEndOffset - info.afterContentPadding, trailingEdge)
+        }
+        thumb.performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        rule.runOnIdle {
+            assertFalse(grid.canScrollBackward)
+            assertEquals(0, grid.firstVisibleItemIndex)
+            assertEquals(0, grid.firstVisibleItemScrollOffset)
+        }
     }
 
     @Test fun groupedPreferenceSeparatorIsVisibleAndKeepsTheOuterGutterClear() {

@@ -817,10 +817,12 @@ private fun SamplePinnedPage(
         start = IosPageHorizontalPadding, top = hostPadding.calculateTopPadding() + topPaddingAdjustment,
         end = IosPageHorizontalPadding, bottom = bottomPadding + 24.dp,
     )
+    val scrollEdge = rememberGlasmioHeaderScrollEdgeState(state)
     GlasmioPageBody(
         contentPadding = bodyPadding,
+        scrollBarState = state.takeUnless { entry.alwaysCompact },
         backgroundColor = backgroundColor,
-        topBarBlurProgress = rememberGlasmioHeaderScrollEdge(state),
+        topBarBlurProgress = { scrollEdge.value },
         background = wallpaper?.let { source ->
             { Box(Modifier.fillMaxSize().drawWithContent { drawLayer(source.graphicsLayer) }) }
         },
@@ -1456,7 +1458,7 @@ private fun ListDemo(bottomPadding: Dp) {
     val gridState = rememberLazyGridState()
     BindSamplePageScroll(if (grid) gridState else listState)
     val collapseProgress = if (grid) rememberGlasmioHeaderCollapse(gridState) else rememberGlasmioHeaderCollapse(listState)
-    val edgeProgress = if (grid) rememberGlasmioHeaderScrollEdge(gridState) else rememberGlasmioHeaderScrollEdge(listState)
+    val edgeProgress = if (grid) rememberGlasmioHeaderScrollEdgeState(gridState) else rememberGlasmioHeaderScrollEdgeState(listState)
     val headerEntry = LocalSampleHeaderEntry.current
     val currentCollapse = rememberUpdatedState(collapseProgress)
     val currentRefresh = rememberUpdatedState(refresh)
@@ -1477,7 +1479,8 @@ private fun ListDemo(bottomPadding: Dp) {
     GlasmioPageBody(
         PaddingValues(start = IosPageHorizontalPadding, top = headerPadding.calculateTopPadding(), end = IosPageHorizontalPadding,
             bottom = bottomPadding),
-        topBarBlurProgress = edgeProgress,
+        scrollBarState = if (grid) gridState else listState,
+        topBarBlurProgress = { edgeProgress.value },
     ) { padding ->
         GlasmioPullToRefreshBox(
             isRefreshing = refreshing,

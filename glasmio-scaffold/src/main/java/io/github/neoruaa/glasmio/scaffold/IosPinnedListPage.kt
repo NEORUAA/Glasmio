@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -231,7 +232,7 @@ fun rememberGlasmioGridCollapseProgress(
  * Fixed iOS navigation bar over a progressively blurred scroll source.
  *
  * The scrolling layer exports its rendered result to a dedicated backdrop. The toolbar is kept
- * outside that layer, so the backdrop graph cannot recursively sample the toolbar itself.
+ * outside that layer. The scroll bar follows the list between the toolbar and bottom inset.
  */
 @Composable
 fun GlasmioPinnedListPage(
@@ -271,8 +272,10 @@ fun GlasmioPinnedListPage(
     val scrollEdgeProvider = remember(scrollEdgeState) { { scrollEdgeState.value } }
     GlasmioPinnedPage(
         title = title,
+        scrollBarState = listState,
         subtitle = subtitle,
         bottomPadding = bottomPadding,
+        bottomPaddingValues = bottomPaddingValues,
         modifier = modifier,
         onNavigateBack = onNavigateBack,
         navigateBackContentDescription = navigateBackContentDescription,
@@ -284,16 +287,11 @@ fun GlasmioPinnedListPage(
         backgroundColor = backgroundColor,
         backgroundBrush = backgroundBrush,
     ) { contentPadding ->
-        val listContentPadding = remember(contentPadding, horizontalContentPadding, bottomPaddingValues) {
-            // Keep animated bottom insets in LazyColumn measurement, not page composition.
+        val listContentPadding = remember(contentPadding, horizontalContentPadding) {
             object : PaddingValues by contentPadding {
                 override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp = horizontalContentPadding
 
                 override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp = horizontalContentPadding
-
-                override fun calculateBottomPadding(): Dp =
-                    contentPadding.calculateBottomPadding() +
-                        (bottomPaddingValues?.calculateBottomPadding() ?: 0.dp)
             }
         }
         // A different scroll state owns a different measurement node and item provider.
@@ -375,24 +373,75 @@ fun GlasmioPinnedPage(
     backgroundBrush: Brush? = null,
     background: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable BoxScope.(PaddingValues) -> Unit,
+) = GlasmioPinnedPage(
+    title = title,
+    scrollBarState = null,
+    bottomPadding = bottomPadding,
+    modifier = modifier,
+    subtitle = subtitle,
+    onNavigateBack = onNavigateBack,
+    navigateBackContentDescription = navigateBackContentDescription,
+    actions = actions,
+    actionsStyle = actionsStyle,
+    actionsSeparationProgress = actionsSeparationProgress,
+    collapseProgress = collapseProgress,
+    collapseProgressProvider = collapseProgressProvider,
+    backgroundColor = backgroundColor,
+    topBarBlurProgress = topBarBlurProgress,
+    topBarBlurProgressProvider = topBarBlurProgressProvider,
+    backgroundBrush = backgroundBrush,
+    background = background,
+    content = content,
+)
+
+/** A pinned page with a scroll bar bound to the supplied body and its current bottom inset. */
+@Composable
+fun GlasmioPinnedPage(
+    title: String,
+    scrollBarState: ScrollableState?,
+    bottomPadding: Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    onNavigateBack: (() -> Unit)? = null,
+    navigateBackContentDescription: String = "Back",
+    actions: @Composable RowScope.() -> Unit = {},
+    actionsStyle: GlasmioToolbarActionStyle = GlasmioToolbarActionStyle.Merged,
+    actionsSeparationProgress: Float? = null,
+    collapseProgress: Float = 1f,
+    collapseProgressProvider: (() -> Float)? = null,
+    backgroundColor: Color? = null,
+    topBarBlurProgress: Float = 0f,
+    topBarBlurProgressProvider: (() -> Float)? = null,
+    backgroundBrush: Brush? = null,
+    background: (@Composable BoxScope.() -> Unit)? = null,
+    bottomPaddingValues: PaddingValues? = null,
+    reverseScrolling: Boolean = false,
+    content: @Composable BoxScope.(PaddingValues) -> Unit,
 ) {
     val pageBackdrop = rememberLayerBackdrop()
     val colors = LocalGlassColors.current
     val pageBackground = backgroundColor ?: colors.groupedBackground
     val headerInsets = WindowInsets.glasmioPageHeaderInsets
     val toolbarHeight = headerInsets.asPaddingValues().calculateTopPadding() + 62.dp
-    val contentPadding = PaddingValues(
-        start = IosPageHorizontalPadding,
-        top = toolbarHeight + 10.dp,
-        end = IosPageHorizontalPadding,
-        bottom = bottomPadding + 24.dp,
-    )
+    val contentPadding = remember(toolbarHeight, bottomPadding, bottomPaddingValues) {
+        val fixed = PaddingValues(
+            start = IosPageHorizontalPadding, top = toolbarHeight + 10.dp,
+            end = IosPageHorizontalPadding, bottom = bottomPadding + 24.dp,
+        )
+        if (bottomPaddingValues == null) fixed else object : PaddingValues by fixed {
+            // Read the same animated inset in both list and scroll bar measurement.
+            override fun calculateBottomPadding(): Dp =
+                fixed.calculateBottomPadding() + bottomPaddingValues.calculateBottomPadding()
+        }
+    }
     val resolvedEdgeProvider = topBarBlurProgressProvider ?: { topBarBlurProgress }
 
     CompositionLocalProvider(LocalContentColor provides colors.content) {
         Box(modifier.fillMaxSize()) {
             GlasmioPageBody(
                 contentPadding = contentPadding,
+                scrollBarState = scrollBarState,
+                reverseScrolling = reverseScrolling,
                 topBarBlurProgress = resolvedEdgeProvider,
                 modifier = Modifier.fillMaxSize(),
                 backgroundColor = pageBackground,
