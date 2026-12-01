@@ -40,7 +40,7 @@ Glasmio 为 Android 独立实现这些效果和交互，不执行 Apple 的 Meta
 
 [下载 Demo APK](https://github.com/NEORUAA/Glasmio/releases/latest/download/Glasmio-demo.apk)
 
-需要 Android 12（API 31）或更高版本。Demo 包含 SF Pro、SF Symbols 和真正的斜体字体；库产物不含字体文件。
+需要 Android 12（API 31）或更高版本，编译时使用 SDK 37.1 或更高版本。Demo 包含 SF Pro、SF Symbols 和真正的斜体字体；库产物不含字体文件。
 
 ## 模块
 
@@ -51,7 +51,7 @@ Glasmio 为 Android 独立实现这些效果和交互，不执行 Apple 的 Meta
 | `glasmio-ui` | 按钮、开关、滑块、输入框、列表、菜单、弹窗、Sheet、工具栏、导航 |
 | `glasmio-scaffold` | 窗口边距、折叠标题、惰性加载页面、过度滚动、刷新、Sheet 状态 |
 | `glasmio-preference` | 偏好设置行、开关、选项和带验证的文本编辑 |
-| `glasmio-icons` | 语义化符号名称、宿主提供的 SF 字体渲染、可替换的图标解析器 |
+| `glasmio-icons` | SFCompose 图标、SF Pro 字形度量与别名、可替换的图标解析器 |
 | `sample` | 支持浅色、深色、RTL 和降低透明度模式的交互式组件目录 |
 
 UI 模块会传递暴露其底层依赖，添加所需的最高层模块即可。
@@ -88,7 +88,7 @@ adb install -r sample/build/outputs/apk/demo/sample-demo.apk
 
 Demo 构建必须同时提供这两个字体属性，缺少任一属性都会导致打包失败。Demo 启用 release 优化并使用 debug 签名密钥，与 sample 使用相同的应用 ID。
 
-也可以在已被 Git 忽略的根目录 `local.properties` 中设置 `glasmio.symbolFont` 和 `glasmio.italicFont`。Debug 构建接受同样的可选属性，未设置时使用系统字体和备用图标。生成的示例资源为整个组件目录安装一个图标提供器；使用 SF Pro 可变字体时，示例还会从该资源选择字重和光学尺寸。这些示例字体不包含在库产物中。
+也可以在已被 Git 忽略的根目录 `local.properties` 中设置 `glasmio.symbolFont` 和 `glasmio.italicFont`。Debug 构建接受同样的可选属性，未设置时使用系统字体和 SFCompose 图标。生成的示例资源为整个组件目录安装一个图标提供器；使用 SF Pro 可变字体时，示例还会从该资源选择字重和光学尺寸。这些示例字体不包含在库产物中。
 
 ## 在应用中使用
 
@@ -148,7 +148,7 @@ fun GreetingScreen() {
 
 ## 在应用中使用 SF Symbols
 
-在应用根节点提供一次有许可的符号字体，所有 `SfIcon`（包括 Glasmio 控件内部的图标）都会使用该字体。字体文件由宿主应用持有。
+`SfIcon` 和 Glasmio 内置控件默认使用 SFCompose。发布的库包含完整的公开静态目录，支持运行时传入图标名称，宿主无需安装 Gradle 插件。已使用 SF Pro 的应用可以继续提供 Typeface，保留原有字形度量，并绘制仅字体支持的符号。
 
 ```kotlin
 val context = LocalContext.current
@@ -160,7 +160,7 @@ GlasmioIconProvider(symbolTypeface = symbolTypeface) {
 }
 ```
 
-示例使用 `androidx.compose.ui.platform.LocalContext`、`androidx.core.content.res.ResourcesCompat` 和应用自身的 `R`。库产物不包含 Apple 字体文件。未提供字体时，语义化 Material 图标会作为可见的备用方案；也可以通过自定义 `GlasmioIconResolver` 提供自己的矢量图标。
+示例使用 `androidx.compose.ui.platform.LocalContext`、`androidx.core.content.res.ResourcesCompat` 和应用自身的 `R`。宿主也可以通过 `GlasmioIconResolver` 提供自己的矢量图标。源码构建按需打包的用法见[图标目录](docs/components.md#sf-symbols-catalog)。
 
 ## 文档
 

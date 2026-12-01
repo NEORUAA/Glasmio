@@ -3,6 +3,9 @@ package io.github.neoruaa.glasmio.sample
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.graphics.Typeface
 import android.view.KeyEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
@@ -27,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -60,6 +64,9 @@ import io.github.neoruaa.glasmio.glass.GlassSurface
 import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarWithTrailingItem
+import io.github.neoruaa.glasmio.icons.GlasmioIconProvider
+import io.github.neoruaa.glasmio.icons.GlasmioIconResolver
+import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.ui.*
 import io.github.neoruaa.glasmio.preference.GlasmioEditTextPreference
@@ -68,6 +75,7 @@ import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,6 +90,78 @@ private fun pressSystemBack(rule: ComposeContentTestRule) {
 @RunWith(AndroidJUnit4::class)
 class ComponentBehaviorTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private fun symbolBitmap(description: String): Bitmap =
+        rule.onNodeWithContentDescription(description).captureToImage().asAndroidBitmap()
+
+    private fun blackInk(bitmap: Bitmap): Rect {
+        val bounds = Rect()
+        for (y in 0 until bitmap.height) {
+            for (x in 0 until bitmap.width) {
+                if (android.graphics.Color.red(bitmap.getPixel(x, y)) < 128) {
+                    bounds.union(x, y, x + 1, y + 1)
+                }
+            }
+        }
+        return bounds
+    }
+
+    @Test fun sfComposeRendersCanonicalAndLegacyNamesWithoutAFont() {
+        val blank = ImageVector.Builder("Blank", 24.dp, 24.dp, 24f, 24f).build()
+        val fallbackNames = mutableSetOf<String>()
+        val resolver = GlasmioIconResolver { name ->
+            fallbackNames.add(name)
+            blank.takeIf { name == "house" || name == "glasmio.unknown.symbol" }
+        }
+        content {
+            GlasmioIconProvider(resolver = resolver) {
+                Row(Modifier.background(Color.White)) {
+                    for (name in listOf("mic", "microphone", "house", "glasmio.unknown.symbol")) {
+                        SfIcon(name, name, size = 48.dp, tint = Color.Black, inkHeight = 20.dp)
+                    }
+                }
+            }
+        }
+        // The generic vector fallback uses the whole 48 dp slot. The SF renderer normalizes the ink.
+        val requestedHeight = with(rule.density) { 20.dp.toPx() }
+        rule.waitUntil(20_000) { listOf("mic", "microphone").all {
+            kotlin.math.abs(blackInk(symbolBitmap(it)).height() - requestedHeight) <= 2f
+        } }
+        val canonical = symbolBitmap("microphone")
+        assertTrue("The legacy alias draws the canonical outline", canonical.sameAs(symbolBitmap("mic")))
+        assertEquals(requestedHeight, blackInk(canonical).height().toFloat(), 2f)
+        assertTrue(blackInk(symbolBitmap("house")).isEmpty)
+        assertTrue(blackInk(symbolBitmap("glasmio.unknown.symbol")).isEmpty)
+        rule.runOnIdle { assertTrue(fallbackNames.containsAll(listOf("house", "glasmio.unknown.symbol"))) }
+    }
+
+    @Test fun sfComposePreservesTheSuppliedFontInkBounds() {
+        val assets = rule.activity.assets
+        assumeTrue("This build supplies the host SF Pro font", "glasmio_symbols.ttf" in assets.list("").orEmpty())
+        val font = Typeface.createFromAsset(assets, "glasmio_symbols.ttf")
+        content {
+            GlasmioIconProvider(symbolTypeface = font) {
+                Row(Modifier.background(Color.White)) {
+                    SfIcon("microphone", "vector", size = 48.dp, tint = Color.Black,
+                        fontSize = 18.sp, weight = FontWeight.SemiBold, fitGlyphToBounds = false)
+                    // A supplementary OpenType feature intentionally selects the host-font renderer.
+                    SfIcon("microphone", "font", size = 48.dp, tint = Color.Black,
+                        fontSize = 18.sp, weight = FontWeight.SemiBold, fitGlyphToBounds = false,
+                        fontFeatureSettings = "'ss16' 1, 'kern' 0")
+                }
+            }
+        }
+        val reference = blackInk(symbolBitmap("font"))
+        assertFalse(reference.isEmpty)
+        // The regular no-font case verifies renderer selection. Wait for a distinct vector raster
+        // before comparing metrics so this check cannot pass on the initial font placeholder.
+        rule.waitUntil(20_000) { !symbolBitmap("vector").sameAs(symbolBitmap("font")) }
+        val vector = blackInk(symbolBitmap("vector"))
+        assertEquals(reference.left.toFloat(), vector.left.toFloat(), 2f)
+        assertEquals(reference.top.toFloat(), vector.top.toFloat(), 2f)
+        assertEquals(reference.right.toFloat(), vector.right.toFloat(), 2f)
+        assertEquals(reference.bottom.toFloat(), vector.bottom.toFloat(), 2f)
+    }
 
     private fun content(body: @Composable () -> Unit) {
         rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)

@@ -78,7 +78,7 @@ Application call sites use direct imports from the new packages. Migrated generi
 
 `MusicTheme` remains the application's adapter. It reads preferences and computes the color scheme, typography, and shape values, then supplies them to `GlasmioTheme`.
 
-Install `GlasmioIconProvider` once around the application UI with the application's existing `R.font.sf_pro` Typeface. This preserves global SF symbol rendering without moving the resource into Glasmio. The standalone sample accepts a local debug font; see [README](README.md). Third-party applications can provide their own symbol font or icon resolver.
+`SfIcon` uses the packaged SFCompose catalog. Apps that already provide `R.font.sf_pro` through `GlasmioIconProvider` retain their glyph measurements and font fallback. Existing symbol names and resolver APIs remain available. See the [component guide](docs/components.md#sf-symbols-catalog) for source-build asset selection.
 
 ## Backdrop and page contracts
 

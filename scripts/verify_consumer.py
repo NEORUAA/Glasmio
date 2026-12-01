@@ -27,7 +27,7 @@ rootProject.name = "GlasmioConsumer"
 }
 android {
     namespace = "example.consumer"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig { applicationId = "example.consumer"; minSdk = 33; targetSdk = 37 }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }

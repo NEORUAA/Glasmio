@@ -40,7 +40,7 @@ All six libraries share version `0.1.4` and the Maven group `io.github.neoruaa.g
 
 [Download the Demo APK](https://github.com/NEORUAA/Glasmio/releases/latest/download/Glasmio-demo.apk)
 
-Requires Android 12 (API 31) or newer. The Demo includes SF Pro, SF Symbols, and real italic faces. Library artifacts contain no font files.
+Requires Android 12 (API 31) or newer and compile SDK 37.1 or newer. The Demo includes SF Pro, SF Symbols, and real italic faces. Library artifacts contain no font files.
 
 ## Modules
 
@@ -51,7 +51,7 @@ Requires Android 12 (API 31) or newer. The Demo includes SF Pro, SF Symbols, and
 | `glasmio-ui` | Buttons, switches, sliders, fields, lists, menus, alerts, sheets, toolbars, navigation |
 | `glasmio-scaffold` | Insets, collapsing titles, lazy pages, overscroll, refresh, sheet state |
 | `glasmio-preference` | Preference rows, switches, choices, and validated text editing |
-| `glasmio-icons` | Semantic symbol names, host-provided SF font rendering, replaceable icon resolver |
+| `glasmio-icons` | SFCompose symbols, SF Pro metrics and aliases, replaceable icon resolver |
 | `sample` | Interactive component catalog with light/dark, RTL, and reduced-transparency modes |
 
 UI dependencies expose their underlying modules transitively. Add the highest-level modules you use.
@@ -88,7 +88,7 @@ adb install -r sample/build/outputs/apk/demo/sample-demo.apk
 
 Both font properties are required for Demo builds; packaging fails when either is missing. The Demo uses release optimizations and the debug signing key, with the same application ID as the sample.
 
-You can also set `glasmio.symbolFont` and `glasmio.italicFont` in the ignored root `local.properties`. Debug builds accept the same optional properties and retain system-font and icon fallbacks when omitted. The generated sample assets install one icon provider around the entire catalog. With the SF Pro variable font, the sample also selects text weight and optical size from that asset. These sample fonts are not included in library artifacts.
+You can also set `glasmio.symbolFont` and `glasmio.italicFont` in the ignored root `local.properties`. Debug builds accept the same optional properties and use system typography and SFCompose icons when omitted. The generated sample assets install one icon provider around the entire catalog. With the SF Pro variable font, the sample also selects text weight and optical size from that asset. These sample fonts are not included in library artifacts.
 
 ## Use in an application
 
@@ -148,7 +148,7 @@ Every rounded theme surface uses `ContinuousRoundedRectangle`. Capsules retain t
 
 ## SF Symbols throughout the application
 
-Provide your licensed symbol font once at the application root. Every `SfIcon`, including icons inside Glasmio controls, then uses that source. Font files remain owned by the host application.
+`SfIcon` renders SFCompose symbols directly, including inside Glasmio controls. The published library includes the public static catalog and supports runtime symbol names without an app Gradle plugin. If your app already uses SF Pro, provide its Typeface to preserve glyph measurements and render font-only symbols.
 
 ```kotlin
 val context = LocalContext.current
@@ -160,7 +160,7 @@ GlasmioIconProvider(symbolTypeface = symbolTypeface) {
 }
 ```
 
-The example uses `androidx.compose.ui.platform.LocalContext`, `androidx.core.content.res.ResourcesCompat`, and your application's `R`. Library artifacts contain no Apple font files. Without a supplied font, semantic Material icons provide a visible fallback. A custom `GlasmioIconResolver` can supply your own vectors.
+The example uses `androidx.compose.ui.platform.LocalContext`, `androidx.core.content.res.ResourcesCompat`, and your application's `R`. A custom `GlasmioIconResolver` can supply your own vectors. See [symbol catalog and source builds](docs/components.md#sf-symbols-catalog) for asset selection.
 
 ## Documentation
 

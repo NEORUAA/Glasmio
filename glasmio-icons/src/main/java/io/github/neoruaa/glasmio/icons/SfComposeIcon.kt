@@ -1,0 +1,145 @@
+package io.github.neoruaa.glasmio.icons
+
+import android.graphics.Rect
+import android.util.LruCache
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import com.nevoit.sfcompose.symbols.SFSymbol
+import com.nevoit.sfcompose.symbols.SymbolInstance
+import com.nevoit.sfcompose.symbols.SymbolRenderingMode
+import com.nevoit.sfcompose.symbols.SymbolResourceConfiguration
+import com.nevoit.sfcompose.symbols.SymbolScale
+import com.nevoit.sfcompose.symbols.SymbolWeight
+import com.nevoit.sfcompose.symbols.rememberSymbolResourceConfiguration
+import java.lang.ref.WeakReference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private data class SymbolRequest(
+    val assets: GlasmioSfComposeAssets,
+    val name: String,
+    val weight: Int,
+    val scale: SymbolScale,
+    val configuration: SymbolResourceConfiguration,
+)
+
+internal data class SfComposeGlyph(
+    val symbol: SymbolInstance,
+    val inkWidthEm: Float,
+    val inkHeightEm: Float,
+    val inkCenterOffsetXEm: Float,
+    val inkCenterOffsetYEm: Float,
+)
+
+// Keep warm icons available during composition without extending the store's large path caches.
+private val recentGlyphs = LruCache<SymbolRequest, WeakReference<SfComposeGlyph>>(96)
+
+@Composable
+internal fun rememberSfComposeGlyph(name: String, weight: FontWeight, features: String): SfComposeGlyph? {
+    val scale = when (features) {
+        "'ss16' 1" -> SymbolScale.Large
+        "'ss15' 1" -> SymbolScale.Small
+        "" -> SymbolScale.Medium
+        else -> return null // Let the host font apply arbitrary OpenType combinations verbatim.
+    }
+    val context = LocalContext.current
+    val assets = remember(context.assets) { GlasmioSfComposeAssets.get(context) }
+    val configuration = rememberSymbolResourceConfiguration()
+    val request = remember(assets, name, weight, scale, configuration) {
+        // SfIcon mirrors only when its caller requests it. Keep that transform outside the painter.
+        SymbolRequest(assets, name, weight.weight, scale, configuration.copy(rightToLeft = false))
+    }
+    var glyph by remember(request) { mutableStateOf(recentGlyphs.get(request)?.get()) }
+    LaunchedEffect(request) {
+        if (glyph == null) {
+            glyph = try {
+                withContext(Dispatchers.Default) { loadGlyph(request) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // An unavailable or unreadable asset keeps the font or resolver in place.
+                null
+            }
+            glyph?.let { recentGlyphs.put(request, WeakReference(it)) }
+        }
+    }
+    return glyph
+}
+
+private suspend fun loadGlyph(request: SymbolRequest): SfComposeGlyph? {
+    val (assets, requestedName, weight, scale, configuration) = request
+    val name = assets.resolveName(requestedName) ?: return null
+    val store = assets.store
+    val clamped = weight.coerceIn(100, 900)
+    val lower = SymbolWeight.entries[clamped / 100 - 1]
+    val symbol = if (clamped % 100 == 0) {
+        store.load(name, lower, scale, configuration = configuration)
+    } else {
+        val positions = store.catalog().weightPositions
+        val lowerPosition = positions.getValue(lower)
+        val upperPosition = positions.getValue(SymbolWeight.entries[lower.ordinal + 1])
+        val position = lowerPosition + (upperPosition - lowerPosition) * (clamped % 100 / 100f)
+        store.load(name, position, scale, configuration = configuration)
+    }
+    return symbol.withInkMetrics()
+}
+
+// SFCompose 0.1.2 draws around its metric center. Its public SymbolInstance exposes advance,
+// but these renderer metrics are needed to honor SfIcon's visible-ink sizing and centering.
+@Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+private fun SymbolInstance.withInkMetrics(): SfComposeGlyph? {
+    val ink = prepared.mode(SymbolRenderingMode.Monochrome).inkBounds
+    if (ink.isEmpty || unitsPerEm <= 0f) return null
+    return SfComposeGlyph(
+        this, ink.width() / unitsPerEm, ink.height() / unitsPerEm,
+        (ink.centerX() - metricCenterX) / unitsPerEm, (metricCenterY - ink.centerY()) / unitsPerEm,
+    )
+}
+
+@Composable
+internal fun SfComposeIcon(
+    glyph: SfComposeGlyph,
+    modifier: Modifier,
+    tint: Color,
+    slotSize: Dp,
+    fontSizePx: Float,
+    inkHeightPx: Float?,
+    fitToSlot: Boolean,
+    nativeBounds: Rect?,
+) {
+    SFSymbol(
+        symbol = glyph.symbol,
+        contentDescription = null,
+        tint = tint,
+        pointSize = slotSize,
+        modifier = modifier.drawWithContent {
+            if (size.height <= 0f) return@drawWithContent
+            val emSize = if (inkHeightPx != null && inkHeightPx.isFinite() && inkHeightPx > 0f) {
+                inkHeightPx / glyph.inkHeightEm
+            } else fontSizePx
+            val fit = if (fitToSlot && emSize > 0f) {
+                val limit = slotSize.toPx() * 0.88f
+                minOf(1f, limit / (emSize * glyph.inkWidthEm), limit / (emSize * glyph.inkHeightEm))
+            } else 1f
+            // A supplied font is still the layout reference, including Android's pixel rounding.
+            val widthEmPx = nativeBounds?.takeUnless { it.isEmpty }?.width()?.div(glyph.inkWidthEm) ?: (emSize * fit)
+            val heightEmPx = nativeBounds?.takeUnless { it.isEmpty }?.height()?.div(glyph.inkHeightEm) ?: (emSize * fit)
+            withTransform({
+                translate(-glyph.inkCenterOffsetXEm * widthEmPx, -glyph.inkCenterOffsetYEm * heightEmPx)
+                scale(widthEmPx / size.height, heightEmPx / size.height, center)
+            }) { this@drawWithContent.drawContent() }
+        },
+    )
+}

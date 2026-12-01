@@ -61,18 +61,26 @@ See [message balloon geometry](ios-message-bubbles.md) for native implementation
 
 ## SF Symbols catalog
 
-`SfSymbolCatalog` contains the complete official name-to-codepoint table (7,151 names)
-and 936 resolved legacy aliases. Regenerate it with `python3 scripts/generate_sf_symbol_catalog.py`;
-`--check-generated` verifies deterministic output against the installed official SF Symbols CLI.
-The generated table uses bounded initialization chunks rather than one oversized JVM method.
+Both `SfIcon` overloads use the public static SFCompose catalog. The published AAR
+includes all nine weights, three optical scales, and public localized variants.
+Callers can pass names at runtime without an app plugin. Apps can still supply an
+SF Pro Typeface for their original ink measurements and fallback glyphs, and a
+`GlasmioIconResolver` for custom vectors.
 
-Fonts remain host-owned. SF Pro 22.0d4e4 covers this catalog; earlier versions may omit newer
-glyphs. `SfIcon` checks coverage lazily and caches it by Typeface, falling back to the host
-icon resolver when a supplied font lacks a glyph.
+The compatibility table has 7,151 SF Pro names and 936 legacy aliases. Regenerate it
+with `python3 scripts/generate_sf_symbol_catalog.py` and check it with `--check-generated`.
+
+Source builds run the catalog packager with Python 3. Maven consumers receive the assets in the AAR.
+For a source dependency, set `glasmio.sfcompose.sourceRoots=app/src/main` in the
+host's `gradle.properties` to package the names in the library and selected host
+Kotlin, Java, and XML sources. Separate multiple roots with the platform path
+separator. Add names constructed at runtime to `glasmio.sfcompose.keep` as a
+comma-separated list, or omit source selection to include the entire public catalog.
+The Demo builds a selection from the component and sample sources.
 
 ## Example host
 
-The examples below share this host and imports. Copy them into an Android Compose source file and call the desired screen from `setContent`. Install `GlasmioIconProvider` above these screens to use the application's SF symbol font globally.
+The examples below share this host and imports. Copy them into an Android Compose source file and call the desired screen from `setContent`. Install `GlasmioIconProvider` above these screens if the application supplies a symbol font or custom resolver.
 
 ```kotlin
 import androidx.compose.foundation.background

@@ -18,7 +18,7 @@ plugins {
 }
 android {
     namespace = "io.github.neoruaa.glasmio.sample"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         applicationId = "io.github.neoruaa.glasmio.sample"
         minSdk = 31

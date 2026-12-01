@@ -147,15 +147,13 @@ fun GlasmioIconProvider(
 
 @Composable
 internal fun GlasmioResolvedIcon(
-    systemName: String,
+    vector: ImageVector,
     contentDescription: String?,
     modifier: Modifier,
     tint: Color,
     size: Dp,
     mirrored: Boolean,
 ) {
-    val vector = LocalGlasmioIconResolver.current.resolve(systemName)
-        ?: MaterialGlasmioIconResolver.resolve(systemName)
     Icon(vector, contentDescription,
         modifier.size(size).then(if (mirrored && !vector.autoMirror) Modifier.scale(-1f, 1f) else Modifier), tint)
 }

@@ -60,13 +60,19 @@ subprojects {
             }
         }
         configure<LibraryExtension> {
-            compileSdk = 37
+            compileSdk { version = release(37) { minorApiLevel = 1 } }
             defaultConfig { minSdk = 31; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
             compileOptions {
                 sourceCompatibility = JavaVersion.VERSION_21
                 targetCompatibility = JavaVersion.VERSION_21
             }
             buildFeatures { compose = true }
+            buildTypes {
+                create("demo") {
+                    initWith(getByName("release"))
+                    matchingFallbacks += "release"
+                }
+            }
             publishing { singleVariant("release") { withSourcesJar(); withJavadocJar() } }
             lint { abortOnError = true; checkReleaseBuilds = true }
         }
