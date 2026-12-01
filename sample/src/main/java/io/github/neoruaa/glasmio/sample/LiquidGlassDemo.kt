@@ -430,7 +430,7 @@ private fun LiquidGlassPreviewCard() {
                 GlassSurface(
                     modifier = Modifier.height(42.dp),
                     shape = Capsule(),
-                    material = NavigationGlassMaterial.Clear,
+                    material = NavigationGlassMaterial.RegularMedium,
                     onClick = {},
                 ) {
                     Row(
@@ -438,22 +438,22 @@ private fun LiquidGlassPreviewCard() {
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SfIcon("square.and.arrow.up", null, size = 18.dp, tint = colors.content)
-                        SfIcon("ellipsis", null, size = 18.dp, tint = colors.content)
+                        SfIcon("square.and.arrow.up", null, size = 18.dp)
+                        SfIcon("ellipsis", null, size = 18.dp)
                     }
                 }
                 GlassSurface(
                     modifier = Modifier.size(42.dp),
                     shape = CircleShape,
-                    material = NavigationGlassMaterial.Clear,
+                    material = NavigationGlassMaterial.RegularMedium,
                     onClick = {},
                 ) {
-                    SfIcon("square.on.square", null, size = 18.dp, tint = colors.content)
+                    SfIcon("square.on.square", null, size = 18.dp)
                 }
                 GlassSurface(
                     modifier = Modifier.weight(1f).height(42.dp),
                     shape = Capsule(),
-                    material = NavigationGlassMaterial.Clear,
+                    material = NavigationGlassMaterial.RegularMedium,
                     contentAlignment = Alignment.CenterStart,
                     onClick = {
                         if (oakRidgeUnlocked) {
@@ -469,7 +469,7 @@ private fun LiquidGlassPreviewCard() {
                     OakRidgeRevealField(
                         revealedCount = revealedCharCount,
                         cursorVisible = cursorVisible,
-                        contentColor = colors.content,
+                        contentColor = LocalGlassContentColor.current ?: colors.content,
                         modifier = Modifier.padding(horizontal = 14.dp),
                     )
                 }
