@@ -176,7 +176,7 @@ fun GlasmioListRowText(
     )
 }
 
-/** Apple's 52dp regular row and 68dp title/subtitle row. Accessories remain caller-owned slots. */
+/** A 52dp regular row or a 68dp minimum subtitle row that grows with its description. */
 @Composable
 fun GlasmioListRow(
     title: String,
@@ -198,11 +198,10 @@ fun GlasmioListRow(
         @Composable {
             IosSheetText(
                 text,
+                modifier = if (showDisclosure || detail != null || trailing != null) Modifier.padding(end = 8.dp) else Modifier,
                 style = IosTypography.subheadline,
                 color = colors.secondaryContent,
                 role = IosSheetTextRole.Secondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -252,7 +251,7 @@ fun GlasmioListRow(
     Row(
         modifier
             .fillMaxWidth()
-            .height(if (subtitleContent == null) 52.dp else 68.dp)
+            .then(if (subtitleContent == null) Modifier.height(52.dp) else Modifier)
             .then(if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = if (inSheet) 20.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -266,12 +265,13 @@ fun GlasmioListRow(
             Spacer(Modifier.width(12.dp))
         }
         Row(
-            Modifier.weight(1f).fillMaxHeight()
+            Modifier.weight(1f)
+                .then(if (subtitleContent == null) Modifier.fillMaxHeight() else Modifier.heightIn(min = 68.dp))
                 .glasmioGroupedListSeparator(colors.separator, visible = showTopSeparator)
                 .alpha(if (enabled) 1f else 0.4f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(vertical = if (subtitleContent == null) 0.dp else 12.dp)) {
                 titleContent()
                 subtitleContent?.invoke()
             }

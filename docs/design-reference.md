@@ -14,7 +14,7 @@ The [Apple iOS and iPadOS 27 design library](https://www.figma.com/design/AmwPTD
 | Edit Menu | `GlasmioTextSelectionMenu` | `5713:47505`, `12740:24185` | 44 dp compact toolbar, 36 dp More button, 56 dp expanded shortcut row; 24 dp from the 17 sp/20 dp text frame to the toolbar |
 | Text Selection | `GlasmioEditableText` | `I12740:24161;5711:35407`, `I12740:24161;5711:35410` | 16 dp lollipop, 2 dp stem, 8 dp center offset outside the selected line |
 | Alert | `GlasmioAlertDialog` | `65:57149`, `12616:942` | 300 dp panel, 34 dp continuous corners, 14 dp outer inset, 19 dp field-to-action gap |
-| List row | `GlasmioListRow` | `550:50627`, `550:50515` | 52 dp single-line or 68 dp subtitle row, inset separators, 17 sp detail |
+| List row | `GlasmioListRow` | `550:50627`, `550:50515` | 52 dp regular row, 68 dp minimum with a wrapping subtitle, inset separators, 17 sp detail |
 | List trailing symbols | `SfIcon` | `212:119974`, `212:122278`, `212:124674`, `212:127130` | Star/info: 17 sp Regular, SS16, 22 dp slot; drill-in: 17 sp weight 590, SS15, 8 × 22 dp slot; checkmark: 17 sp weight 590, 22 dp slot |
 | Section Title | `GlasmioSectionTitle` | `50:56535` | 39 dp minimum height, 16 dp horizontal inset, 9 dp bottom inset |
 | Grouped Table Footer | `GlasmioGroupedTableFooter` | `35:55757` | 13 sp text, 18 sp line height, 16 dp horizontal inset |

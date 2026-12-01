@@ -1170,6 +1170,34 @@ class ComponentBehaviorTest {
         }
     }
 
+    @Test fun disclosureRowWrapsItsWholeSubtitleAndKeepsCompactRowsAtTheirUsualHeight() {
+        val description = "重启系统设置、系统界面、小米蓝牙和设备互联，需要 Root 权限"
+        var clicks = 0
+        content {
+            GlasmioGroupedList(Modifier.width(220.dp)) {
+                GlasmioListRow("Title", modifier = Modifier.testTag("plain-row"))
+                GlasmioListRow("Title", modifier = Modifier.testTag("short-row"), subtitle = "Details")
+                GlasmioListRow("重启作用域", modifier = Modifier.testTag("wrap-row"),
+                    subtitle = description, onClick = { clicks++ })
+            }
+        }
+        rule.onNodeWithTag("plain-row").assertHeightIsEqualTo(52.dp)
+        rule.onNodeWithTag("short-row").assertHeightIsEqualTo(68.dp)
+        val row = rule.onNodeWithTag("wrap-row")
+        val subtitle = rule.onNodeWithText(description, useUnmergedTree = true)
+        val layouts = mutableListOf<TextLayoutResult>()
+        subtitle.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertTrue(layout.lineCount > 1)
+        assertFalse(layout.hasVisualOverflow)
+        assertEquals(description.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
+        val bounds = row.fetchSemanticsNode().boundsInRoot
+        assertTrue(bounds.height > with(rule.density) { 68.dp.toPx() })
+        assertTrue(subtitle.fetchSemanticsNode().boundsInRoot.bottom < bounds.bottom)
+        row.performTouchInput { click(bottomCenter - Offset(0f, 2f)) }
+        rule.runOnIdle { assertEquals(1, clicks) }
+    }
+
     @Test fun groupedPreferenceSeparatorIsVisibleAndKeepsTheOuterGutterClear() {
         var secondEnabled by mutableStateOf(true)
         content {
