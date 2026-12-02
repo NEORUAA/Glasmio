@@ -98,7 +98,10 @@ fun GlasmioScaffold(
     edgeBlur: Boolean,
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    CompositionLocalProvider(LocalGlassBackdrop providesDefault emptyBackdrop()) {
+    CompositionLocalProvider(
+        LocalGlassBackdrop providesDefault emptyBackdrop(),
+        LocalBlurBackdrop providesDefault emptyBackdrop(),
+    ) {
         val parent = LocalGlassBackdrop.current
         val canSampleBackground = containerColor.alpha == 1f || parent !== emptyBackdrop()
         val body = if (edgeBlur && LocalGlassAppearance.current.usesBackdrop && canSampleBackground) {

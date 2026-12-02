@@ -443,6 +443,9 @@ class NavigationHeaderTest {
         var container by mutableStateOf(Color.Blue.copy(alpha = .5f))
         val mounts = mutableListOf<String>()
         @Composable fun marker(name: String) {
+            val glassSource = LocalGlassBackdrop.current
+            val blurSource = LocalBlurBackdrop.current
+            SideEffect { assertSame(glassSource, blurSource) }
             DisposableEffect(Unit) {
                 mounts.add(name)
                 onDispose {}
