@@ -171,19 +171,19 @@ fun GlasmioCascadingMenu(
     var submenu by remember { mutableStateOf<OpenSubmenu?>(null) }
     val previous = submenu
     val selectedIndex = previous?.indexIn(items)
+    val selectedItem = selectedIndex?.let { items[it] }
     var childExpanded by remember { mutableStateOf(false) }
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     if (previous != null) {
-        if (selectedIndex == null) {
+        if (selectedItem == null) {
             SideEffect {
                 submenu = null
                 childExpanded = false
             }
         } else {
-            val current = items[selectedIndex]
-            val uniqueTitle = items.count { it.title == current.title } == 1
-            if (current !== previous.item || uniqueTitle != previous.uniqueTitle) {
-                SideEffect { submenu = OpenSubmenu(current, uniqueTitle) }
+            val uniqueTitle = items.count { it.title == selectedItem.title } == 1
+            if (selectedItem !== previous.item || uniqueTitle != previous.uniqueTitle) {
+                SideEffect { submenu = OpenSubmenu(selectedItem, uniqueTitle) }
             }
         }
     }
@@ -233,6 +233,7 @@ fun GlasmioCascadingMenu(
         paddedMenuHeight(headerHeightPx + itemHeights.sumOf { it.roundToPx() } +
             items.count { it.separatorBefore } * separatorHeight.roundToPx())
     }
+    val visibleParentHeightPx = with(density) { minOf(menuHeight, safeViewport.height.toDp()).roundToPx() }
     val textMeasurer = rememberTextMeasurer()
     val windowWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
     val columns = menuItemColumns(items)
@@ -319,7 +320,7 @@ fun GlasmioCascadingMenu(
                 contentAlignment = AbsoluteAlignment.TopLeft,
             ) {
                 val index = selectedIndex ?: return@Box
-                val selected = items.getOrNull(index) ?: return@Box
+                val selected = selectedItem ?: return@Box
                 val parent = menuBounds ?: return@Box
                 val origin = popupScreenOrigin?.takeIf { it.isFinite } ?: return@Box
                 val popupOriginInHost = origin - hostWindowScreenOrigin
@@ -337,7 +338,10 @@ fun GlasmioCascadingMenu(
                     Rect(parent.left + inset, top, parent.right - inset, top + selectedRowHeight.roundToPx())
                 }
                 val contentInset = with(density) { 10.dp.roundToPx().toFloat() }
-                val source = bounds.intersect(parent.deflate(contentInset))
+                // An insertion can move this row before onGloballyPositioned reports the resized
+                // parent. Clip against the same height GlasmioMenu is laying out for these items.
+                val visibleParent = Rect(parent.left, parent.top, parent.right, parent.top + visibleParentHeightPx)
+                val source = bounds.intersect(visibleParent.deflate(contentInset))
                 if (source.isEmpty) {
                     LaunchedEffect(Unit) { childExpanded = false }
                     return@Box
