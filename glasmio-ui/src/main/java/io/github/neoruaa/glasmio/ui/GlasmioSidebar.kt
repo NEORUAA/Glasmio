@@ -28,6 +28,8 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -156,11 +158,14 @@ fun GlasmioSidebarRow(
     contentIndent: Dp = 0.dp,
 ) {
     val colors = LocalGlassColors.current
+    val selection = if (onClick != null) {
+        Modifier.selectable(selected, interactionSource = null, indication = null, role = Role.Tab, onClick = onClick)
+    } else {
+        Modifier.semantics { this.selected = selected }
+    }
     Row(modifier.fillMaxWidth().heightIn(min = 44.dp).clip(Capsule())
         .background(if (selected) colors.content.copy(alpha = .1f) else Color.Transparent)
-        .then(if (onClick == null) Modifier else Modifier.selectable(
-            selected, interactionSource = null, indication = null, role = Role.Tab, onClick = onClick,
-        ))
+        .then(selection)
         .padding(start = 10.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -169,7 +174,7 @@ fun GlasmioSidebarRow(
         Box(Modifier.width(34.dp), contentAlignment = Alignment.Center) { leading() }
         Spacer(Modifier.width(4.dp))
         Text(title, style = IosTypography.body, color = colors.content, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = 11.dp))
         trailing()
     }
 }

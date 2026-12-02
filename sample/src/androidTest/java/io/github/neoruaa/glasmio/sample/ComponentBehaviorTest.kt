@@ -812,6 +812,23 @@ class ComponentBehaviorTest {
         }
     }
 
+    @Test fun passiveSidebarRowExposesSelectionAndKeepsChildControlsInteractive() {
+        var selected by mutableStateOf(true)
+        content {
+            GlasmioSidebarRow(
+                title = "Playlist", selected = selected, leading = {},
+                modifier = Modifier.testTag("playlist-row"),
+                leadingControl = {
+                    Text("Toggle", Modifier.clickable { selected = !selected })
+                },
+            )
+        }
+        val row = rule.onNodeWithTag("playlist-row")
+        row.assertIsSelected().assertHasNoClickAction()
+        rule.onNodeWithText("Toggle").performClick()
+        row.assertIsNotSelected()
+    }
+
     @Test fun switchAndDisabledControlsExposeAndRespectTheirState() {
         var disabledCalls = 0
         var dark by mutableStateOf(false)
