@@ -38,6 +38,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -196,14 +197,16 @@ fun GlasmioCascadingMenu(
         if (headerContent != null) headerContentHeight.roundToPx()
         else if (headerActions.isEmpty()) 0 else 76.dp.roundToPx() + separatorHeight.roundToPx()
     }
-    val itemHeights = remember(items, itemHeight) { items.map { menuItemHeight(itemHeight, it.title, it.subtitle) } }
+    val itemHeights by remember(items, itemHeight) {
+        derivedStateOf { items.map { menuItemHeight(itemHeight, it.title, it.subtitle) } }
+    }
     val menuHeight = with(density) {
         paddedMenuHeight(headerHeightPx + itemHeights.sumOf { it.roundToPx() } +
             items.count { it.separatorBefore } * separatorHeight.roundToPx())
     }
     val textMeasurer = rememberTextMeasurer()
     val windowWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
-    val columns = remember(items) { menuItemColumns(items) }
+    val columns = menuItemColumns(items)
     val extraCheckWidth = if (columns.checks && columns.icons) 26.dp else 0.dp
     val menuWidth = if (headerActions.isEmpty()) {
         val longestRowWidth = items.maxOfOrNull {
@@ -318,12 +321,14 @@ fun GlasmioCascadingMenu(
                 val bottomLimit = with(density) { (safeViewport.bottom - popupOriginInHost.y).toDp() } - verticalMargin
                 val sourceHeight = with(density) { source.height.toDp() }
                 val childRows = selected.children
-                val childColumns = remember(selected) { menuItemColumns(childRows, selected) }
-                val childHeight = remember(density, childRows, selectedRowHeight, itemHeight, separatorHeight) {
-                    with(density) {
-                        val rows = childRows.sumOf { menuItemHeight(itemHeight, it.title, it.subtitle).roundToPx() }
-                        val separators = 1 + childRows.count { it.separatorBefore }
-                        paddedMenuHeight(selectedRowHeight.roundToPx() + rows + separators * separatorHeight.roundToPx())
+                val childColumns = menuItemColumns(childRows, selected)
+                val childHeight by remember(density, childRows, selectedRowHeight, itemHeight, separatorHeight) {
+                    derivedStateOf {
+                        with(density) {
+                            val rows = childRows.sumOf { menuItemHeight(itemHeight, it.title, it.subtitle).roundToPx() }
+                            val separators = 1 + childRows.count { it.separatorBefore }
+                            paddedMenuHeight(selectedRowHeight.roundToPx() + rows + separators * separatorHeight.roundToPx())
+                        }
                     }
                 }
                 val targetHeight = minOf(childHeight, (bottomLimit - topLimit).coerceAtLeast(onePixel))
