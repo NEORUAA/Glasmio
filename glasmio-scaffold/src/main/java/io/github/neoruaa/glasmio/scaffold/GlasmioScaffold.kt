@@ -85,7 +85,8 @@ fun GlasmioScaffold(
 
 /**
  * With [edgeBlur], the bars sample the body and [containerColor] through a progressive blur that
- * fades toward the page. A translucent container also samples the nearest provided glass backdrop.
+ * fades toward the page. A translucent or transparent container needs a provided glass backdrop
+ * to sample the pixels behind it. Without one, the bars keep the page's original compositing.
  */
 @Composable
 fun GlasmioScaffold(
@@ -97,14 +98,15 @@ fun GlasmioScaffold(
     edgeBlur: Boolean,
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    val body = if (edgeBlur && LocalGlassAppearance.current.usesBackdrop) rememberLayerBackdrop() else null
     CompositionLocalProvider(LocalGlassBackdrop providesDefault emptyBackdrop()) {
         val parent = LocalGlassBackdrop.current
+        val canSampleBackground = containerColor.alpha == 1f || parent !== emptyBackdrop()
+        val body = if (edgeBlur && LocalGlassAppearance.current.usesBackdrop && canSampleBackground) {
+            rememberLayerBackdrop()
+        } else null
         val backdrop = when {
             body == null -> null
             containerColor.alpha == 1f -> rememberCombinedBackdrop(rememberCanvasBackdrop(containerColor), body)
-            // With no captured background, the translucent fill is already visible behind the bar.
-            parent === emptyBackdrop() -> body
             containerColor.alpha == 0f -> rememberCombinedBackdrop(parent, body)
             else -> rememberCombinedBackdrop(parent, rememberCanvasBackdrop(containerColor), body)
         }

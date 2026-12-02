@@ -440,6 +440,7 @@ class NavigationHeaderTest {
     @Test fun scaffoldEdgeBlurPreservesBarAndBodyStateWithoutAHost() {
         var edgeBlur by mutableStateOf(false)
         var reduced by mutableStateOf(false)
+        var container by mutableStateOf(Color.Blue.copy(alpha = .5f))
         val mounts = mutableListOf<String>()
         @Composable fun marker(name: String) {
             DisposableEffect(Unit) {
@@ -453,20 +454,31 @@ class NavigationHeaderTest {
                 Box(Modifier.size(160.dp).background(Color.Red).testTag("unhosted-scaffold")) {
                     GlasmioScaffold(
                         edgeBlur = edgeBlur,
-                        containerColor = Color.Blue.copy(alpha = .5f),
+                        containerColor = container,
                         topBar = { marker("top") },
                         bottomBar = { marker("bottom") },
-                    ) { marker("body") }
+                    ) {
+                        Box(Modifier.fillMaxSize().background(Color.Green.copy(alpha = .5f))) { marker("body") }
+                    }
                 }
             }
         }
         rule.runOnIdle { edgeBlur = true }
-        val image = rule.onNodeWithTag("unhosted-scaffold").captureToImage().toPixelMap()
-        val x = image.width * 3 / 4
-        val underBar = image[x, 2]
-        val middle = image[x, image.height / 2]
-        assertEquals(middle.red, underBar.red, .02f)
-        assertEquals(middle.blue, underBar.blue, .02f)
+        fun assertBarsMatchBody() {
+            val image = rule.onNodeWithTag("unhosted-scaffold").captureToImage().toPixelMap()
+            val x = image.width * 3 / 4
+            val middle = image[x, image.height / 2]
+            for (y in listOf(2, image.height - 3)) {
+                assertEquals(middle.red, image[x, y].red, .02f)
+                assertEquals(middle.green, image[x, y].green, .02f)
+                assertEquals(middle.blue, image[x, y].blue, .02f)
+            }
+        }
+        assertBarsMatchBody()
+        rule.runOnIdle { container = Color.Transparent }
+        assertBarsMatchBody()
+        rule.runOnIdle { container = Color.Blue }
+        assertBarsMatchBody()
         rule.runOnIdle { reduced = true }
         rule.runOnIdle { reduced = false }
         rule.runOnIdle { edgeBlur = false }
