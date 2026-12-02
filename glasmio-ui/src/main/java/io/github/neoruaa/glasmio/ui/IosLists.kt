@@ -50,54 +50,73 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.animation.core.*
 import androidx.compose.runtime.*
 import com.kyant.shapes.Capsule
-import com.kyant.shapes.RoundedRectangle
+import com.kyant.capsule.ContinuousRoundedRectangle
 import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+
 private val GroupedListRadius = 26.dp
-private val GroupedListShape = RoundedRectangle(GroupedListRadius)
+private val GroupedListShape = ContinuousRoundedRectangle(GroupedListRadius)
 private val LocalGroupedListCoordinates = staticCompositionLocalOf<State<LayoutCoordinates?>?> { null }
 
-/** Clips a group whose rows paint their own surfaces. */
+/** Clips the group's measured bounds once. Paint its children with the no-argument row background. */
 fun Modifier.glasmioGroupedListClip(): Modifier = clip(GroupedListShape)
 
-private class GroupedListEdgeShape(private val first: Boolean) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        // Two regular rows give the full grouped outline enough room for both curves.
-        // Slice that outline so a single row's height cannot change the corner smoothing.
-        val radius = with(density) { GroupedListRadius.toPx() }
-        val groupHeight = maxOf(size.height + radius * 2f, radius * 4f)
-        val groupPath = Path().apply {
-            addOutline(
-                GroupedListShape.createOutline(Size(size.width, groupHeight), layoutDirection, density)
-            )
-            if (!first) translate(Offset(0f, size.height - groupHeight))
-        }
-        val rowBounds = Path().apply { addRect(Rect(0f, 0f, size.width, size.height)) }
-        return Outline.Generic(Path.combine(PathOperation.Intersect, groupPath, rowBounds))
-    }
-}
+/** Paints a row inside a parent that owns the grouped clip. */
+@Composable
+fun Modifier.glasmioGroupedListRowBackground(): Modifier = groupedListMaterial(RectangleShape)
 
-private val FirstGroupedListRowShape = GroupedListEdgeShape(first = true)
-private val LastGroupedListRowShape = GroupedListEdgeShape(first = false)
-
-/** Paints and clips a row using the corresponding edge of a grouped list. */
+/**
+ * Paints a single row or a virtual group of regular rows (at least 52dp each).
+ * Use the measured slice overload for compact or variable-height layouts.
+ */
 @Composable
 fun Modifier.glasmioGroupedListRowBackground(first: Boolean, last: Boolean): Modifier =
     glasmioGroupedListBackground(
         when {
             first && last -> GroupedListShape
-            first -> FirstGroupedListRowShape
-            last -> LastGroupedListRowShape
+            first -> FirstRegularGroupRow
+            last -> LastRegularGroupRow
             else -> RectangleShape
         }
     )
+
+/**
+ * Paints a full-width virtual row from its actual group outline. [groupHeight] is the laid-out
+ * height of the entire group, and [rowTop] is the row's origin relative to the group, before scrolling.
+ */
+@Composable
+fun Modifier.glasmioGroupedListRowBackground(groupHeight: Dp, rowTop: Dp): Modifier {
+    require(groupHeight.value.isFinite() && rowTop.value.isFinite() && rowTop >= 0.dp && rowTop <= groupHeight)
+    return glasmioGroupedListBackground(remember(groupHeight, rowTop) { GroupedListSlice(groupHeight, rowTop) })
+}
+
+// Two regular 52dp rows have fully extended corners. Taller groups have the same edge profile.
+private val FirstRegularGroupRow = GroupedListSlice(height = null, top = 0.dp)
+private val LastRegularGroupRow = GroupedListSlice(height = null, top = null)
+
+private class GroupedListSlice(private val height: Dp?, private val top: Dp?) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = with(density) {
+        val groupHeight = height?.roundToPx()?.toFloat() ?: maxOf(104.dp.toPx(), size.height + 52.dp.toPx())
+        val rowTop = top?.roundToPx()?.toFloat() ?: (groupHeight - size.height)
+        if (size.width <= 0f || size.height <= 0f || rowTop >= groupHeight) return@with Outline.Rectangle(Rect.Zero)
+        val rowBounds = Rect(0f, 0f, size.width, size.height)
+        val cornerExtent = GroupedListRadius.toPx() * 2f
+        if (rowTop >= cornerExtent && groupHeight - rowTop - size.height >= cornerExtent) {
+            return@with Outline.Rectangle(rowBounds)
+        }
+        val outline = GroupedListShape.createOutline(Size(size.width, groupHeight), layoutDirection, density)
+        if (rowTop == 0f && size.height == groupHeight) return@with outline
+        val group = Path().apply {
+            addOutline(outline)
+            translate(Offset(0f, -rowTop))
+        }
+        val row = Path().apply { addRect(rowBounds) }
+        Outline.Generic(Path.combine(PathOperation.Intersect, group, row))
+    }
+}
 
 /** Suppress only a separator placed on the framed group's actual top edge. */
 @Composable
@@ -145,11 +164,14 @@ fun Modifier.glasmioGroupedListSeparator(
 @Composable
 fun Modifier.glasmioGroupedListBackground(
     shape: Shape = GroupedListShape,
-): Modifier {
+): Modifier = clip(shape).groupedListMaterial(shape)
+
+@Composable
+private fun Modifier.groupedListMaterial(shape: Shape): Modifier {
     val colors = LocalGlassColors.current
     val sheetMaterial = LocalIosSheetMaterialContext.current
     val sheetBackdrop = LocalIosSheetBackdrop.current
-    return clip(shape).then(
+    return then(
         if (sheetMaterial != null) Modifier.sheetCellBackground(sheetMaterial, sheetBackdrop, shape)
         else Modifier.background(colors.elevatedBackground.copy(
             alpha = LocalGroupedListBackgroundAlpha.current.coerceIn(0f, 1f),
