@@ -21,12 +21,15 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.layout
 import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -133,20 +136,46 @@ fun GlasmioSidebarRow(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGlassColors.current
+    GlasmioSidebarRow(
+        title, selected, onClick, modifier,
+        leading = { SfIcon(symbol, null, size = 20.dp, tint = colors.accent) },
+        trailing = {
+            if (detail != null) Text(detail, style = IosTypography.body, color = colors.secondaryContent,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+        },
+    )
+}
+
+@Composable
+fun GlasmioSidebarRow(
+    title: String,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    leading: @Composable () -> Unit,
+    trailing: @Composable () -> Unit = {},
+    leadingControl: @Composable () -> Unit = {},
+    contentIndent: Dp = 0.dp,
+) {
+    val colors = LocalGlassColors.current
+    val selection = if (onClick != null) {
+        Modifier.selectable(selected, interactionSource = null, indication = null, role = Role.Tab, onClick = onClick)
+    } else {
+        Modifier.semantics { this.selected = selected }
+    }
     Row(modifier.fillMaxWidth().heightIn(min = 44.dp).clip(Capsule())
         .background(if (selected) colors.content.copy(alpha = .1f) else Color.Transparent)
-        .selectable(selected, interactionSource = null, indication = null, role = Role.Tab, onClick = onClick)
-        .padding(start = 10.dp, end = 16.dp, top = 11.dp, bottom = 11.dp),
+        .then(selection)
+        .padding(start = 10.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(34.dp), contentAlignment = Alignment.Center) {
-            SfIcon(symbol, null, size = 20.dp, tint = colors.accent)
-        }
+        leadingControl()
+        if (contentIndent > 0.dp) Spacer(Modifier.width(contentIndent))
+        Box(Modifier.width(34.dp), contentAlignment = Alignment.Center) { leading() }
         Spacer(Modifier.width(4.dp))
         Text(title, style = IosTypography.body, color = colors.content, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (detail != null) Text(detail, style = IosTypography.body, color = colors.secondaryContent,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = 11.dp))
+        trailing()
     }
 }
 
