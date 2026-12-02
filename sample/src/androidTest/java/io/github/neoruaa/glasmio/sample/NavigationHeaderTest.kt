@@ -446,7 +446,7 @@ class NavigationHeaderTest {
                 mounts.add(name)
                 onDispose {}
             }
-            Text(name)
+            Text(name, Modifier.fillMaxWidth())
         }
         rule.setContent {
             GlasmioTheme(appearance = GlassAppearance(reduceTransparency = reduced)) {
