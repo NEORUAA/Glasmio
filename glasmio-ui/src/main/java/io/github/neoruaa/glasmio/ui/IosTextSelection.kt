@@ -218,13 +218,15 @@ fun GlasmioTextSelectionMenu(
                 primaryActions.forEachIndexed { index, action ->
                     if (index > 0) Box(Modifier.width(1.dp).height(18.dp).background(colors.content.copy(alpha = 0.18f)))
                     Box(
-                        Modifier.height(44.dp).clip(ContinuousRoundedRectangle(20.dp))
+                        Modifier.height(44.dp).clip(ContinuousRoundedRectangle(20.dp)).menuSelection(action.checked)
                             .clickable(enabled = expanded && action.enabled, interactionSource = null, indication = null, role = Role.Button, onClick = action.onClick)
                             .padding(start = if (index > 0) 16.dp else 0.dp, end = if (additionalItems.isNotEmpty() || index < primaryActions.lastIndex) 16.dp else 0.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(action.title, style = IosTypography.subheadline.copy(fontSize = 15.sp, lineHeight = 18.sp, letterSpacing = GlasmioTheme.letterSpacing((-0.6).sp)),
-                            color = colors.content.copy(alpha = if (action.enabled) 1f else 0.45f), maxLines = 1)
+                        MenuActionLabel(action.checked) {
+                            Text(action.title, style = IosTypography.subheadline.copy(fontSize = 15.sp, lineHeight = 18.sp, letterSpacing = GlasmioTheme.letterSpacing((-0.6).sp)),
+                                color = colors.content.copy(alpha = if (action.enabled) 1f else 0.45f), maxLines = 1)
+                        }
                     }
                 }
                 if (additionalItems.isNotEmpty()) {
@@ -289,7 +291,7 @@ private fun TextSelectionQuickActions(actions: List<GlasmioCascadingMenuItem>, o
             val highlight = remember(scope) { InteractiveHighlight(scope) }
             val shape = ContinuousRoundedRectangle(20.dp)
             Column(
-                Modifier.weight(1f).height(56.dp).clip(shape)
+                Modifier.weight(1f).height(56.dp).clip(shape).menuSelection(action.checked)
                     .background(Color.Black.copy(alpha = 0.15f * highlight.pressProgress), shape)
                     .clickable(enabled = action.enabled, interactionSource = null, indication = null, role = Role.Button) { onClick(action) }
                     .then(if (action.enabled) highlight.gestureModifier else Modifier)
@@ -300,8 +302,10 @@ private fun TextSelectionQuickActions(actions: List<GlasmioCascadingMenuItem>, o
                 Box(Modifier.fillMaxWidth().height(22.dp), contentAlignment = Alignment.Center) {
                     action.systemName?.let { SfIcon(it, null, size = 22.dp, fontSize = 13.sp, tint = colors.content) }
                 }
-                Text(action.title, style = IosTypography.caption1.copy(fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight(510)),
-                    color = colors.content.copy(alpha = if (action.enabled) 1f else 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                MenuActionLabel(action.checked) {
+                    Text(action.title, style = IosTypography.caption1.copy(fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight(510)),
+                        color = colors.content.copy(alpha = if (action.enabled) 1f else 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

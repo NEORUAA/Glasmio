@@ -87,6 +87,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -118,6 +119,28 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
+
+internal val LocalMenuItemColumns = staticCompositionLocalOf<MenuItemColumns?> { null }
+
+internal fun Modifier.menuSelection(checked: Boolean?): Modifier =
+    if (checked == null) this else semantics { selected = checked }
+
+private val MenuActionCheckSize = 15.dp
+private val MenuActionCheckSpacing = 4.dp
+internal val MenuActionCheckWidth = MenuActionCheckSize + MenuActionCheckSpacing
+
+/** Adds a visible selection indicator to compact actions that do not have row columns. */
+@Composable
+internal fun MenuActionLabel(checked: Boolean?, content: @Composable () -> Unit) {
+    if (checked == true) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MenuActionCheckSpacing)) {
+            SfIcon("checkmark", null, size = MenuActionCheckSize, tint = LocalGlassColors.current.content)
+            content()
+        }
+    } else {
+        content()
+    }
+}
 
 internal val LocalIosPopupMenuInteractive = staticCompositionLocalOf { true }
 
@@ -1266,6 +1289,40 @@ fun GlasmioMenuItem(
     rowHeight: androidx.compose.ui.unit.Dp? = null,
     icon: (@Composable () -> Unit)?,
     trailing: (@Composable () -> Unit)? = null,
+) = GlasmioMenuItem(
+    title = title,
+    onClick = onClick,
+    modifier = modifier,
+    systemName = systemName,
+    destructive = destructive,
+    backdrop = backdrop,
+    enabled = enabled,
+    iconTint = iconTint,
+    fontWeight = fontWeight,
+    subtitle = subtitle,
+    rowHeight = rowHeight,
+    icon = icon,
+    checked = null,
+    trailing = trailing,
+)
+
+/** A non-null [checked] value exposes selection and reserves a checkmark column. */
+@Composable
+fun GlasmioMenuItem(
+    title: String,
+    onClick: () -> Unit,
+    checked: Boolean?,
+    modifier: Modifier = Modifier,
+    systemName: String? = null,
+    destructive: Boolean = false,
+    backdrop: Backdrop = LocalGlassBackdrop.current,
+    enabled: Boolean = true,
+    iconTint: Color? = null,
+    fontWeight: FontWeight? = null,
+    subtitle: String? = null,
+    rowHeight: androidx.compose.ui.unit.Dp? = null,
+    icon: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val interactive = LocalIosPopupMenuInteractive.current
@@ -1277,6 +1334,7 @@ fun GlasmioMenuItem(
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .semantics(mergeDescendants = true) {
                 if (!enabled) disabled()
+                if (checked != null) selected = checked
             }
             .menuDragTarget(interactive && enabled, onClick, Capsule()) { highlight.pressProgress }
             .then(
@@ -1291,16 +1349,23 @@ fun GlasmioMenuItem(
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Fixed-width gutter keeps every title's left edge aligned, whether or not the
-        // row shows a checkmark (iOS context-menu alignment).
-        Box(Modifier.width(20.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-            if (icon != null) {
-                icon()
-            } else if (systemName != null) {
-                SfIcon(systemName, null, size = 20.dp, tint = iconTint ?: if (destructive) LocalGlassColors.current.destructive else LocalGlassColors.current.content)
+        val columns = LocalMenuItemColumns.current
+        if (checked != null || columns?.checks == true) {
+            Box(Modifier.width(18.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                if (checked == true) SfIcon("checkmark", null, size = 15.dp, tint = LocalGlassColors.current.content)
             }
+            Spacer(Modifier.width(8.dp))
         }
-        Spacer(Modifier.width(12.dp))
+        if (columns?.icons != false) {
+            Box(Modifier.width(20.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                if (icon != null) {
+                    icon()
+                } else if (systemName != null) {
+                    SfIcon(systemName, null, size = 20.dp, tint = iconTint ?: if (destructive) LocalGlassColors.current.destructive else LocalGlassColors.current.content)
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(
                 title, style = IosTypography.body,

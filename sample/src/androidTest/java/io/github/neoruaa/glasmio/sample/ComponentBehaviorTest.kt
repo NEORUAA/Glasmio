@@ -1455,6 +1455,77 @@ class ComponentBehaviorTest {
         rule.runOnIdle { assertEquals(1, commits) }
     }
 
+    @Test fun cascadingMenuAlignsMixedRowsAndExposesOnlyExplicitSelection() {
+        var iconComposed = false
+        val oldItem = GlasmioCascadingMenuItem("Name") {
+            SideEffect { iconComposed = true }
+            Box(Modifier.size(18.dp))
+        }
+        val name = oldItem.copy(checked = true).copy(title = "By name")
+        val rows = mutableStateListOf(GlasmioCascadingMenuItem("By name"), GlasmioCascadingMenuItem("Cancel"))
+        content {
+            GlasmioCascadingMenu(
+                anchorBounds = androidx.compose.ui.geometry.Rect(80f, 120f, 144f, 184f),
+                items = rows,
+                title = "Sort", expandedDescription = "Expanded", collapsedDescription = "Collapsed",
+                onDismiss = {},
+            )
+        }
+        rule.onNodeWithText("By name").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
+        rule.runOnIdle {
+            rows[0] = name.copy(icon = null)
+            rows.add(1, GlasmioCascadingMenuItem("By date", checked = false))
+        }
+        rule.onNodeWithText("By name").assertIsSelected()
+        rule.onNodeWithText("By date").assertIsNotSelected()
+        rule.onNodeWithText("Cancel").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
+        fun titleLeft(title: String) = rule.onNodeWithText(title, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        assertEquals(titleLeft("By name"), titleLeft("By date"), 1f)
+        assertEquals(titleLeft("By name"), titleLeft("Cancel"), 1f)
+        rule.runOnIdle { rows[0] = name }
+        assertEquals(titleLeft("By name"), titleLeft("By date"), 1f)
+        assertEquals(titleLeft("By name"), titleLeft("Cancel"), 1f)
+        rule.runOnIdle { assertTrue(iconComposed) }
+    }
+
+    @Test fun openSubmenuFollowsLiveEntriesAndReleasesItsParentWhenRemoved() {
+        val first = GlasmioCascadingMenuItem("First", children = listOf(GlasmioCascadingMenuItem("First child")))
+        val second = GlasmioCascadingMenuItem("Second", children = listOf(GlasmioCascadingMenuItem("Second child")))
+        val items = mutableStateListOf(first, second)
+        var executions = 0
+        content {
+            GlasmioCascadingMenu(
+                anchorBounds = androidx.compose.ui.geometry.Rect(80f, 120f, 144f, 184f),
+                items = items,
+                headerActions = listOf(GlasmioCascadingMenuItem("Sort by release", checked = true), GlasmioCascadingMenuItem("Filter")),
+                title = "Edit", expandedDescription = "Expanded", collapsedDescription = "Collapsed",
+                onDismiss = {},
+            )
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText("Sort by release", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val label = layouts.single()
+        val windowWidth = rule.activity.resources.displayMetrics.widthPixels / rule.density.density
+        if (windowWidth >= 360f && rule.density.fontScale <= 1f) assertFalse(label.isLineEllipsized(0))
+        rule.onNodeWithText("Second").performClick()
+        rule.onNodeWithText("Second child").assertIsDisplayed()
+        rule.runOnIdle {
+            items.add(0, GlasmioCascadingMenuItem("Inserted"))
+            items[2] = second.copy(checked = true)
+        }
+        rule.onNodeWithText("Second child").assertIsDisplayed()
+        rule.onNodeWithText("First child").assertDoesNotExist()
+        rule.runOnIdle { items.removeAt(2) }
+        rule.onNodeWithText("Second child").assertDoesNotExist()
+        rule.onNodeWithText("First").performClick()
+        rule.onNodeWithText("First child").assertIsDisplayed()
+        rule.runOnIdle { items[1] = GlasmioCascadingMenuItem("First", onClick = { executions++ }) }
+        rule.onNodeWithText("First child").assertDoesNotExist()
+        rule.onNodeWithText("First").performClick()
+        rule.runOnIdle { assertEquals(1, executions) }
+    }
+
     @Test fun glassMenuAcquiresThePressedBoundsAndReturnsToTheRestingButton() {
         val anchor = GlasmioMenuAnchorState()
         var expanded by mutableStateOf(false)
