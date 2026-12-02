@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -20,10 +21,10 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
@@ -113,8 +114,9 @@ private class GroupedListSlice(private val height: Dp?, private val top: Dp?) : 
             addOutline(outline)
             translate(Offset(0f, -rowTop))
         }
-        val row = Path().apply { addRect(rowBounds) }
-        Outline.Generic(Path.combine(PathOperation.Intersect, group, row))
+        // Keep the original curve segments for HWUI. Intersecting the path with each row
+        // creates different segments and changes edge coverage on compact groups.
+        Outline.Generic(group)
     }
 }
 
@@ -164,7 +166,12 @@ fun Modifier.glasmioGroupedListSeparator(
 @Composable
 fun Modifier.glasmioGroupedListBackground(
     shape: Shape = GroupedListShape,
-): Modifier = clip(shape).groupedListMaterial(shape)
+): Modifier {
+    val row = if (shape is GroupedListSlice) drawWithContent {
+        clipRect { this@drawWithContent.drawContent() }
+    } else this
+    return row.clip(shape).groupedListMaterial(shape)
+}
 
 @Composable
 private fun Modifier.groupedListMaterial(shape: Shape): Modifier {
