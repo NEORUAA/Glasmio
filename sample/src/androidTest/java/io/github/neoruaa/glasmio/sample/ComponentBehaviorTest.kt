@@ -1724,6 +1724,37 @@ class ComponentBehaviorTest {
         rule.runOnIdle { assertEquals(GlasmioSheetValue.Medium, sheet.currentValue) }
     }
 
+    @Test fun sheetWindowOverlayAcceptsInputWithoutResizingFitContent() {
+        lateinit var sheet: GlasmioSheetState
+        var showOverlay by mutableStateOf(false)
+        var taps = 0
+        content {
+            sheet = rememberGlasmioSheetState(skipPartiallyExpanded = true)
+            GlasmioBottomSheet(
+                onDismissRequest = {},
+                sheetState = sheet,
+                modifier = Modifier.testTag("overlay-sheet"),
+                fitContent = true,
+                windowOverlay = {
+                    if (showOverlay) Box(
+                        Modifier.fillMaxSize().testTag("window-overlay").clickable { taps++ },
+                    )
+                },
+            ) { Text("Sheet content", Modifier.height(72.dp)) }
+        }
+        awaitSheetDetent(sheet, GlasmioSheetValue.Large)
+        val sheetNode = rule.onNodeWithTag("overlay-sheet")
+        val originalBounds = sheetNode.fetchSemanticsNode().boundsInRoot
+        rule.runOnIdle { showOverlay = true }
+        val overlay = rule.onNodeWithTag("window-overlay")
+        val dialogBounds = rule.onNode(isDialog()).fetchSemanticsNode().boundsInRoot
+        assertEquals(dialogBounds, overlay.fetchSemanticsNode().boundsInRoot)
+        assertEquals(originalBounds, sheetNode.fetchSemanticsNode().boundsInRoot)
+        // Tap inside the sheet to verify that the overlay is above it in hit-test order.
+        overlay.performTouchInput { click(originalBounds.center - dialogBounds.topLeft) }
+        rule.runOnIdle { assertEquals(1, taps) }
+    }
+
     @Test fun sheetClosingRetainsItsWindowAndCanReverseBeforeRemoval() {
         lateinit var sheet: GlasmioSheetState
         lateinit var scope: CoroutineScope
