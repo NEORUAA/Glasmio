@@ -437,6 +437,112 @@ class NavigationHeaderTest {
         }
     }
 
+    @Test fun scaffoldEdgeBlurPreservesBarAndBodyStateWithoutAHost() {
+        var edgeBlur by mutableStateOf(false)
+        var reduced by mutableStateOf(false)
+        var container by mutableStateOf(Color.Blue.copy(alpha = .5f))
+        val mounts = mutableListOf<String>()
+        @Composable fun marker(name: String) {
+            val glassSource = LocalGlassBackdrop.current
+            val blurSource = LocalBlurBackdrop.current
+            SideEffect { assertSame(glassSource, blurSource) }
+            DisposableEffect(Unit) {
+                mounts.add(name)
+                onDispose {}
+            }
+            Text(name, Modifier.fillMaxWidth())
+        }
+        rule.setContent {
+            GlasmioTheme(appearance = GlassAppearance(reduceTransparency = reduced)) {
+                Box(Modifier.size(160.dp).background(Color.Red).testTag("unhosted-scaffold")) {
+                    GlasmioScaffold(
+                        edgeBlur = edgeBlur,
+                        containerColor = container,
+                        topBar = { marker("top") },
+                        bottomBar = { marker("bottom") },
+                    ) {
+                        Box(Modifier.fillMaxSize().background(Color.Green.copy(alpha = .5f))) { marker("body") }
+                    }
+                }
+            }
+        }
+        rule.runOnIdle { edgeBlur = true }
+        fun assertBarsMatchBody() {
+            val image = rule.onNodeWithTag("unhosted-scaffold").captureToImage().toPixelMap()
+            val x = image.width * 3 / 4
+            val middle = image[x, image.height / 2]
+            for (y in listOf(2, image.height - 3)) {
+                assertEquals(middle.red, image[x, y].red, .02f)
+                assertEquals(middle.green, image[x, y].green, .02f)
+                assertEquals(middle.blue, image[x, y].blue, .02f)
+            }
+        }
+        assertBarsMatchBody()
+        rule.runOnIdle { container = Color.Transparent }
+        assertBarsMatchBody()
+        rule.runOnIdle { container = Color.Blue }
+        assertBarsMatchBody()
+        rule.runOnIdle { reduced = true }
+        rule.runOnIdle { reduced = false }
+        rule.runOnIdle { edgeBlur = false }
+        rule.runOnIdle { assertEquals(listOf("body", "bottom", "top"), mounts.sorted()) }
+    }
+
+    @Test fun scaffoldEdgeBlurCompositesContainerAndReversesTheBottomGradient() {
+        org.junit.Assume.assumeTrue(supportsLiquidGlassShaders())
+        var container by mutableStateOf(Color.Blue)
+        rule.setContent {
+            GlasmioTheme {
+                GlasmioBackdropHost(
+                    modifier = Modifier.size(160.dp).testTag("edge-scaffold"),
+                    sampledContent = {
+                        Spacer(Modifier.fillMaxSize().drawBehind {
+                            val stripe = 4.dp.toPx()
+                            drawRect(Color.Black)
+                            var x = 0f
+                            while (x < size.width) {
+                                drawRect(Color.White, Offset(x, 0f), Size(stripe, size.height))
+                                x += 2 * stripe
+                            }
+                        })
+                    },
+                    overlayContent = {
+                        GlasmioScaffold(
+                            topBar = { Spacer(Modifier.fillMaxWidth().height(40.dp)) },
+                            bottomBar = { Spacer(Modifier.fillMaxWidth().height(40.dp)) },
+                            containerColor = container,
+                            edgeBlur = true,
+                        ) {}
+                    },
+                )
+            }
+        }
+        fun pixels() = rule.onNodeWithTag("edge-scaffold").captureToImage().toPixelMap()
+        val solid = pixels()
+        for (y in listOf(solid.height / 16, solid.height * 15 / 16)) {
+            val sample = solid[solid.width / 2, y]
+            assertTrue("An opaque page must hide the striped host", sample.blue > .95f && sample.red < .05f)
+        }
+        rule.runOnIdle { container = Color.Transparent }
+        val clear = pixels()
+        fun contrast(y: Int): Float {
+            val row = (clear.width / 4 until clear.width * 3 / 4).map { clear[it, y].red }
+            return row.max() - row.min()
+        }
+        assertTrue("Top outer edge", contrast(clear.height / 16) < .4f)
+        assertTrue("Top inner edge", contrast(clear.height / 4 - 1) > .7f)
+        assertTrue("Bottom inner edge", contrast(clear.height * 3 / 4) > .7f)
+        assertTrue("Bottom outer edge", contrast(clear.height * 15 / 16) < .4f)
+
+        rule.runOnIdle { container = Color.Blue.copy(alpha = .5f) }
+        val tinted = pixels()
+        val y = tinted.height / 16
+        val xs = tinted.width / 4 until tinted.width * 3 / 4
+        val expected = xs.map { clear[it, y].red.toDouble() }.average() * .5
+        assertEquals(expected, xs.map { tinted[it, y].red.toDouble() }.average(), .04)
+        assertEquals(expected + .5, xs.map { tinted[it, y].blue.toDouble() }.average(), .04)
+    }
+
     @Test fun contentFadeIsLinearAndLeavesTheBackgroundUntouched() {
         var edge by mutableFloatStateOf(0f)
         var density = 1f

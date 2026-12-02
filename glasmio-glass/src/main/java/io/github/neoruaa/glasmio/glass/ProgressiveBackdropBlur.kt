@@ -279,6 +279,15 @@ fun Modifier.progressiveBlurBackdrop(
     active: Boolean,
     alpha: () -> Float,
     maxRadius: Dp = 10.dp,
+): Modifier = progressiveBlurBackdrop(backdrop, active, alpha, maxRadius, bottomEdge = false)
+
+/** Reverses the vertical blur profile for a bottom bar when [bottomEdge] is true. */
+fun Modifier.progressiveBlurBackdrop(
+    backdrop: Backdrop,
+    active: Boolean,
+    alpha: () -> Float,
+    maxRadius: Dp = 10.dp,
+    bottomEdge: Boolean,
 ): Modifier = graphicsLayer {
     this.alpha = alpha().coerceIn(0f, 1f)
 }.drawPlainBackdrop(
@@ -287,7 +296,18 @@ fun Modifier.progressiveBlurBackdrop(
     backdrop = if (!active) emptyBackdrop() else backdrop,
     shape = { RectangleShape },
     samplingScale = ProgressiveBlurSamplingScale,
-    effects = { progressiveBackdropBlurInternal(maxRadius.toPx(), fadeLowRadius = true) },
+    effects = {
+        if (bottomEdge) {
+            progressiveBackdropBlurInternal(
+                maxRadius.toPx(),
+                startYFraction = 0f,
+                endYFraction = .58f,
+                startIntensity = 0f,
+                endIntensity = 1f,
+                fadeLowRadius = true,
+            )
+        } else progressiveBackdropBlurInternal(maxRadius.toPx(), fadeLowRadius = true)
+    },
 )
 
 /**
