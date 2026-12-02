@@ -125,12 +125,16 @@ internal val LocalMenuItemColumns = staticCompositionLocalOf<MenuItemColumns?> {
 internal fun Modifier.menuSelection(checked: Boolean?): Modifier =
     if (checked == null) this else semantics { selected = checked }
 
+private val MenuActionCheckSize = 15.dp
+private val MenuActionCheckSpacing = 4.dp
+internal val MenuActionCheckWidth = MenuActionCheckSize + MenuActionCheckSpacing
+
 /** Adds a visible selection indicator to compact actions that do not have row columns. */
 @Composable
 internal fun MenuActionLabel(checked: Boolean?, content: @Composable () -> Unit) {
     if (checked == true) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            SfIcon("checkmark", null, size = 15.dp, tint = LocalGlassColors.current.content)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MenuActionCheckSpacing)) {
+            SfIcon("checkmark", null, size = MenuActionCheckSize, tint = LocalGlassColors.current.content)
             content()
         }
     } else {
@@ -1352,7 +1356,7 @@ fun GlasmioMenuItem(
             }
             Spacer(Modifier.width(8.dp))
         }
-        if (columns?.icons ?: (checked == null || icon != null || systemName != null)) {
+        if (columns?.icons != false) {
             Box(Modifier.width(20.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
                 if (icon != null) {
                     icon()
