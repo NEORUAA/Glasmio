@@ -78,7 +78,7 @@ fun GlasmioVerticalScrollBar(
     trackPadding: PaddingValues = PaddingValues(0.dp),
     reverseScrolling: Boolean = false,
 ) {
-    val adapter = remember(state, reverseScrolling) { GlasmioScrollBarAdapter(state, reverseScrolling) }
+    val adapter = rememberGlasmioScrollBarAdapter(state, reverseScrolling)
     val interaction = remember(adapter) { ThumbInteraction() }
     val opacity = remember(adapter) { Animatable(0f) }
     val highlight by animateFloatAsState(
@@ -89,19 +89,21 @@ fun GlasmioVerticalScrollBar(
     LaunchedEffect(adapter) {
         var hadMetrics = false
         snapshotFlow {
-            val offset = adapter.metrics?.scrollOffset
+            val offset = adapter.metrics?.fraction
             val active = interaction.highlighted || adapter.isScrollInProgress
             // A running scroll stays visible without restarting its fade timer on every frame.
-            (if (active && offset != null) 0 else offset) to active
+            (if (active && offset != null) 0.0 else offset) to active
         }.collectLatest { (offset, active) ->
             val wasScrollable = hadMetrics
             hadMetrics = offset != null
-            if (offset == null) opacity.snapTo(0f)
-            else if (active) opacity.snapTo(1f)
-            else if (wasScrollable) {
+            if (offset == null) {
+                opacity.snapTo(0f)
+            } else if (active || wasScrollable) {
                 opacity.snapTo(1f)
-                delay(650)
-                opacity.animateTo(0f, tween(240))
+                if (!active) {
+                    delay(650)
+                    opacity.animateTo(0f, tween(240))
+                }
             }
         }
     }
@@ -112,15 +114,15 @@ fun GlasmioVerticalScrollBar(
             val metrics = adapter.metrics
             val target = fraction.coerceIn(0f, 1f)
             val changed = metrics != null && target.isFinite() &&
-                (target.toDouble() * metrics.maxScrollOffset).roundToInt() != metrics.scrollOffset
+                target != metrics.fraction.toFloat()
             if (changed) scope.launch { adapter.drag(MutatePriority.UserInput) { scrollToFraction(target) } }
             changed
         }
     }
-    val proportion by remember(adapter) {
-        derivedStateOf { adapter.metrics?.let { it.viewportSize.toFloat() / it.contentSize } ?: 1f }
-    }
     val color = LocalGlassColors.current.content
+    // Position changes only require placement. Remeasure the thumb when its length changes.
+    val thumbProportion by remember(adapter) { derivedStateOf { adapter.metrics?.thumbProportion ?: 1f } }
+    val scrollable by remember(adapter) { derivedStateOf { adapter.metrics != null } }
     val description = stringResource(R.string.glasmio_scroll_position)
     Layout(
         modifier = modifier.padding(trackPadding).width(TouchWidth).fillMaxHeight()
@@ -132,8 +134,8 @@ fun GlasmioVerticalScrollBar(
                     .onKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                         val metrics = adapter.metrics ?: return@onKeyEvent false
-                        val current = metrics.scrollOffset.toFloat() / metrics.maxScrollOffset
-                        val page = metrics.viewportSize.toFloat() / metrics.maxScrollOffset
+                        val current = metrics.fraction.toFloat()
+                        val page = metrics.thumbProportion / (1f - metrics.thumbProportion)
                         when (event.key) {
                             Key.DirectionUp -> seek(current - .05f)
                             Key.DirectionDown -> seek(current + .05f)
@@ -144,11 +146,11 @@ fun GlasmioVerticalScrollBar(
                             else -> false
                         }
                     }
-                    .focusable(enabled = proportion < 1f)
+                    .focusable(enabled = scrollable)
                     .semantics {
                         val metrics = adapter.metrics ?: return@semantics
                         contentDescription = description
-                        val fraction = metrics.scrollOffset.toFloat() / metrics.maxScrollOffset
+                        val fraction = metrics.fraction.toFloat()
                         progressBarRangeInfo = ProgressBarRangeInfo(fraction.coerceIn(0f, 1f), 0f..1f)
                         setProgress(action = seek)
                     }
@@ -171,13 +173,13 @@ fun GlasmioVerticalScrollBar(
     ) { measurables, constraints ->
         val height = if (constraints.hasBoundedHeight) constraints.maxHeight else 0
         val width = constraints.maxWidth
-        val length = thumbLength(height, proportion, MinLength.roundToPx())
+        val length = thumbLength(height, thumbProportion, MinLength.roundToPx())
         val thumbWidth = width.coerceAtMost(TouchWidth.roundToPx())
         val thumb = measurables.single().measure(Constraints.fixed(thumbWidth, length))
         layout(width, height) {
             if (length > 0) {
                 val metrics = adapter.metrics ?: return@layout
-                val offset = (height - length) * (metrics.scrollOffset.toDouble() / metrics.maxScrollOffset)
+                val offset = (height - length) * metrics.fraction
                 thumb.placeRelative(width - thumbWidth, offset.roundToInt().coerceIn(0, height - length))
             }
         }
@@ -234,8 +236,9 @@ private class ThumbInputNode(private var element: ThumbInputElement) : Modifier.
             onCancelPointerInput()
             return
         }
-        val proportion = metrics.viewportSize.toFloat() / metrics.contentSize
-        val length = thumbLength(bounds.height, proportion, with(requireDensity()) { MinLength.roundToPx() })
+        val length = thumbLength(
+            bounds.height, metrics.thumbProportion, with(requireDensity()) { MinLength.roundToPx() },
+        )
         if (length == 0) {
             onCancelPointerInput()
             return
@@ -271,7 +274,7 @@ private class ThumbInputNode(private var element: ThumbInputElement) : Modifier.
         if (!change.changedToDown() || !inStrip || (mouse && !pointerEvent.buttons.isPrimaryPressed)) return
         if (!mouse && element.opacity.value <= 0f) return
 
-        val start = travel * (metrics.scrollOffset.toDouble() / metrics.maxScrollOffset).toFloat()
+        val start = travel * metrics.fraction.toFloat()
         val onThumb = change.position.y in start..(start + length)
         if (!mouse && !onThumb) return
         change.consume()

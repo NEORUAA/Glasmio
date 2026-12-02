@@ -76,6 +76,7 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarWithTrailingItem
 import io.github.neoruaa.glasmio.scaffold.GlasmioVerticalScrollBar
 import io.github.neoruaa.glasmio.scaffold.GlasmioListPage
 import io.github.neoruaa.glasmio.scaffold.GlasmioPageBody
+import io.github.neoruaa.glasmio.scaffold.GlasmioScaffold
 import io.github.neoruaa.glasmio.icons.GlasmioIconProvider
 import io.github.neoruaa.glasmio.icons.GlasmioIconResolver
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -1254,6 +1255,138 @@ class ComponentBehaviorTest {
         }
     }
 
+    @Test fun scrollBarResizesSmoothlyAsNavigationAndMixedRowsMove() {
+        var navigationHeight by mutableIntStateOf(32)
+        var itemCount by mutableIntStateOf(15)
+        lateinit var list: LazyListState
+        content {
+            list = rememberLazyListState()
+            GlasmioScaffold(
+                modifier = Modifier.size(240.dp, 280.dp).testTag("page"),
+                bottomBar = { Spacer(Modifier.fillMaxWidth().height(navigationHeight.dp)) },
+                contentWindowInsets = WindowInsets(0),
+            ) { padding ->
+                GlasmioListPage(state = list, contentPadding = padding) {
+                    items(itemCount) { index ->
+                        Spacer(Modifier.height(if (index == 6) 280.dp else 48.dp))
+                    }
+                }
+            }
+        }
+        val thumb = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        val page = rule.onNodeWithTag("page")
+        var previousHeight = thumb.fetchSemanticsNode().boundsInRoot.height
+        val tolerance = with(rule.density) { 5.dp.toPx() }
+        fun checkFrame() {
+            rule.mainClock.advanceTimeByFrame()
+            val height = thumb.fetchSemanticsNode().boundsInRoot.height
+            assertEquals("Thumb height jumped between frames", previousHeight, height, tolerance)
+            previousHeight = height
+        }
+
+        rule.mainClock.autoAdvance = false
+        try {
+            // Change the real bottom bar's measured height in animation-sized steps at rest.
+            for (height in (36..60 step 4) + (56 downTo 32 step 4)) {
+                rule.runOnIdle { navigationHeight = height }
+                checkFrame()
+            }
+            rule.runOnIdle {
+                assertEquals(0, list.firstVisibleItemScrollOffset)
+                assertTrue(list.layoutInfo.visibleItemsInfo.none { it.index == 6 })
+            }
+            // Bringing a tall row into view should move the thumb without abruptly resizing it.
+            page.performTouchInput { down(center) }
+            repeat(12) {
+                page.performTouchInput { moveBy(Offset(0f, -8.dp.toPx())) }
+                checkFrame()
+            }
+            page.performTouchInput { cancel() }
+            rule.runOnIdle { assertTrue(list.layoutInfo.visibleItemsInfo.any { it.index == 6 }) }
+            // The thumb fades completely before the next drag starts among the taller rows.
+            rule.mainClock.advanceTimeBy(1_100)
+            page.performTouchInput {
+                down(center)
+                moveBy(Offset(0f, -24.dp.toPx()))
+            }
+            checkFrame()
+            rule.runOnIdle {
+                assertTrue(list.isScrollInProgress)
+                itemCount += 30
+            }
+            page.performTouchInput { cancel() }
+            rule.mainClock.advanceTimeBy(32)
+            val resized = thumb.fetchSemanticsNode().boundsInRoot
+            assertTrue("Appending a page should shorten the visible thumb", resized.height < previousHeight)
+            val grab = resized.center - page.fetchSemanticsNode().boundsInRoot.topLeft
+            page.performTouchInput {
+                down(grab)
+                moveTo(Offset(grab.x, height - navigationHeight.dp.toPx() - 1f))
+                up()
+            }
+            rule.mainClock.advanceTimeBy(32)
+            rule.runOnIdle {
+                assertEquals(itemCount, list.layoutInfo.totalItemsCount)
+                assertFalse(list.canScrollForward)
+            }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun scrollBarFollowsSlowForwardAndReverseDragsThroughMixedRows() {
+        lateinit var list: LazyListState
+        content {
+            list = rememberLazyListState(initialFirstVisibleItemIndex = 12)
+            Box(Modifier.size(240.dp, 280.dp).testTag("page")) {
+                GlasmioListPage(state = list, contentPadding = PaddingValues(bottom = 32.dp)) {
+                    items(26) { index -> Spacer(Modifier.height(if (index == 19) 260.dp else 44.dp)) }
+                }
+            }
+        }
+        val page = rule.onNodeWithTag("page")
+        val thumb = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        fun geometry() = thumb.fetchSemanticsNode().let {
+            it.boundsInRoot to it.config[SemanticsProperties.ProgressBarRangeInfo].current
+        }
+        var previous = geometry()
+        val step = with(rule.density) { 8.dp.roundToPx().toFloat() }
+        val trackHeight = page.fetchSemanticsNode().boundsInRoot.height - with(rule.density) { 32.dp.toPx() }
+        fun move(direction: Int) {
+            page.performTouchInput { moveBy(Offset(0f, -direction * step), delayMillis = 32) }
+            rule.mainClock.advanceTimeByFrame()
+            val current = geometry()
+            val motion = direction * (current.first.top - previous.first.top)
+            val progressMotion = direction * (current.second - previous.second) * (trackHeight - current.first.height)
+            // One pixel of tolerance covers rounding from fractional positions to layout coordinates.
+            assertTrue("Thumb moved $motion px for a $step px scroll", motion in -1f..(step + 1f))
+            assertTrue("Progress moved $progressMotion px for a $step px scroll", progressMotion in -1f..(step + 1f))
+            previous = current
+        }
+
+        rule.mainClock.autoAdvance = false
+        try {
+            page.performTouchInput { down(center) }
+            repeat(2) { move(1) }
+            val checkpoint = previous
+            val offset = rule.runOnIdle { list.firstVisibleItemScrollOffset }
+            rule.runOnIdle { assertTrue(list.layoutInfo.visibleItemsInfo.none { it.index == 19 }) }
+            repeat(8) { move(1) }
+            rule.runOnIdle { assertTrue(list.layoutInfo.visibleItemsInfo.any { it.index == 19 }) }
+            assertTrue(previous.first.top > checkpoint.first.top)
+            repeat(8) { move(-1) }
+            rule.runOnIdle {
+                assertEquals(12, list.firstVisibleItemIndex)
+                assertEquals(offset, list.firstVisibleItemScrollOffset)
+            }
+            assertEquals("Returning to the same content offset should restore the thumb position",
+                checkpoint.first.top, previous.first.top, 1f)
+            page.performTouchInput { cancel() }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
+
     @Test fun disclosureRowWrapsItsWholeSubtitleAndKeepsCompactRowsAtTheirUsualHeight() {
         val description = "重启系统设置、系统界面、小米蓝牙和设备互联，需要 Root 权限"
         var clicks = 0
@@ -1307,6 +1440,46 @@ class ComponentBehaviorTest {
         thumb.assertDoesNotExist()
     }
 
+    private fun SemanticsNodeInteraction.seekAndCheckProgress(vararg targets: Float) {
+        for (target in targets) {
+            performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(target)) }
+            val actual = fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+            assertEquals("Progress after seeking to $target", target, actual, .002f)
+        }
+    }
+
+    @Test fun scrollBarTracksScrollingWithinASingleTallStickyHeader() {
+        lateinit var list: LazyListState
+        content {
+            list = rememberLazyListState()
+            GlasmioListPage(modifier = Modifier.size(240.dp, 200.dp), state = list) {
+                stickyHeader { _ -> Spacer(Modifier.fillMaxWidth().height(480.dp).testTag("tall-sticky")) }
+                items(8) { Spacer(Modifier.height(48.dp)) }
+                stickyHeader { _ -> Spacer(Modifier.height(480.dp)) }
+            }
+        }
+        val thumb = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        fun atOffset(offset: Int): Pair<Float, Float> {
+            rule.runOnIdle { list.requestScrollToItem(0, offset) }
+            rule.runOnIdle {
+                assertEquals(offset, list.firstVisibleItemScrollOffset)
+                assertTrue(list.layoutInfo.visibleItemsInfo.all { it.index == 0 })
+            }
+            return thumb.fetchSemanticsNode().let {
+                it.boundsInRoot.top to it.config[SemanticsProperties.ProgressBarRangeInfo].current
+            }
+        }
+        val step = with(rule.density) { 64.dp.roundToPx() }
+        val first = atOffset(step)
+        val pinnedTop = rule.onNodeWithTag("tall-sticky").fetchSemanticsNode().boundsInRoot.top
+        val second = atOffset(step * 2)
+        assertEquals(pinnedTop, rule.onNodeWithTag("tall-sticky").fetchSemanticsNode().boundsInRoot.top, 0f)
+        assertTrue(second.first > first.first && second.second > first.second)
+        assertEquals(first, atOffset(step))
+        thumb.performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+        rule.runOnIdle { assertFalse(list.canScrollForward) }
+    }
+
     @Test fun scrollBarSeeksThroughReversedListWithTallLastItemAndPadding() {
         lateinit var list: LazyListState
         content {
@@ -1327,6 +1500,11 @@ class ComponentBehaviorTest {
         }
         val thumb = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
         assertEquals(1f, thumb.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, 0f)
+        thumb.seekAndCheckProgress(.62f, .98f, .012f)
+        rule.runOnIdle {
+            assertEquals(list.layoutInfo.totalItemsCount - 1, list.firstVisibleItemIndex)
+            assertTrue(list.firstVisibleItemScrollOffset > 0 && list.canScrollForward)
+        }
         thumb.performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         rule.runOnIdle {
             assertFalse(list.canScrollForward)
@@ -1369,7 +1547,7 @@ class ComponentBehaviorTest {
             assertEquals(info.maxSpan, info.visibleItemsInfo.first { it.index == 0 }.span)
         }
         val thumb = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
-        thumb.performSemanticsAction(SemanticsActions.SetProgress) { it(.55f) }
+        thumb.seekAndCheckProgress(.97f, .025f, .55f)
         rule.runOnIdle {
             assertTrue(grid.firstVisibleItemIndex in 25..75)
             assertTrue(grid.canScrollForward && grid.canScrollBackward)
