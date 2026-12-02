@@ -47,12 +47,14 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -3602,6 +3604,66 @@ half4 main(half4 src, half4 dst) {
         slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(!it(0.9f)) }
         assertLevel(0.25f, 6)
         compose.runOnIdle { assertEquals(beforeDisabled, requests.size) }
+    }
+
+    @Test
+    fun groupedRowSurfacesMatchTheMeasuredGroupOutline() {
+        val rows = mutableStateOf(listOf(52, 52))
+        val mode = mutableIntStateOf(0)
+        compose.setContent {
+            GlasmioTheme(isDark = false) {
+                val density = LocalDensity.current
+                val heights = rows.value.map { with(density) { it.dp.roundToPx() } }
+                val groupHeight = with(density) { heights.sum().toDp() }
+                val groupClip = when (mode.intValue) {
+                    0 -> Modifier.clip(ContinuousRoundedRectangle(26.dp))
+                    1 -> Modifier.glasmioGroupedListClip()
+                    else -> Modifier
+                }
+                Box(Modifier.testTag("grouped-outline").background(Color.Black)) {
+                    Column(groupClip) {
+                        var top = 0
+                        heights.forEachIndexed { index, height ->
+                            val row = when (mode.intValue) {
+                                0 -> Modifier.background(LocalGlassColors.current.elevatedBackground)
+                                1 -> Modifier.glasmioGroupedListRowBackground()
+                                2 -> Modifier.glasmioGroupedListRowBackground(groupHeight, with(density) { top.toDp() })
+                                else -> Modifier.glasmioGroupedListRowBackground(index == 0, index == heights.lastIndex)
+                            }
+                            Box(Modifier.size(176.dp, rows.value[index].dp).then(row))
+                            top += height
+                        }
+                    }
+                }
+            }
+        }
+
+        val group = compose.onNodeWithTag("grouped-outline")
+        for (heights in listOf(listOf(52, 52), listOf(44, 44), listOf(14, 10, 18), listOf(30))) {
+            compose.runOnIdle {
+                rows.value = heights
+                mode.intValue = 0
+            }
+            val reference = group.captureToImage().toPixelMap()
+            assertTrue(reference[0, 0].red < .1f)
+            assertTrue(reference[reference.width / 2, reference.height / 2].red > .9f)
+            val modes = if (heights.first() == 52 || heights.size == 1) 1..3 else 1..2
+            for (candidate in modes) {
+                compose.runOnIdle { mode.intValue = candidate }
+                val actual = group.captureToImage().toPixelMap()
+                assertEquals(reference.width, actual.width)
+                assertEquals(reference.height, actual.height)
+                var edgeError = 0f
+                for (y in 0 until actual.height) {
+                    for (x in 0 until actual.width) {
+                        edgeError += abs(reference[x, y].red - actual[x, y].red)
+                    }
+                }
+                // A rasterized intersection can differ fractionally along the antialiased edge.
+                assertTrue("heights=$heights mode=$candidate pixel coverage error=$edgeError",
+                    edgeError < actual.height * .3f)
+            }
+        }
     }
 
     @Test
