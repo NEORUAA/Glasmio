@@ -120,6 +120,24 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 
+internal val LocalMenuItemColumns = staticCompositionLocalOf<MenuItemColumns?> { null }
+
+internal fun Modifier.menuSelection(checked: Boolean?): Modifier =
+    if (checked == null) this else semantics { selected = checked }
+
+/** Adds a visible selection indicator to compact actions that do not have row columns. */
+@Composable
+internal fun MenuActionLabel(checked: Boolean?, content: @Composable () -> Unit) {
+    if (checked == true) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            SfIcon("checkmark", null, size = 15.dp, tint = LocalGlassColors.current.content)
+            content()
+        }
+    } else {
+        content()
+    }
+}
+
 internal val LocalIosPopupMenuInteractive = staticCompositionLocalOf { true }
 
 internal class MenuBackdropHost(val view: View, val isSettled: () -> Boolean)
@@ -1267,7 +1285,40 @@ fun GlasmioMenuItem(
     rowHeight: androidx.compose.ui.unit.Dp? = null,
     icon: (@Composable () -> Unit)?,
     trailing: (@Composable () -> Unit)? = null,
-    checked: Boolean? = null,
+) = GlasmioMenuItem(
+    title = title,
+    onClick = onClick,
+    modifier = modifier,
+    systemName = systemName,
+    destructive = destructive,
+    backdrop = backdrop,
+    enabled = enabled,
+    iconTint = iconTint,
+    fontWeight = fontWeight,
+    subtitle = subtitle,
+    rowHeight = rowHeight,
+    icon = icon,
+    checked = null,
+    trailing = trailing,
+)
+
+/** A non-null [checked] value exposes selection and reserves a checkmark column. */
+@Composable
+fun GlasmioMenuItem(
+    title: String,
+    onClick: () -> Unit,
+    checked: Boolean?,
+    modifier: Modifier = Modifier,
+    systemName: String? = null,
+    destructive: Boolean = false,
+    backdrop: Backdrop = LocalGlassBackdrop.current,
+    enabled: Boolean = true,
+    iconTint: Color? = null,
+    fontWeight: FontWeight? = null,
+    subtitle: String? = null,
+    rowHeight: androidx.compose.ui.unit.Dp? = null,
+    icon: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val interactive = LocalIosPopupMenuInteractive.current
@@ -1294,15 +1345,14 @@ fun GlasmioMenuItem(
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Fixed-width gutter keeps every title's left edge aligned, whether or not the
-        // row shows a checkmark (iOS context-menu alignment).
-        if (checked != null) {
+        val columns = LocalMenuItemColumns.current
+        if (checked != null || columns?.checks == true) {
             Box(Modifier.width(18.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-                if (checked) SfIcon("checkmark", null, size = 15.dp, tint = LocalGlassColors.current.content)
+                if (checked == true) SfIcon("checkmark", null, size = 15.dp, tint = LocalGlassColors.current.content)
             }
             Spacer(Modifier.width(8.dp))
         }
-        if (checked == null || icon != null || systemName != null) {
+        if (columns?.icons ?: (checked == null || icon != null || systemName != null)) {
             Box(Modifier.width(20.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
                 if (icon != null) {
                     icon()

@@ -201,6 +201,7 @@ fun GlasmioMessageContextMenu(
                             scaleY = scaleX
                         }) {
                         CompositionLocalProvider(
+                            LocalMenuItemColumns provides remember(retainedActions) { menuItemColumns(retainedActions) },
                             LocalIosPopupMenuInteractive provides expanded,
                             LocalMenuBackdropHost provides menuBackdropHost,
                         ) {
@@ -221,6 +222,7 @@ fun GlasmioMessageContextMenu(
                                             subtitle = action.subtitle,
                                             systemName = action.systemName,
                                             icon = action.icon,
+                                            checked = action.checked,
                                             destructive = action.destructive,
                                             enabled = action.enabled,
                                             backdrop = childBackdrop,

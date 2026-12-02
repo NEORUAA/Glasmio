@@ -89,8 +89,41 @@ data class GlasmioCascadingMenuItem(
     val onClick: () -> Unit = {},
     val subtitle: String? = null,
     val icon: (@Composable () -> Unit)? = null,
-    val checked: Boolean? = null,
-)
+    val checked: Boolean?,
+) {
+    // Keep the published constructor, copy and their default-argument JVM entry points.
+    constructor(
+        title: String,
+        systemName: String? = null,
+        destructive: Boolean = false,
+        separatorBefore: Boolean = false,
+        children: List<GlasmioCascadingMenuItem> = emptyList(),
+        enabled: Boolean = true,
+        onClick: () -> Unit = {},
+        subtitle: String? = null,
+        icon: (@Composable () -> Unit)? = null,
+    ) : this(title, systemName, destructive, separatorBefore, children, enabled, onClick, subtitle, icon, null)
+
+    fun copy(
+        title: String = this.title,
+        systemName: String? = this.systemName,
+        destructive: Boolean = this.destructive,
+        separatorBefore: Boolean = this.separatorBefore,
+        children: List<GlasmioCascadingMenuItem> = this.children,
+        enabled: Boolean = this.enabled,
+        onClick: () -> Unit = this.onClick,
+        subtitle: String? = this.subtitle,
+        icon: (@Composable () -> Unit)? = this.icon,
+    ) = GlasmioCascadingMenuItem(title, systemName, destructive, separatorBefore, children, enabled, onClick, subtitle, icon, checked)
+}
+
+internal data class MenuItemColumns(val checks: Boolean, val icons: Boolean)
+
+internal fun menuItemColumns(items: List<GlasmioCascadingMenuItem>, header: GlasmioCascadingMenuItem? = null): MenuItemColumns {
+    val checks = header?.checked != null || items.any { it.checked != null }
+    val icons = !checks || header?.icon != null || header?.systemName != null || items.any { it.icon != null || it.systemName != null }
+    return MenuItemColumns(checks, icons)
+}
 
 /**
  * A dropdown menu sharing the popup lifecycle, glass surface, and interactive rows.
@@ -170,11 +203,13 @@ fun GlasmioCascadingMenu(
     }
     val textMeasurer = rememberTextMeasurer()
     val windowWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val columns = remember(items) { menuItemColumns(items) }
+    val extraCheckWidth = if (columns.checks && columns.icons) 26.dp else 0.dp
     val menuWidth = if (headerActions.isEmpty()) {
         val longestRowWidth = items.maxOfOrNull {
             textMeasurer.measure(it.title, style = IosTypography.body, maxLines = if ('\n' in it.title) 2 else 1).size.width
         } ?: 0
-        maxOf(if (headerContent != null) 250.dp else 238.dp, with(density) { longestRowWidth.toDp() } + 104.dp)
+        maxOf(if (headerContent != null) 250.dp else 238.dp, with(density) { longestRowWidth.toDp() } + 104.dp + extraCheckWidth)
             .coerceAtMost((windowWidth - 24.dp).coerceAtLeast(1.dp))
     } else {
         val longestActionWidth = headerActions.maxOfOrNull {
@@ -283,6 +318,7 @@ fun GlasmioCascadingMenu(
                 val bottomLimit = with(density) { (safeViewport.bottom - popupOriginInHost.y).toDp() } - verticalMargin
                 val sourceHeight = with(density) { source.height.toDp() }
                 val childRows = selected.children
+                val childColumns = remember(selected) { menuItemColumns(childRows, selected) }
                 val childHeight = remember(density, childRows, selectedRowHeight, itemHeight, separatorHeight) {
                     with(density) {
                         val rows = childRows.sumOf { menuItemHeight(itemHeight, it.title, it.subtitle).roundToPx() }
@@ -314,6 +350,7 @@ fun GlasmioCascadingMenu(
                 val headerOffset = with(density) { (bounds.top - source.top).toDp() } * (1f - revealProgress)
                 Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { childExpanded = false })
                 CompositionLocalProvider(
+                    LocalMenuItemColumns provides childColumns,
                     LocalMenuSurfaceReveal provides MenuSurfaceReveal(
                         progress = revealProgress,
                         cornerRadius = 32.dp,
@@ -456,6 +493,7 @@ fun GlasmioCascadingMenu(
                     )
                 }
                 CompositionLocalProvider(
+                    LocalMenuItemColumns provides columns,
                     LocalIosPopupMenuInteractive provides parentInteractive,
                     LocalMenuItemAutoNavigationDelayMillis provides if (item.children.isEmpty()) null else 500L,
                     content = menuItem,
@@ -507,7 +545,7 @@ private fun MenuHeaderAction(
     val highlight = remember(scope) { InteractiveHighlight(scope) }
     val shape = ContinuousRoundedRectangle(34.dp - 10.dp)
     Column(
-        modifier.height(76.dp).clip(shape)
+        modifier.height(76.dp).clip(shape).menuSelection(action.checked)
             .menuDragTarget(enabled && LocalIosPopupMenuInteractive.current, onClick, shape) {
                 highlight.pressProgress
             }
@@ -526,7 +564,9 @@ private fun MenuHeaderAction(
             action.systemName?.let { SfIcon(it, null, size = 24.dp, tint = iconTint) }
         }
         Spacer(Modifier.height(6.dp))
-        Text(action.title, style = IosTypography.subheadline, color = colors.content,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        MenuActionLabel(action.checked) {
+            Text(action.title, style = IosTypography.subheadline, color = colors.content,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

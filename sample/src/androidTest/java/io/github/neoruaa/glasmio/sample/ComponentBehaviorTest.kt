@@ -1438,6 +1438,27 @@ class ComponentBehaviorTest {
         rule.runOnIdle { assertEquals(1, commits) }
     }
 
+    @Test fun cascadingMenuAlignsMixedRowsAndExposesOnlyExplicitSelection() {
+        val oldItem = GlasmioCascadingMenuItem("Name") { Box(Modifier.size(18.dp)) }
+        val current = oldItem.copy(checked = true)
+        val name = current.copy(title = "By name")
+        val recent = GlasmioCascadingMenuItem("By date", checked = false)
+        content {
+            GlasmioCascadingMenu(
+                anchorBounds = androidx.compose.ui.geometry.Rect(80f, 120f, 144f, 184f),
+                items = listOf(name, recent, GlasmioCascadingMenuItem("Cancel")),
+                title = "Sort", expandedDescription = "Expanded", collapsedDescription = "Collapsed",
+                onDismiss = {},
+            )
+        }
+        rule.onNodeWithText("By name").assertIsSelected()
+        rule.onNodeWithText("By date").assertIsNotSelected()
+        rule.onNodeWithText("Cancel").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
+        fun titleLeft(title: String) = rule.onNodeWithText(title, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        assertEquals(titleLeft("By name"), titleLeft("By date"), 1f)
+        assertEquals(titleLeft("By name"), titleLeft("Cancel"), 1f)
+    }
+
     @Test fun glassMenuAcquiresThePressedBoundsAndReturnsToTheRestingButton() {
         val anchor = GlasmioMenuAnchorState()
         var expanded by mutableStateOf(false)
