@@ -225,6 +225,8 @@ fun GlasmioAdaptiveNavigationScaffold(
     }
     val resolvedSidebarWidth = if (sidebarWidth.isSpecified) sidebarWidth
     else adaptiveSidebarWidth(availableWidthDp, availableHeightDp)
+    val minimumContentWidth = 320.dp
+    val isSidebarOverlay = availableWidthDp.dp - resolvedSidebarWidth < minimumContentWidth
     val panePixels = with(density) { resolvedSidebarWidth.roundToPx() }.coerceIn(0, viewport.width)
     val sideFrame = if (direction == LayoutDirection.Ltr) Rect(0f, 0f, panePixels.toFloat(), viewport.height.toFloat())
         else Rect((viewport.width - panePixels).toFloat(), 0f, viewport.width.toFloat(), viewport.height.toFloat())
@@ -346,8 +348,8 @@ fun GlasmioAdaptiveNavigationScaffold(
                         { native.bounds }, { native.cornerRadius }, { native.sidebarPreviewProgress })
                 }
             }
-            // Keep page < sidebar < overlay priority without dismissing the pane beneath a player.
-            BackHandler(open) { state.sidebarExpanded = false }
+            // A persistent sidebar leaves back navigation to the active page.
+            BackHandler(open && isSidebarOverlay) { state.sidebarExpanded = false }
             Box(Modifier.fillMaxSize(), content = overlay)
         }) { measurables, constraints ->
             val width = constraints.maxWidth
@@ -358,7 +360,7 @@ fun GlasmioAdaptiveNavigationScaffold(
                 (if (sidebarWidth.isSpecified) sidebarWidth
                 else adaptiveSidebarWidth(windowWidthDp, windowHeightDp)).roundToPx()
             }.coerceIn(0, width)
-            val overlay = width - paneWidth < 320.dp.roundToPx()
+            val overlay = width - paneWidth < minimumContentWidth.roundToPx()
             placement.width = paneWidth
             placement.overlays = overlay
             val p = if (usesTabMorph) native.contentInsetProgress else progress.value.coerceIn(0f, 1f)
