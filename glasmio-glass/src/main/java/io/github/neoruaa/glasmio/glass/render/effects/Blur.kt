@@ -11,6 +11,7 @@ package io.github.neoruaa.glasmio.glass.render.effects
 
 import androidx.annotation.FloatRange
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.TileMode
 import io.github.neoruaa.glasmio.glass.render.BackdropEffectScope
 import io.github.neoruaa.glasmio.glass.render.BackdropEffectScopeImpl
@@ -30,23 +31,30 @@ fun BackdropEffectScope.blur(
     }
 
     val input = renderEffect
-    val scope = this as? BackdropEffectScopeImpl
-    val cached = scope?.takeIf {
-        it.cachedBlurInputKnown &&
-            it.cachedBlurInput === input &&
-            it.cachedBlurRadiusX == radius &&
-            it.cachedBlurRadiusY == radius &&
-            it.cachedBlurTileMode == edgeTreatment
-    }?.cachedBlurEffect
+    renderEffect = if (this is BackdropEffectScopeImpl) {
+        cachedResource("Glasmio.PlatformBlur") { LastBlur() }.get(input, radius, edgeTreatment)
+    } else {
+        BlurEffect(input, radius, radius, edgeTreatment)
+    }
+}
 
-    renderEffect = cached ?: BlurEffect(input, radius, radius, edgeTreatment).also { effect ->
-        scope?.let {
-            it.cachedBlurInput = input
-            it.cachedBlurInputKnown = true
-            it.cachedBlurRadiusX = radius
-            it.cachedBlurRadiusY = radius
-            it.cachedBlurTileMode = edgeTreatment
-            it.cachedBlurEffect = effect
+/** Keep a single entry per attached node, including when the radius is animated. */
+private class LastBlur {
+    private var input: RenderEffect? = null
+    private var radius = Float.NaN
+    private var tileMode = TileMode.Clamp
+    private var effect: RenderEffect? = null
+
+    fun get(input: RenderEffect?, radius: Float, tileMode: TileMode): RenderEffect {
+        val previous = effect
+        if (previous != null && this.input === input && this.radius == radius && this.tileMode == tileMode) {
+            return previous
         }
+        val updated = BlurEffect(input, radius, radius, tileMode)
+        this.input = input
+        this.radius = radius
+        this.tileMode = tileMode
+        effect = updated
+        return updated
     }
 }

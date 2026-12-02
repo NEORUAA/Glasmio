@@ -61,7 +61,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.boundsInParent
@@ -139,6 +142,7 @@ import io.github.neoruaa.glasmio.glass.nativeControlLens
 import io.github.neoruaa.glasmio.glass.nativeControlLensProgram
 import io.github.neoruaa.glasmio.glass.nativeControlLensReferenceProducer
 import io.github.neoruaa.glasmio.glass.render.BackdropEffectScopeImpl
+import io.github.neoruaa.glasmio.glass.render.effects.blur
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import io.github.neoruaa.glasmio.glass.NavigationDropShadowRenderer
@@ -182,6 +186,31 @@ import org.junit.runner.RunWith
 class NavigationRenderingTest {
     @get:Rule val compose = createComposeRule()
     private val library = GlasmioTabItem("library", "Library", SfSymbol.MusicNoteList)
+
+    @Test
+    fun platformBlurReusesOnlyMatchingInputsUntilDetach() {
+        val scope = object : BackdropEffectScopeImpl() { override val shape = RectangleShape }
+        fun applyBlur(input: RenderEffect? = null, radius: Float = 8f, tileMode: TileMode = TileMode.Clamp): RenderEffect {
+            scope.apply {
+                renderEffect = input
+                blur(radius, tileMode)
+            }
+            return checkNotNull(scope.renderEffect)
+        }
+
+        val first = applyBlur()
+        assertTrue(first === applyBlur())
+        val upstream = BlurEffect(null, 2f, 2f)
+        val chained = applyBlur(upstream)
+        assertTrue(chained !== first)
+        assertTrue(chained === applyBlur(upstream))
+        val resized = applyBlur(upstream, 9f)
+        assertTrue(resized !== chained)
+        val mirrored = applyBlur(upstream, 9f, TileMode.Mirror)
+        assertTrue(mirrored !== resized)
+        scope.reset()
+        assertTrue(mirrored !== applyBlur(upstream, 9f, TileMode.Mirror))
+    }
 
     @Test
     fun controlLensConsumerPoolRetainsFullSourceSnapshotsAcrossEvictionAndFailedLeases() {
