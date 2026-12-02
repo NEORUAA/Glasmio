@@ -15,22 +15,25 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.LocalGlassAppearance
-import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.progressiveBlurBackdrop
-import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.emptyBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 
 internal val LocalPageScrollBarState = compositionLocalOf<ScrollableState?> { null }
 
@@ -59,7 +62,6 @@ internal fun BoxScope.PageScrollBar(
 /**
  * Measures caller-owned bars and supplies their occupied space to the body.
  * Apply [content]'s padding once, for example with [GlasmioListPage].
- * With [edgeBlur], the bars sample the body through a progressive blur that fades toward the page.
  */
 @Composable
 fun GlasmioScaffold(
@@ -68,51 +70,76 @@ fun GlasmioScaffold(
     bottomBar: @Composable () -> Unit = {},
     contentWindowInsets: WindowInsets = WindowInsets.glasmioPageSafeDrawing,
     containerColor: Color = LocalGlassColors.current.groupedBackground,
-    edgeBlur: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    val blur = edgeBlur && LocalGlassAppearance.current.usesBackdrop
-    if (!blur) {
-        Scaffold(
-            modifier = modifier,
-            topBar = topBar,
-            bottomBar = bottomBar,
-            contentWindowInsets = contentWindowInsets,
-            containerColor = containerColor,
-            contentColor = LocalGlassColors.current.content,
-            content = content,
-        )
-        return
-    }
-
-    val body = rememberLayerBackdrop()
-    val backdrop = rememberCombinedBackdrop(LocalGlassBackdrop.current, body)
     Scaffold(
         modifier = modifier,
-        topBar = { ScaffoldEdgeBar(backdrop, bottomEdge = false, content = topBar) },
-        bottomBar = { ScaffoldEdgeBar(backdrop, bottomEdge = true, content = bottomBar) },
+        topBar = topBar,
+        bottomBar = bottomBar,
         contentWindowInsets = contentWindowInsets,
         containerColor = containerColor,
         contentColor = LocalGlassColors.current.content,
-    ) { padding ->
-        Box(Modifier.fillMaxSize().layerBackdrop(body, reuseContent = true).trackBackdropPosition(body)) {
-            content(padding)
+        content = content,
+    )
+}
+
+/**
+ * With [edgeBlur], the bars sample the body and [containerColor] through a progressive blur that
+ * fades toward the page. A translucent container also samples the nearest provided glass backdrop.
+ */
+@Composable
+fun GlasmioScaffold(
+    modifier: Modifier = Modifier,
+    topBar: @Composable () -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
+    contentWindowInsets: WindowInsets = WindowInsets.glasmioPageSafeDrawing,
+    containerColor: Color = LocalGlassColors.current.groupedBackground,
+    edgeBlur: Boolean,
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    val body = if (edgeBlur && LocalGlassAppearance.current.usesBackdrop) rememberLayerBackdrop() else null
+    CompositionLocalProvider(LocalGlassBackdrop providesDefault emptyBackdrop()) {
+        val parent = LocalGlassBackdrop.current
+        val backdrop = when {
+            body == null -> null
+            containerColor.alpha == 1f -> rememberCombinedBackdrop(rememberCanvasBackdrop(containerColor), body)
+            // With no captured background, the translucent fill is already visible behind the bar.
+            parent === emptyBackdrop() -> body
+            containerColor.alpha == 0f -> rememberCombinedBackdrop(parent, body)
+            else -> rememberCombinedBackdrop(parent, rememberCanvasBackdrop(containerColor), body)
+        }
+        GlasmioScaffold(
+            modifier = modifier,
+            topBar = { ScaffoldEdgeBar(backdrop, bottomEdge = false, content = topBar) },
+            bottomBar = { ScaffoldEdgeBar(backdrop, bottomEdge = true, content = bottomBar) },
+            contentWindowInsets = contentWindowInsets,
+            containerColor = containerColor,
+        ) { padding ->
+            val capture = if (body == null) Modifier else Modifier.layerBackdrop(body, reuseContent = true)
+                .trackBackdropPosition(body)
+            Box(Modifier.fillMaxSize().then(capture)) { content(padding) }
         }
     }
 }
 
 @Composable
 private fun ScaffoldEdgeBar(
-    backdrop: Backdrop,
+    backdrop: Backdrop?,
     bottomEdge: Boolean,
     content: @Composable () -> Unit,
 ) {
     Box {
-        Box(
-            Modifier.matchParentSize()
-                .progressiveBlurBackdrop(backdrop, active = true, alpha = { 1f }, bottomEdge = bottomEdge),
+        if (backdrop != null) {
+            Box(
+                Modifier.matchParentSize()
+                    .progressiveBlurBackdrop(backdrop, active = true, alpha = { 1f }, bottomEdge = bottomEdge),
+            )
+        }
+        val sources = if (backdrop == null) emptyArray() else arrayOf(
+            LocalGlassBackdrop provides backdrop,
+            LocalBlurBackdrop provides backdrop,
         )
-        GlasmioBackdropProvider(backdrop) { content() }
+        CompositionLocalProvider(*sources, content = content)
     }
 }
 
