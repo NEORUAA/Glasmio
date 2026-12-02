@@ -108,7 +108,10 @@ internal object IosSidebarSpring : FloatAnimationSpec {
     }
 }
 
-private class SidebarPlacement { var width = 0; var overlays = false }
+private class SidebarPlacement {
+    var width = 0
+    var overlays by mutableStateOf(false)
+}
 private class SidebarConsumedInsets(private val occupied: () -> Int) : WindowInsets {
     override fun getLeft(density: Density, layoutDirection: LayoutDirection) = if (layoutDirection == LayoutDirection.Ltr) occupied() else 0
     override fun getRight(density: Density, layoutDirection: LayoutDirection) = if (layoutDirection == LayoutDirection.Rtl) occupied() else 0
@@ -346,8 +349,8 @@ fun GlasmioAdaptiveNavigationScaffold(
                         { native.bounds }, { native.cornerRadius }, { native.sidebarPreviewProgress })
                 }
             }
-            // Keep page < sidebar < overlay priority without dismissing the pane beneath a player.
-            BackHandler(open) { state.sidebarExpanded = false }
+            // A persistent sidebar leaves back navigation to the active page.
+            BackHandler(open && placement.overlays) { state.sidebarExpanded = false }
             Box(Modifier.fillMaxSize(), content = overlay)
         }) { measurables, constraints ->
             val width = constraints.maxWidth

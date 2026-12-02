@@ -1,6 +1,7 @@
 package io.github.neoruaa.glasmio.sample
 
 import androidx.activity.BackEventCompat
+import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,6 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.navigation3.runtime.NavEntry
@@ -35,6 +37,35 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class NavigationClockTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun backClosesOnlyASidebarThatOverlaysTheMeasuredPage() {
+        lateinit var navigation: GlasmioAdaptiveNavigationState
+        var sidebarWidth by mutableStateOf(280.2.dp)
+        var pageBacks = 0
+        rule.setContent {
+            GlasmioTheme(appearance = GlassAppearance(reduceTransparency = true)) {
+                CompositionLocalProvider(LocalDensity provides Density(2f)) {
+                    navigation = rememberGlasmioAdaptiveNavigationState(initiallyExpanded = true)
+                    GlasmioAdaptiveNavigationScaffold(
+                        state = navigation, sidebar = {}, sidebarWidth = sidebarWidth,
+                        modifier = Modifier.requiredWidth(600.dp).fillMaxHeight(),
+                        layout = GlasmioNavigationLayout.TopTabs,
+                    ) { BackHandler { pageBacks++ } }
+                }
+            }
+        }
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.runOnIdle {
+            assertTrue(navigation.sidebarExpanded)
+            assertEquals(1, pageBacks)
+            sidebarWidth = 281.dp
+        }
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.runOnIdle {
+            assertFalse(navigation.sidebarExpanded)
+            assertEquals(1, pageBacks)
+        }
+    }
 
     @Test fun backButtonDuringPushReversesThePresentedPage() {
         val stack = mutableStateListOf("A")
