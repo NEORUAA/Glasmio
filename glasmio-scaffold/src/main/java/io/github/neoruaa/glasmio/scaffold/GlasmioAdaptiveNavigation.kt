@@ -108,7 +108,10 @@ internal object IosSidebarSpring : FloatAnimationSpec {
     }
 }
 
-private class SidebarPlacement { var width = 0; var overlays = false }
+private class SidebarPlacement {
+    var width = 0
+    var overlays by mutableStateOf(false)
+}
 private class SidebarConsumedInsets(private val occupied: () -> Int) : WindowInsets {
     override fun getLeft(density: Density, layoutDirection: LayoutDirection) = if (layoutDirection == LayoutDirection.Ltr) occupied() else 0
     override fun getRight(density: Density, layoutDirection: LayoutDirection) = if (layoutDirection == LayoutDirection.Rtl) occupied() else 0
@@ -225,8 +228,6 @@ fun GlasmioAdaptiveNavigationScaffold(
     }
     val resolvedSidebarWidth = if (sidebarWidth.isSpecified) sidebarWidth
     else adaptiveSidebarWidth(availableWidthDp, availableHeightDp)
-    val minimumContentWidth = 320.dp
-    val isSidebarOverlay = availableWidthDp.dp - resolvedSidebarWidth < minimumContentWidth
     val panePixels = with(density) { resolvedSidebarWidth.roundToPx() }.coerceIn(0, viewport.width)
     val sideFrame = if (direction == LayoutDirection.Ltr) Rect(0f, 0f, panePixels.toFloat(), viewport.height.toFloat())
         else Rect((viewport.width - panePixels).toFloat(), 0f, viewport.width.toFloat(), viewport.height.toFloat())
@@ -349,7 +350,7 @@ fun GlasmioAdaptiveNavigationScaffold(
                 }
             }
             // A persistent sidebar leaves back navigation to the active page.
-            BackHandler(open && isSidebarOverlay) { state.sidebarExpanded = false }
+            BackHandler(open && placement.overlays) { state.sidebarExpanded = false }
             Box(Modifier.fillMaxSize(), content = overlay)
         }) { measurables, constraints ->
             val width = constraints.maxWidth
@@ -360,7 +361,7 @@ fun GlasmioAdaptiveNavigationScaffold(
                 (if (sidebarWidth.isSpecified) sidebarWidth
                 else adaptiveSidebarWidth(windowWidthDp, windowHeightDp)).roundToPx()
             }.coerceIn(0, width)
-            val overlay = width - paneWidth < minimumContentWidth.roundToPx()
+            val overlay = width - paneWidth < 320.dp.roundToPx()
             placement.width = paneWidth
             placement.overlays = overlay
             val p = if (usesTabMorph) native.contentInsetProgress else progress.value.coerceIn(0f, 1f)
