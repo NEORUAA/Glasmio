@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6
+
+- Keep the navigation lens inside its contour and refresh its backdrop when lens effects change at fixed bounds.
+- Build Demo artifacts on branch and tag pushes and update the rolling prerelease from `main`.
+
 ## 0.1.5
 
 - Add draggable vertical scrollbars, progressive blur at both bar edges, and window-level sheet overlays.
