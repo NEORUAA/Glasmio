@@ -1,0 +1,143 @@
+name: Demo
+
+on:
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ github.repository == 'NEORUAA/Glasmio' && github.ref == 'refs/heads/main' && 'demo-release' || 'demo-build' }}
+    outputs:
+      apk: ${{ steps.apk.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: 15859902
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@v4
+      - run: sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+      - name: Build optimized Demo
+        shell: bash
+        env:
+          PUBLIC_DEMO: ${{ github.repository == 'NEORUAA/Glasmio' && github.ref == 'refs/heads/main' }}
+        run: |
+          fonts="$RUNNER_TEMP/glasmio-fonts"
+          mkdir -p "$fonts"
+          # Reuse the two fonts already bundled in the pinned public Demo.
+          curl --fail --silent --show-error --location --retry 3 \
+            -o "$fonts/source.apk" \
+            'https://github.com/NEORUAA/Glasmio/releases/download/v0.1.5/Glasmio-demo.apk'
+          echo "7ff4cd2f1f04169ed8e167adaae3c7cd0011746003726a5f0edbad2dc7820b23  $fonts/source.apk" | sha256sum -c
+          unzip -j "$fonts/source.apk" assets/glasmio_symbols.ttf assets/glasmio_italic.ttf -d "$fonts"
+
+          variant=Demo
+          if [[ "$PUBLIC_DEMO" == true ]]; then variant=Release; fi
+          ./gradlew testDebugUnitTest ":sample:assemble$variant" --console=plain \
+            -Pglasmio.requireReleaseFonts=true \
+            "-Pglasmio.symbolFont=$fonts/glasmio_symbols.ttf" \
+            "-Pglasmio.italicFont=$fonts/glasmio_italic.ttf"
+      - name: Prepare and verify APK
+        id: apk
+        shell: bash
+        env:
+          PUBLIC_DEMO: ${{ github.repository == 'NEORUAA/Glasmio' && github.ref == 'refs/heads/main' }}
+          KEYSTORE_BASE64: ${{ secrets.DEMO_SIGNING_KEY }}
+          KEYSTORE_PASSWORD: ${{ secrets.DEMO_SIGNING_PASSWORD }}
+        run: |
+          sdk_tools="$ANDROID_HOME/build-tools/37.0.0"
+          variant=demo
+          if [[ "$PUBLIC_DEMO" == true ]]; then variant=release; fi
+          output="sample/build/outputs/apk/$variant"
+          version=$(jq -er '.elements[0].versionName | select(test("^[0-9A-Za-z][0-9A-Za-z._+-]*$"))' "$output/output-metadata.json")
+          apk=$(jq -er '.elements[0].outputFile' "$output/output-metadata.json")
+          name="Glasmio-demo-$version-$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT.apk"
+          if [[ "$PUBLIC_DEMO" == true ]]; then
+            : "${KEYSTORE_BASE64:?Set DEMO_SIGNING_KEY in the demo-release environment}"
+            : "${KEYSTORE_PASSWORD:?Set DEMO_SIGNING_PASSWORD in the demo-release environment}"
+            key=$(mktemp)
+            trap 'rm -f "$key"' EXIT
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+            "$sdk_tools/zipalign" -f -P 16 4 "$output/$apk" "$RUNNER_TEMP/aligned.apk"
+            "$sdk_tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias glasmio-release \
+              --ks-pass env:KEYSTORE_PASSWORD --v4-signing-enabled false \
+              --out "$name" "$RUNNER_TEMP/aligned.apk"
+            cert=$("$sdk_tools/apksigner" verify --print-certs "$name" | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u)
+            test "$cert" = fd3c30271ad930fd9f57be86739579f513e81f4383f274064a8caf4a47f6a0af
+          else
+            cp "$output/$apk" "$name"
+            "$sdk_tools/apksigner" verify "$name"
+          fi
+          "$sdk_tools/zipalign" -c -P 16 4 "$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Upload Demo APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: ${{ steps.apk.outputs.name }}
+          if-no-files-found: error
+
+  prerelease:
+    if: github.repository == 'NEORUAA/Glasmio' && github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: glasmio-rolling-prerelease
+      queue: max
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.package.outputs.apk }}
+      - name: Update rolling prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK: ${{ needs.package.outputs.apk }}
+        run: |
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$GITHUB_SHA" != "$head_sha" ]]; then
+            echo 'Skipping prerelease for a superseded commit.'
+            exit 0
+          fi
+
+          tag=prerelease
+          digest="sha256:$(sha256sum "$APK" | cut -d ' ' -f 1)"
+          source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          notes=$(printf 'Demo for [`%s`](%s/commit/%s). [Actions run](%s/actions/runs/%s).\n' \
+            "${GITHUB_SHA:0:7}" "$source" "$GITHUB_SHA" "$source" "$GITHUB_RUN_ID")
+
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null; then
+            gh release create "$tag" "$APK" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --prerelease --latest=false --title 'Glasmio Demo Prerelease' --notes "$notes"
+          fi
+          id=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json databaseId,isPrerelease |
+            jq -er 'select(.isPrerelease) | .databaseId')
+          release_api="repos/$GITHUB_REPOSITORY/releases/$id"
+          asset_digest='.assets[] | select(.name == env.APK and .state == "uploaded") | .digest'
+          if [[ -z "$(gh api "$release_api" --jq "$asset_digest")" ]]; then
+            gh release upload "$tag" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
+          fi
+          test "$(gh api "$release_api" --jq "$asset_digest")" = "$digest"
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --notes "$notes" --draft=false --prerelease --latest=false
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" \
+            -f sha="$GITHUB_SHA" -F force=true > /dev/null
+          old_apks=$(gh api "$release_api" --jq '.assets[] | select(.name != env.APK and (.name | endswith(".apk"))) | .id')
+          for asset_id in $old_apks; do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
+          done

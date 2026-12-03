@@ -4,6 +4,12 @@ All six artifacts share `GROUP` and `VERSION_NAME` in `gradle.properties`. A rel
 
 Every latest GitHub release must be published as a non-prerelease and include the signed Release APK named `Glasmio-demo.apk`; the README download link resolves this asset. Build the public APK with `:sample:assembleRelease`, `-Pglasmio.requireReleaseFonts=true`, and both `glasmio.symbolFont` and `glasmio.italicFont` set to the host font paths. Sign the APK with the release key before uploading it.
 
+## Demo builds on push
+
+The [Demo workflow](../.github/workflows/demo.yml) uploads an optimized APK to each branch push run. The latest successful `main` build updates the [rolling Demo prerelease](https://github.com/NEORUAA/Glasmio/releases/tag/prerelease). It verifies the new APK digest before removing the previous APK from the prerelease. The workflow extracts the two fonts from the pinned, checksum-verified public v0.1.5 Demo.
+
+Configure `DEMO_SIGNING_KEY` (the base64-encoded Glasmio Release PKCS#12 keystore, alias `glasmio-release`) and `DEMO_SIGNING_PASSWORD` in the `demo-release` environment. Restrict that environment to the `main` branch. Main builds use the stable Demo signing certificate. Other branches use the runner's debug signature.
+
 ## Local staging
 
 ```sh
