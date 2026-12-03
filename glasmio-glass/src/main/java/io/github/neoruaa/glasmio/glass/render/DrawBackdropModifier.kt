@@ -17,6 +17,7 @@ import io.github.neoruaa.glasmio.glass.hasDeferredSharedCapture
 import io.github.neoruaa.glasmio.glass.observeDetachedSharedBackdrop
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.setValue
@@ -487,7 +488,8 @@ private class DrawBackdropNode(
     private var cachedOutlineDirection: LayoutDirection? = null
     private var cachedOutline: Outline? = null
     private var completedLayout by mutableStateOf(false)
-    private var effectsDirty = true
+    private var effectRevision by mutableIntStateOf(0)
+    private var appliedEffectRevision = -1
 
     private val layoutLayerBlock: GraphicsLayerScope.() -> Unit = {
         // The native background owns its SDF coverage, including the exterior key/fill strip.
@@ -806,9 +808,10 @@ private class DrawBackdropNode(
         val headroomChanged = effectScope.nativeGlassHeadroom != headroom
         effectScope.nativeGlassHeadroom = headroom
         val geometryChanged = effectScope.update(this, samplingScale(size, this))
-        if (effectsDirty || geometryChanged || colorSpaceChanged || headroomChanged) {
+        val revision = effectRevision
+        if (revision != appliedEffectRevision || geometryChanged || colorSpaceChanged || headroomChanged) {
             observeEffects()
-            effectsDirty = false
+            appliedEffectRevision = revision
         }
 
         if (effectScope.nativeMaterialCompleted) {
@@ -1177,7 +1180,8 @@ private class DrawBackdropNode(
     fun invalidateDrawCache() {
         // Publish the filter only while recording its matching source planes. Applying it
         // to a retained atlas from the previous frame can expose rectangular artifacts.
-        effectsDirty = true
+        // The wrapped layer that records this draw must observe effect changes itself.
+        effectRevision++
         invalidateDraw()
     }
 
@@ -1199,7 +1203,7 @@ private class DrawBackdropNode(
         val graphicsContext = requireGraphicsContext()
         graphicsLayer = graphicsContext.createGraphicsLayer()
         observeBackdropSource()
-        effectsDirty = true
+        appliedEffectRevision = -1
     }
 
     override fun onDetach() {

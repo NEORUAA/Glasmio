@@ -73,6 +73,7 @@ import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.toPixelMap
@@ -439,11 +440,12 @@ class NavigationRenderingTest {
                             val actualSecond = frame(secondOwner, true)
                             fun reference(owner: FixtureScope, producer: FixtureScope, actual: LensPoolFrame, second: Boolean): LensPoolFrame {
                                 val content = if (second) !case.content else case.content
-                                val layout = actual.controlAtlas?.samplingLayoutKey ?: (
-                                    if (small && fullyResting && !content) "packed1" else "packed4") + ".linear=false"
+                                val restingThumb = small && fullyResting && !content
+                                val packedLayout = (if (restingThumb) "packed1" else "packed4") +
+                                    ".linear=false" + if (case.managed) ".control" else ""
+                                val layout = actual.controlAtlas?.samplingLayoutKey ?: packedLayout
                                 val sourceKey = "Glasmio.ControlLens.${case.managed}.$fullyResting.$small.$tab.$precomposedScene.layout=" +
-                                    "$layout.sampledScene=${tabPlanes && precomposedScene}" +
-                                    ".field=${actual.controlAtlas?.controlFieldPlane != null}.builtin.source"
+                                    "$layout.sampledScene=$activeTab.uniformRounded=$activeTab.restingThumb=$restingThumb.builtin.source"
                                 val source = producer.cachedResource<String>(sourceKey) { error("Missing production consumer source") }
                                 var result: LensPoolFrame? = null
                                 val privateCalls = owner.privateConsumerCalls
@@ -1152,6 +1154,149 @@ class NavigationRenderingTest {
                 else assertTrue("Changing the portal must not change the natural-only $role: $mean", mean < 1.0 / 255.0)
             }
         }
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 33)
+    fun releasingTabLensKeepsBlurAndTintInsideTheCapsule() {
+        val lift = mutableFloatStateOf(1f)
+        var renderedAtlas: io.github.neoruaa.glasmio.glass.NativeGlassMipAtlas? = null
+        val center = Offset(112f, 72f)
+        val neighbors = listOf(Offset(48f, 72f), Offset(176f, 72f), Offset(112f, 28f), Offset(112f, 116f))
+        val labels = neighbors + center
+        val ink = Color(0xFF383838)
+        fun DrawScope.drawLabels(color: Color) {
+            for (point in labels) drawRect(color, point - Offset(6f, 6f), Size(12f, 12f))
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                val portal = rememberLayerBackdrop(onDraw = { drawLabels(Color.Blue) })
+                GlasmioBackdropHost(
+                    modifier = Modifier.size(224.dp, 144.dp).testTag("tab-lens-neighbors"),
+                    sampledContent = {
+                        Canvas(Modifier.fillMaxSize()) {
+                            drawRect(Color.LightGray)
+                            // This patch stays above the lifted capsule and inside its 25 dp output margin.
+                            repeat(8) { stripe ->
+                                drawRect(if (stripe % 2 == 0) Color.Black else Color.White,
+                                    Offset(80f + stripe * 2f, 30f), Size(2f, 8f))
+                            }
+                        }
+                    },
+                ) { natural ->
+                    Canvas(Modifier.fillMaxSize()) { drawLabels(ink) }
+                    Box(Modifier.fillMaxSize().layerBackdrop(portal))
+                    Box(Modifier.align(Alignment.Center).size(80.dp, 40.dp)
+                        .nativeControlLensGeometry(NativeControlLensStyle.TabBarIndicator, { lift.floatValue })
+                        .drawPlainBackdrop(
+                            backdrop = natural,
+                            shape = { com.kyant.shapes.Capsule() },
+                            effects = {
+                                nativeControlLens(NativeControlLensStyle.TabBarIndicator, lift.floatValue,
+                                    isDark = false, liftedContent = portal)
+                                renderedAtlas = (this as BackdropEffectScopeImpl).materializedMipAtlas
+                            },
+                        ))
+                }
+            }
+        }
+        for (progress in listOf(.15f, .5f, 1f)) {
+            compose.runOnIdle { lift.floatValue = progress }
+            val pixels = compose.onNodeWithTag("tab-lens-neighbors").captureToImage().toPixelMap()
+            val atlas = compose.runOnIdle { requireNotNull(renderedAtlas) }
+            assertEquals("The consumer atlas must contain only the raw backdrop and optical scene",
+                requireNotNull(atlas.controlConsumerPacking).storageSize, atlas.size)
+            assertEquals("Partial lift needs only the two Gaussian passes and full lift needs neither",
+                if (progress == 1f) 0 else 2, atlas.producerStages.size)
+            val selected = pixels[center.x.toInt(), center.y.toInt()]
+            assertTrue("The active lens must draw the blue label at lift=$progress: $selected",
+                selected.blue - maxOf(selected.red, selected.green) > .25f)
+            val stripeContrast = pixels[90, 34].red - pixels[88, 34].red
+            assertTrue("Releasing the lens blurred the stripes above it at lift=$progress: $stripeContrast",
+                stripeContrast > .9f)
+            // Sample inside the padded output on all four sides, clear of the capsule's native shadow.
+            for (point in neighbors) {
+                val color = pixels[point.x.toInt(), point.y.toInt()]
+                val difference = maxOf(abs(color.red - ink.red), abs(color.green - ink.green), abs(color.blue - ink.blue))
+                assertTrue("The lens changed its neighbor at $point, lift=$progress: $color", difference < .025f)
+            }
+        }
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 33)
+    fun tabLensLeavesTranslucentBackdropOutsideItsOpticalBounds() {
+        val stripeAlphas = listOf(.15f, .82f, 254f / 255f, 1f)
+        val enabled = mutableStateOf(false)
+        val rasterScale = mutableFloatStateOf(1f)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1.5f)) {
+                GlasmioBackdropHost(
+                    modifier = Modifier.size(192.dp, 136.dp).background(Color.Cyan).testTag("translucent-lens"),
+                    sampledContent = {
+                        Canvas(Modifier.fillMaxSize()) {
+                            repeat(size.width.toInt() / 3 + 1) { i ->
+                                val alpha = stripeAlphas[i % stripeAlphas.size]
+                                drawRect(Color.Red.copy(alpha = alpha), Offset(i * 3f, 0f), Size(3f, size.height))
+                            }
+                        }
+                    },
+                ) { natural ->
+                    Canvas(Modifier.fillMaxSize()) { drawRect(Color(0xFF202020)) }
+                    if (enabled.value) Box(Modifier.align(Alignment.Center).size(80.dp, 36.dp)
+                        .drawPlainBackdrop(backdrop = natural, shape = { com.kyant.shapes.Capsule() },
+                            samplingScale = { _, _ -> rasterScale.floatValue },
+                            effects = { nativeControlLens(NativeControlLensStyle.TabBarIndicator, .35f, false) }))
+                }
+            }
+        }
+        val subject = compose.onNodeWithTag("translucent-lens")
+        val baseline = subject.captureToImage().toPixelMap()
+
+        for (scale in listOf(1f, .75f, .55f)) {
+            compose.runOnIdle {
+                rasterScale.floatValue = scale
+                enabled.value = true
+            }
+            val active = subject.captureToImage().toPixelMap()
+            var maxError = 0f
+            for (y in 45..51) for (x in 94..193) {
+                maxError = maxOf(maxError, abs(active[x, y].red - baseline[x, y].red))
+            }
+            assertTrue("A translucent backdrop must leave the exterior unchanged at scale=$scale: $maxError",
+                maxError <= 2f / 255f)
+        }
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 33)
+    fun translucentTabLensRetainsDisplacedContentNearItsEdge() {
+        val lift = mutableFloatStateOf(.65f)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                val portal = rememberLayerBackdrop(onDraw = { drawRect(Color.Blue) })
+                GlasmioBackdropHost(sampledColor = Color.Transparent,
+                    modifier = Modifier.size(160.dp, 144.dp).background(Color.Black).testTag("tab-portal-edge")) { natural ->
+                    Box(Modifier.fillMaxSize().layerBackdrop(portal))
+                    Box(Modifier.align(Alignment.Center).size(120.dp, 96.dp).drawPlainBackdrop(
+                        backdrop = natural,
+                        shape = { com.kyant.shapes.Capsule() },
+                        effects = {
+                            nativeControlLens(NativeControlLensStyle.TabBarIndicator, lift.floatValue,
+                                isDark = false, liftedContent = portal)
+                        },
+                    ))
+                }
+            }
+        }
+        val subject = compose.onNodeWithTag("tab-portal-edge")
+        // At partial lift the ray lands inside the portal despite starting 10 px above the face.
+        val partial = subject.captureToImage().toPixelMap()[80, 14]
+        assertTrue("Partial lift must retain the displaced portal at its upper edge: $partial", partial.blue > .2f)
+        compose.runOnIdle { lift.floatValue = 1f }
+        compose.waitForIdle()
+        val held = subject.captureToImage().toPixelMap()[80, 14]
+        assertTrue("At full lift the outer portal contribution disappears: $held", held.blue < .02f)
     }
 
     @Test

@@ -23,7 +23,6 @@ import io.github.neoruaa.glasmio.glass.render.BackdropEffectScopeImpl
 import io.github.neoruaa.glasmio.glass.render.GlassColorSpaceShaderFunctions
 import io.github.neoruaa.glasmio.glass.render.asAndroidRuntimeShader
 import io.github.neoruaa.glasmio.glass.render.internal.withFullHardwareBacking
-import io.github.neoruaa.glasmio.glass.render.isRuntimeShaderSupported
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -223,8 +222,6 @@ internal class NativeGlassMipAtlas(
     val controlScenePlane: IntRect? = null,
     /** Compact consumer-only packing for sampled-scene Tabs that never read portal or blur planes. */
     val controlConsumerPacking: NativeControlConsumerPacking? = null,
-    /** SDR geometry data is packed independently for the scene and final consumer. */
-    val controlFieldPlane: NativeControlLensFieldPlane? = null,
     /** Owned SDR Tab Gaussian H reads its raw input without an extracted quarter texture. */
     val controlUnwarpedBlurSource: Boolean = false,
     /** Internal native-gamma channel transport; only the sampler may display these values. */
@@ -242,7 +239,7 @@ internal class NativeGlassMipAtlas(
         controlSceneEffect?.asComposeRenderEffect()
     }
     internal val hasControlPlanes: Boolean
-        get() = controlBlurPlane != null || controlScenePlane != null || controlFieldPlane != null
+        get() = controlBlurPlane != null || controlScenePlane != null
     private val immediateEffect = producerEffect
     private val immediateStages = producerStages
     private val compatibility by lazy(LazyThreadSafetyMode.NONE) { compatibilityProducer?.invoke() }
@@ -369,37 +366,6 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
     private var controlOutput: GraphicsLayer? = null
     private var controlSource: GraphicsLayer? = null
     private var sceneInput: GraphicsLayer? = null
-    private var fieldLayer: GraphicsLayer? = null
-    private var recordedFieldKey: NativeControlLensFieldKey? = null
-    private var recordedFieldProducer: RuntimeShader? = null
-    private val fieldPaint = android.graphics.Paint()
-
-    private fun recordControlField(
-        plane: NativeControlLensFieldPlane?,
-        record: (GraphicsLayer, IntSize, DrawScope.() -> Unit) -> Unit,
-    ) {
-        if (!isRuntimeShaderSupported() || plane == null) {
-            fieldLayer?.let(context::releaseGraphicsLayer)
-            fieldLayer = null
-            recordedFieldKey = null
-            recordedFieldProducer = null
-            fieldPaint.shader = null
-            return
-        }
-        val layer = fieldLayer ?: context.createGraphicsLayer().also { fieldLayer = it }
-        layer.clip = true
-        layer.compositingStrategy = CompositingStrategy.Offscreen
-        layer.renderEffect = null
-        if (recordedFieldKey != plane.key || recordedFieldProducer !== plane.producer) {
-            fieldPaint.shader = plane.producer
-            record(layer, plane.size) {
-                drawContext.canvas.nativeCanvas.drawRect(0f, 0f,
-                    plane.size.width.toFloat(), plane.size.height.toFloat(), fieldPaint)
-            }
-            recordedFieldKey = plane.key
-            recordedFieldProducer = plane.producer
-        }
-    }
 
     /** Capture, optional blur and optical scene have independent GPU owners and extents. */
     fun recordControlPlanes(
@@ -408,7 +374,6 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
         sourceBlock: DrawScope.() -> Unit,
         fullHardwareBacking: Boolean = false,
     ) {
-        recordControlField(atlas.controlFieldPlane, record)
         if (atlas.controlScenePlane == null) {
             recordControlBlur(atlas, record, sourceBlock, fullHardwareBacking)
             return
@@ -438,11 +403,8 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
         // input plane available; clip only its output when packing the consumer input.
         // Extending the private input subset to the 64-pixel hardware backing keeps one
         // Skia GrTextureEffect domain variant across warmup and every animation size.
-        val fieldRect = atlas.controlFieldPlane?.sceneRect
-        val inputSize = IntSize(maxOf(supportSize.width, fieldRect?.right ?: 0),
-            maxOf(supportSize.height, fieldRect?.bottom ?: 0))
-        val sceneRecordSize = if (fullHardwareBacking) inputSize.withFullHardwareBacking() else inputSize
-        record(input, sceneRecordSize) { drawControlInputs(this, atlas, sceneInput = true) }
+        val sceneRecordSize = if (fullHardwareBacking) supportSize.withFullHardwareBacking() else supportSize
+        record(input, sceneRecordSize) { drawControlInputs(this, atlas) }
         recordedControl = atlas
     }
 
@@ -453,8 +415,8 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
         }
         val consumer = atlas.controlConsumerPacking
         if (consumer != null) {
-            // Sampled-scene Tab consumers read only the raw backdrop, precomposed scene, and optional
-            // field plane; omit portal/blur copies and crop outer padding outside consumer support.
+            // Sampled-scene Tab consumers read the raw backdrop and precomposed scene.
+            // Crop the outer padding beyond their sampling range.
             val raw = if (atlas.controlBlurPlane != null) {
                 if (atlas.controlUnwarpedBlurSource) requireNotNull(controlSource) else retained[0]
             } else requireNotNull(controlSource)
@@ -466,14 +428,6 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
             val sceneRect = consumer.sceneRect
             clipRect(sceneRect.left.toFloat(), sceneRect.top.toFloat(), sceneRect.right.toFloat(), sceneRect.bottom.toFloat()) {
                 translate(sceneRect.left - inset, sceneRect.top - inset) { drawLayer(requireNotNull(sceneInput)) }
-            }
-            atlas.controlFieldPlane?.let { plane ->
-                val rect = plane.consumerRect
-                translate(rect.left.toFloat(), rect.top.toFloat()) {
-                    clipRect(0f, 0f, rect.width.toFloat(), rect.height.toFloat()) {
-                        drawLayer(requireNotNull(fieldLayer))
-                    }
-                }
             }
             return@with
         }
@@ -487,21 +441,13 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
         }
     }
 
-    private fun drawControlInputs(scope: DrawScope, atlas: NativeGlassMipAtlas, sceneInput: Boolean = false) = with(scope) {
+    private fun drawControlInputs(scope: DrawScope, atlas: NativeGlassMipAtlas) = with(scope) {
         if (atlas.controlBlurPlane != null) drawControlBlurPlanes(this, atlas)
         else {
             val captureBottom = if (atlas.composeProducerStages.singleOrNull() != null)
                 atlas.rects[2].bottom else atlas.rects[1].bottom
             clipRect(0f, 0f, atlas.baseSize.width.toFloat(), captureBottom.toFloat()) {
                 drawLayer(requireNotNull(controlSource))
-            }
-        }
-        atlas.controlFieldPlane?.let { plane ->
-            val rect = if (sceneInput) plane.sceneRect else plane.consumerRect
-            translate(rect.left.toFloat(), rect.top.toFloat()) {
-                clipRect(0f, 0f, rect.width.toFloat(), rect.height.toFloat()) {
-                    drawLayer(requireNotNull(fieldLayer))
-                }
             }
         }
     }
@@ -817,11 +763,6 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
         opticalLayer?.let(context::releaseGraphicsLayer)
         controlSource?.let(context::releaseGraphicsLayer)
         sceneInput?.let(context::releaseGraphicsLayer)
-        fieldLayer?.let(context::releaseGraphicsLayer)
-        fieldLayer = null
-        recordedFieldKey = null
-        recordedFieldProducer = null
-        fieldPaint.shader = null
         controlSource = null
         sceneInput = null
         base = null
