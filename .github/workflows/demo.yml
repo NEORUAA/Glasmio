@@ -31,8 +31,6 @@ jobs:
       - run: sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
       - name: Build optimized Demo
         shell: bash
-        env:
-          PUBLIC_DEMO: ${{ github.repository == 'NEORUAA/Glasmio' && github.ref == 'refs/heads/main' }}
         run: |
           fonts="$RUNNER_TEMP/glasmio-fonts"
           mkdir -p "$fonts"
@@ -43,10 +41,7 @@ jobs:
           echo "7ff4cd2f1f04169ed8e167adaae3c7cd0011746003726a5f0edbad2dc7820b23  $fonts/source.apk" | sha256sum -c
           unzip -j "$fonts/source.apk" assets/glasmio_symbols.ttf assets/glasmio_italic.ttf -d "$fonts"
 
-          variant=Demo
-          if [[ "$PUBLIC_DEMO" == true ]]; then variant=Release; fi
-          ./gradlew testDebugUnitTest ":sample:assemble$variant" --console=plain \
-            -Pglasmio.requireReleaseFonts=true \
+          ./gradlew testDebugUnitTest :sample:assembleDemo --console=plain \
             "-Pglasmio.symbolFont=$fonts/glasmio_symbols.ttf" \
             "-Pglasmio.italicFont=$fonts/glasmio_italic.ttf"
       - name: Prepare and verify APK
@@ -58,9 +53,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.DEMO_SIGNING_PASSWORD }}
         run: |
           sdk_tools="$ANDROID_HOME/build-tools/37.0.0"
-          variant=demo
-          if [[ "$PUBLIC_DEMO" == true ]]; then variant=release; fi
-          output="sample/build/outputs/apk/$variant"
+          output=sample/build/outputs/apk/demo
           version=$(jq -er '.elements[0].versionName | select(test("^[0-9A-Za-z][0-9A-Za-z._+-]*$"))' "$output/output-metadata.json")
           apk=$(jq -er '.elements[0].outputFile' "$output/output-metadata.json")
           name="Glasmio-demo-$version-$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT.apk"
