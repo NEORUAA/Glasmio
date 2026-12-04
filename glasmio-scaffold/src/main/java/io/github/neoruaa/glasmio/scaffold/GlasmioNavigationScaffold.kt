@@ -97,6 +97,8 @@ data class GlasmioHeaderAction(
     val menuAnchor: GlasmioMenuAnchorState? = null,
     /** Optional symbol fallback for consumers that represent this action without its content. */
     val overflowSystemName: String? = null,
+    /** Separate hold action. Menu anchors default to [onClick] for holds. */
+    val onLongClick: (() -> Unit)? = null,
     val content: @Composable () -> Unit,
 )
 
@@ -712,19 +714,23 @@ private fun GlasmioNavigationHeader(
             .padding(horizontal = IosPageHorizontalPadding)
             .onGloballyPositioned { searchOrigin = it.positionInWindow() }) {
             Box(Modifier.fillMaxWidth().height(GlasmioToolbarDefaults.Height)) {
-                HeaderSide(displaySourceLeading, displayTargetLeading,
-                    if (owner === source) displaySourceLeading else displayTargetLeading,
-                    retainedLeading, progress, tracking,
-                    Modifier.align(Alignment.CenterStart), leading = true) { old, new ->
-                    titles.publish(frame.fromEntryKey, true, source.leading, overflowEnabled, old, density)
-                    titles.publish(frame.toEntryKey, true, target.leading, overflowEnabled, new, density)
+                CompositionLocalProvider(LocalGlasmioTopBarAnchorSide provides Alignment.Start) {
+                    HeaderSide(displaySourceLeading, displayTargetLeading,
+                        if (owner === source) displaySourceLeading else displayTargetLeading,
+                        retainedLeading, progress, tracking,
+                        Modifier.align(Alignment.CenterStart), leading = true) { old, new ->
+                        titles.publish(frame.fromEntryKey, true, source.leading, overflowEnabled, old, density)
+                        titles.publish(frame.toEntryKey, true, target.leading, overflowEnabled, new, density)
+                    }
                 }
-                HeaderSide(displaySourceTrailing, displayTargetTrailing,
-                    if (owner === source) displaySourceTrailing else displayTargetTrailing,
-                    retainedTrailing, progress, tracking,
-                    Modifier.align(Alignment.CenterEnd), leading = false) { old, new ->
-                    titles.publish(frame.fromEntryKey, false, source.trailing, overflowEnabled, old, density)
-                    titles.publish(frame.toEntryKey, false, target.trailing, overflowEnabled, new, density)
+                CompositionLocalProvider(LocalGlasmioTopBarAnchorSide provides Alignment.End) {
+                    HeaderSide(displaySourceTrailing, displayTargetTrailing,
+                        if (owner === source) displaySourceTrailing else displayTargetTrailing,
+                        retainedTrailing, progress, tracking,
+                        Modifier.align(Alignment.CenterEnd), leading = false) { old, new ->
+                        titles.publish(frame.fromEntryKey, false, source.trailing, overflowEnabled, old, density)
+                        titles.publish(frame.toEntryKey, false, target.trailing, overflowEnabled, new, density)
+                    }
                 }
             }
             searchGroups.forEach { group ->
@@ -906,8 +912,10 @@ private fun HeaderGroup(
         layer.visibility.spring = if (tracking) HeaderSprings.interactive else HeaderSprings.geometry
     }
     state.presence.target = (if (from != null) 1f else 0f) * (1f - progress) + (if (to != null) 1f else 0f) * progress
+    // A closing menu can still draw this group's captured graphics layer after its page pops.
+    val menuOwnsSource = fallback.actions.any { it.menuAnchor?.isAcquired == true }
     SideEffect {
-        if (state.initialized && state.settled && state.presence.target == 0f && from == null && to == null) onGone()
+        if (!menuOwnsSource && state.initialized && state.settled && state.presence.target == 0f && from == null && to == null) onGone()
     }
     LaunchedEffect(state, signature, progress, layoutRevision) {
         val scale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
@@ -1060,21 +1068,29 @@ private fun HeaderGroup(
                 key("hit", action.key) {
                     val ownsInteraction = owner?.actions?.any { it.key == action.key } == true &&
                         !searchOwnsSurface
+                    val enabled = ownsInteraction && action.enabled
+                    val anchor = action.menuAnchor.takeIf { ownsInteraction }
+                    val longClick = action.onLongClick.takeIf { enabled }
                     GlassSurface(
                         modifier = Modifier.fillMaxSize()
                             .then(
-                                if (ownsInteraction) {
-                                    action.menuAnchor?.let { anchor ->
-                                        Modifier.glasmioMenuAnchor(anchor, action.onClick.takeIf { action.enabled })
-                                    } ?: Modifier
+                                if (anchor != null) {
+                                    Modifier.glasmioMenuAnchor(anchor, (longClick ?: action.onClick).takeIf { enabled })
                                 } else Modifier,
                             )
                             .then(if (ownsInteraction) Modifier else Modifier.clearAndSetSemantics {}),
                         style = GlassSurfaceStyle.Navigation,
-                        enabled = ownsInteraction && action.enabled,
+                        enabled = enabled,
                         onClick = if (ownsInteraction) action.onClick else null,
+                        onLongClick = longClick.takeIf { anchor == null },
                     ) {
-                        if (ownsInteraction) Box(Modifier.matchParentSize().semantics { contentDescription = action.contentDescription })
+                        if (ownsInteraction) Box(Modifier.matchParentSize().semantics {
+                            contentDescription = action.contentDescription
+                            if (anchor != null && longClick != null) onLongClick {
+                                longClick()
+                                true
+                            }
+                        })
                     }
                 }
             }

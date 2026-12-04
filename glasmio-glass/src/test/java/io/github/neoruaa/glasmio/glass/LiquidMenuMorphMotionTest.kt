@@ -96,6 +96,33 @@ class LiquidMenuMorphMotionTest {
     }
 
     @Test
+    fun leftToolbarMenusOpenFromTheSameTriggerPositionThroughDifferentPressedSurfaces() {
+        val button = Rect(16f, 72f, 60f, 116f)
+        val pressedBack = Rect(8f, 64f, 68f, 124f)
+        val pressedMoreGroup = Rect(12f, 68f, 116f, 120f)
+        val menu = Rect(20f, button.top, 20f + 238f, button.top + 152f)
+        val back = LiquidMenuMorphMotion().apply {
+            initialize(pressedBack, menu, 34f, through = button)
+        }
+        val more = LiquidMenuMorphMotion().apply {
+            initialize(pressedMoreGroup, menu, 34f, through = button)
+        }
+        assertRectEquals(pressedBack, requireNotNull(back.frame.sourceLobe))
+        assertRectEquals(pressedMoreGroup, requireNotNull(more.frame.sourceLobe))
+        val openingCenter = back.frame.bounds.center
+        back.retarget(true)
+        more.retarget(true)
+        repeat(24) {
+            assertRectEquals(more.frame.bounds, back.frame.bounds)
+            back.advanceBy(1f / 60f)
+            more.advanceBy(1f / 60f)
+        }
+        assertTrue(back.frame.bounds.center.x > openingCenter.x && back.frame.bounds.center.y > openingCenter.y)
+        back.advanceBy(2f)
+        assertRectEquals(menu, back.frame.bounds)
+    }
+
+    @Test
     fun overroundedOpeningFramesFollowTheEllipseOfTheMovingBounds() {
         for ((height, density, above) in listOf(Triple(152f, 1f, false), Triple(372f, 2.625f, true))) {
             val top = if (above) 444f - height else 400f
@@ -366,6 +393,32 @@ class LiquidMenuMorphMotionTest {
             assertTrue(motion.advanceBy(frameTime))
             assertEquals(finalFrame, motion.frame)
         }
+    }
+
+    @Test
+    fun closingWithoutAButtonShrinksToTheOriginalTriggerCenter() {
+        val trigger = Rect(15.25f, 72.5f, 59.25f, 116.5f)
+        val pressedSource = Rect(4f, 63f, 78f, 125f)
+        val target = Rect(20f, 80f, 250f, 290f)
+        val motion = LiquidMenuMorphMotion().apply {
+            initialize(pressedSource, target, 34f, through = trigger)
+            retarget(true)
+            advanceBy(3f)
+        }
+
+        motion.updateClosingPoint(trigger.center)
+        motion.retarget(false)
+        assertRectEquals(target, motion.frame.bounds)
+        assertFalse(motion.advanceBy(.2f))
+        assertTrue(motion.frame.bounds.width < target.width)
+        assertEquals(0f, motion.frame.sourceOpacity, 0f)
+        assertEquals(0f, motion.renderedSourceBlend, 0f)
+
+        motion.updateSource(pressedSource.translate(Offset(80f, 40f)))
+        assertTrue(motion.advanceBy(2f))
+        val point = Rect(trigger.center - Offset(.5f, .5f), Size(1f, 1f))
+        assertRectEquals(point, motion.frame.bounds)
+        assertRectEquals(point, requireNotNull(motion.frame.sourceLobe))
     }
 
     @Test

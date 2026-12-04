@@ -24,7 +24,13 @@ class AnchoredPlacementTest {
         val shellLeft = 95
         val shellTopBelow = 32
         val shellTopAbove = 52
-        fun provider(forceBelow: Boolean) = IosPopupPositionProvider(
+        fun provider(
+            forceBelow: Boolean,
+            alignToAnchorStart: Boolean = false,
+            anchorAlignment: Alignment.Horizontal = Alignment.Start,
+            topBarSide: Alignment.Horizontal? = null,
+            onAnchorOriginResolved: (Float) -> Unit = {},
+        ) = IosPopupPositionProvider(
             targetMenuHeightPx = menuSize.height,
             targetMenuWidthPx = menuSize.width,
             horizontalInsetPx = 12,
@@ -32,13 +38,15 @@ class AnchoredPlacementTest {
             forceBelowAnchor = forceBelow,
             centerHorizontally = false,
             viewportCenterXPx = null,
-            alignToAnchorStart = false,
-            anchorAlignment = Alignment.Start,
+            alignToAnchorStart = alignToAnchorStart,
+            anchorAlignment = anchorAlignment,
             horizontalOvershootMarginPx = 64,
             visualHostWidthPx = menuSize.width + shellLeft,
             visualHostHeightPx = menuSize.height + shellTopAbove,
             anchorOvershootVerticalPx = shellTopBelow,
-            onAnchorOriginResolved = {},
+            topBarSide = topBarSide,
+            topBarExtraInsetPx = 8,
+            onAnchorOriginResolved = onAnchorOriginResolved,
             onDirectionResolved = {},
         )
 
@@ -53,6 +61,40 @@ class AnchoredPlacementTest {
             IntOffset(viewport.right - 12 - menuSize.width, viewport.bottom - menuSize.height),
             provider(false).calculatePosition(nearBottomRight, window, LayoutDirection.Rtl, IntSize.Zero) +
                 IntOffset(64, shellTopAbove),
+        )
+
+        val leftButton = IntRect(61, 72, 105, 116)
+        var backOrigin = Float.NaN
+        var moreOrigin = Float.NaN
+        val backMenu = provider(false, topBarSide = Alignment.Start) { backOrigin = it }
+        val moreMenu = provider(false, anchorAlignment = Alignment.End, topBarSide = Alignment.End) { moreOrigin = it }
+        val backPosition = backMenu.calculatePosition(leftButton, window, LayoutDirection.Ltr, IntSize.Zero) +
+            IntOffset(shellLeft, shellTopBelow)
+        val morePosition = moreMenu.calculatePosition(leftButton, window, LayoutDirection.Rtl, IntSize.Zero) +
+            IntOffset(64, shellTopBelow)
+        assertEquals(IntOffset(viewport.left + 20, leftButton.top), backPosition)
+        assertEquals(backPosition, morePosition)
+        assertEquals((leftButton.left - backPosition.x).toFloat() / menuSize.width, backOrigin, 0.001f)
+        assertEquals(backOrigin, moreOrigin, 0.001f)
+
+        val insetBackButton = IntRect(157, 72, 201, 116)
+        assertEquals(
+            IntOffset(insetBackButton.left + 8, insetBackButton.top),
+            provider(false, alignToAnchorStart = true, topBarSide = Alignment.Start)
+                .calculatePosition(insetBackButton, window, LayoutDirection.Ltr, IntSize.Zero) +
+                IntOffset(shellLeft, shellTopBelow),
+        )
+        val rightButton = IntRect(332, 72, 376, 116)
+        val expectedRightPosition = IntOffset(viewport.right - 24 - menuSize.width, rightButton.top)
+        assertEquals(
+            expectedRightPosition,
+            moreMenu.calculatePosition(rightButton, window, LayoutDirection.Ltr, IntSize.Zero) +
+                IntOffset(shellLeft, shellTopBelow),
+        )
+        assertEquals(
+            expectedRightPosition,
+            backMenu.calculatePosition(rightButton, window, LayoutDirection.Rtl, IntSize.Zero) +
+                IntOffset(64, shellTopBelow),
         )
     }
 

@@ -160,6 +160,14 @@ private val wallpaperRoutes = setOf("MaterialTab", "Materials")
 
 private fun String.isSampleSearch() = this == "Search" || this == SearchTab
 
+private fun samplePageTitle(route: String): String = when (route) {
+    "Home" -> "Glasmio"
+    "MaterialTab" -> "Materials"
+    "SettingsTab" -> "Settings"
+    SearchTab -> "Search"
+    else -> route
+}
+
 class MainActivity : ComponentActivity() {
     private var appDarkAppearance: Boolean? = null
 
@@ -503,6 +511,16 @@ private fun SampleNavigation(
             sourceBoundsInWindow = searchSourceBounds,
             results = { padding -> SearchResults(searchQuery.text, padding, navigate) },
         ) {
+            GlasmioNavigationBackMenu(
+                backStack = activeStack,
+                pageTitle = { samplePageTitle(it.sampleRouteName()) },
+                onBackStackChange = { retained ->
+                    if (tabStacks.getValue(selectedRoot) === activeStack) {
+                        activeStack.subList(retained.size, activeStack.size).clear()
+                    }
+                },
+                backdrop = navigationBackdrop,
+            ) { backAction ->
             Box(Modifier.fillMaxSize()) {
                 GlasmioNavigationScaffold(
                     contentBackdrop = navigationBackdrop,
@@ -517,10 +535,10 @@ private fun SampleNavigation(
                             onClick = { currentOnDark(!currentDark) },
                         ) { SfIcon(if (dark) "sun.max" else "moon", null) }
                         GlasmioHeaderSpec(
-                            title = when (route) { "Home" -> "Glasmio"; "MaterialTab" -> "Materials"; "SettingsTab" -> "Settings"; SearchTab -> "Search"; else -> route },
-                            leading = if (route in topLevelRoutes) emptyList() else listOf(GlasmioHeaderGroup("navigation", listOf(
-                                GlasmioHeaderAction("navigation.back", "chevron.backward", "Back", navigateBack) { SfIcon(SfSymbol.ChevronBack, null, mirrored = true) },
-                            ))),
+                            title = samplePageTitle(route),
+                            leading = if (route in topLevelRoutes) emptyList() else listOf(
+                                GlasmioHeaderGroup("navigation", listOf(backAction(key))),
+                            ),
                             trailing = listOf(GlasmioHeaderGroup("primary", entry.actions ?: listOf(appearanceAction))),
                             scrollState = entry.scroll,
                         )
@@ -565,16 +583,8 @@ private fun SampleNavigation(
                                                     } else if (route == "Menus") {
                                                         MenusDemo(bottomPadding, currentDark, currentOnDark)
                                                     } else {
-                                                        val title = when (route) {
-                                                            "Home" -> "Glasmio"
-                                                            "MaterialTab" -> "Materials"
-                                                            "SettingsTab" -> "Settings"
-                                                            SearchTab -> "Search"
-                                                            "About" -> "About"
-                                                            else -> route
-                                                        }
                                                         SamplePinnedPage(
-                                                            title = title,
+                                                            title = samplePageTitle(route),
                                                             bottomPadding = bottomPadding,
                                                             wallpaper = source.takeIf { wallpaper },
                                                             topPaddingAdjustment = if (currentTopTabs && route.isSampleSearch())
@@ -713,6 +723,7 @@ private fun SampleNavigation(
                         )
                     }
                 }
+            }
             }
         }
         }

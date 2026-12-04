@@ -102,6 +102,8 @@ const val ToolbarDetachProgress = 0.8f
 
 val LocalIosToolbarActionGroup = staticCompositionLocalOf<ToolbarActionGroup?> { null }
 val LocalToolbarActionSeparation = staticCompositionLocalOf<(() -> Float)?> { null }
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+val LocalGlasmioTopBarAnchorSide = staticCompositionLocalOf<Alignment.Horizontal?> { null }
 
 internal val ModifierLocalMenuAnchor = modifierLocalOf<GlasmioMenuAnchorState?> { null }
 
@@ -112,6 +114,7 @@ class GlasmioMenuAnchorState constructor() {
     val dragSelection = GlasmioMenuDragSelection()
 
     private var group: ToolbarActionGroup? = null
+    private var triggerOwner: Any? = null
     private var triggerBounds by mutableStateOf<Rect?>(null)
     private var acquiredBounds by mutableStateOf<Rect?>(null)
     private var acquiredGroup: ToolbarActionGroup? = null
@@ -177,9 +180,27 @@ class GlasmioMenuAnchorState constructor() {
     var isLiveSourceHidden by mutableStateOf(false)
         private set
 
-    /** Window coordinates, shared by the trigger and the popup position provider. */
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    var closesToOriginalCenter by mutableStateOf(false)
+        private set
+
+    /** Finish at the original trigger's center when navigation removes the button. */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    fun closeToOriginalCenter() {
+        closesToOriginalCenter = true
+    }
+
+    /** The current or acquired glass source in window coordinates. */
     val bounds: Rect?
         get() = acquiredBounds ?: triggerBounds?.let { group?.menuSourceBounds(it) ?: it }
+
+    /** The trigger's window bounds before its press transform. */
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    val layoutBounds: Rect? get() = triggerBounds
+
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    var topBarSide: Alignment.Horizontal? = null
+        private set
 
     /** Follow the source's live press transform while the popup keeps its placement frozen. */
     val liveBounds: Rect?
@@ -196,6 +217,20 @@ class GlasmioMenuAnchorState constructor() {
     fun bind(group: ToolbarActionGroup?, bounds: Rect) {
         this.group = group
         triggerBounds = bounds
+    }
+
+    internal fun bindTrigger(owner: Any, group: ToolbarActionGroup?, bounds: Rect, topBarSide: Alignment.Horizontal?) {
+        triggerOwner = owner
+        this.topBarSide = topBarSide
+        bind(group, bounds)
+    }
+
+    internal fun unbindTrigger(owner: Any) {
+        if (triggerOwner !== owner) return
+        triggerOwner = null
+        group = null
+        topBarSide = null
+        triggerBounds = null
     }
 
     internal fun bindStandaloneGeometry(highlight: InteractiveHighlight, bounds: () -> Rect?) {
@@ -408,6 +443,7 @@ class GlasmioMenuAnchorState constructor() {
     fun release() {
         restoreLiveSource()
         releaseOpeningPress()
+        closesToOriginalCenter = false
         acquiredGroup?.clearMenuSurface(acquiredRun)
         acquiredGroup = null
         acquiredRun = emptyList()
@@ -448,12 +484,16 @@ fun Modifier.glasmioMenuAnchor(
     onOpenMenu: (() -> Unit)?,
 ): Modifier {
     val group = LocalIosToolbarActionGroup.current
+    val topBarSide = LocalGlasmioTopBarAnchorSide.current
     val contentLayer = rememberGraphicsLayer()
     DisposableEffect(state, contentLayer) {
-        onDispose { state.clearStandaloneContent(contentLayer) }
+        onDispose {
+            state.unbindTrigger(contentLayer)
+            state.clearStandaloneContent(contentLayer)
+        }
     }
     LaunchedEffect(state) { withContext(Dispatchers.Default) { state.prewarmShaders() } }
-    return onGloballyPositioned { state.bind(group, it.boundsInWindow()) }
+    return onGloballyPositioned { state.bindTrigger(contentLayer, group, it.boundsInWindow(), topBarSide) }
         .then(if (onOpenMenu != null) Modifier.glasmioMenuGesture(state, onOpenMenu) else Modifier)
         .modifierLocalProvider(ModifierLocalMenuAnchor) { state }
         .drawWithContent {

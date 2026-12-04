@@ -200,6 +200,12 @@ fun GlasmioTopBar(
     actionsSeparationProgress: Float? = null,
 ) {
     val progressProvider = collapseProgressProvider ?: { collapseProgress }
+    val navigationContent: @Composable RowScope.() -> Unit = {
+        CompositionLocalProvider(LocalGlasmioTopBarAnchorSide provides Alignment.Start) { navigation?.invoke() }
+    }
+    val actionContent: @Composable RowScope.() -> Unit = {
+        CompositionLocalProvider(LocalGlasmioTopBarAnchorSide provides Alignment.End) { actions() }
+    }
     CompositionLocalProvider(
         LocalGlassSurfaceBrightness provides 1f,
         LocalGlassSurfaceStyle provides GlassSurfaceStyle.Navigation,
@@ -209,12 +215,12 @@ fun GlasmioTopBar(
             GlasmioTopBarStyle.LargeTitle -> Column(modifier.padding(horizontal = IosPageHorizontalPadding, vertical = 10.dp)) {
                 Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        GlasmioToolbarActionGroup(style = navigationStyle) { navigation?.invoke() }
+                        GlasmioToolbarActionGroup(style = navigationStyle, content = navigationContent)
                     }
                     GlasmioToolbarActionGroup(
                         style = actionsStyle,
                         separationProgress = actionsSeparationProgress,
-                        content = actions,
+                        content = actionContent,
                     )
                 }
                 Column(Modifier.offset(y = (-10).dp)) {
@@ -235,7 +241,7 @@ fun GlasmioTopBar(
                 GlasmioToolbarActionGroup(
                     style = actionsStyle,
                     separationProgress = actionsSeparationProgress,
-                    content = actions,
+                    content = actionContent,
                 )
             }
             else -> {
@@ -279,7 +285,8 @@ fun GlasmioTopBar(
                     GlasmioToolbarActionGroup(
                         Modifier.align(Alignment.CenterStart).onSizeChanged { leadingWidth = it.width },
                         style = navigationStyle,
-                    ) { navigation?.invoke() }
+                        content = navigationContent,
+                    )
                     Column(
                         Modifier
                             .align(if (startsAtLeading) Alignment.CenterStart else Alignment.Center)
@@ -335,7 +342,7 @@ fun GlasmioTopBar(
                         Modifier.align(Alignment.CenterEnd).onSizeChanged { trailingWidth = it.width },
                         style = actionsStyle,
                         separationProgress = actionsSeparationProgress,
-                        content = actions,
+                        content = actionContent,
                     )
                 }
             }

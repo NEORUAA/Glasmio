@@ -61,9 +61,14 @@ class LiquidMenuMorphMotion {
     private var source = Rect.Zero
     internal val sourceBounds: Rect get() = source
     internal val renderedSourceBlend: Float
-        get() = ((1f - frame.contentProgress / .12f) * (sourcePositionMerge.value / .98f).coerceIn(0f, 1f))
+        get() = if (closingPoint != null) 0f else
+            ((1f - frame.contentProgress / .12f) * (sourcePositionMerge.value / .98f).coerceIn(0f, 1f))
             .coerceIn(0f, 1f)
     private var through = Rect.Zero
+    private var closingPoint: Offset? = null
+    // Keep the last contour at one physical pixel so its glass geometry remains valid.
+    private val closingBounds: Rect
+        get() = closingPoint?.let { Rect(it.x - .5f, it.y - .5f, it.x + .5f, it.y + .5f) } ?: source
     private var destination = Rect.Zero
     private var destinationRadius = 0f
     private var portalZoomReferenceHeight = 0f
@@ -114,6 +119,7 @@ class LiquidMenuMorphMotion {
         require(density.isFinite() && density > 0f)
         this.source = source
         this.through = through
+        closingPoint = null
         destination = target
         destinationRadius = targetRadius.coerceAtMost(target.size.minDimension / 2f)
         portalZoomReferenceHeight = target.height
@@ -163,6 +169,14 @@ class LiquidMenuMorphMotion {
         if (!initialized || !source.isFiniteAndPositive() || !through.isFiniteAndPositive()) return
         this.source = source
         this.through = through
+        if (!expanded) configureCollapse()
+    }
+
+    /** Collapse without restoring foreground pixels when the source button is gone. */
+    @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
+    fun updateClosingPoint(center: Offset) {
+        if (!initialized || !center.x.isFinite() || !center.y.isFinite()) return
+        closingPoint = center
         if (!expanded) configureCollapse()
     }
 
@@ -237,6 +251,7 @@ class LiquidMenuMorphMotion {
         portalBlur.target(1f, BlurInSpring)
         lens.target(1f, LensOnSpring)
         if (expanded) {
+            closingPoint = null
             configureExpansionGeometry()
             sourcePositionMerge.target(0f, EjectSpring)
             incomingScale.target(1f, EjectSpring)
@@ -353,12 +368,13 @@ class LiquidMenuMorphMotion {
     }
 
     private fun configureCollapse() {
-        val diameter = initialIncomingDiameter()
+        val target = closingBounds
+        val diameter = if (closingPoint != null) target.width else initialIncomingDiameter()
         // V2 installs the complete source layer as the synthetic item's override position
         // tracker. Geometry tracking resolves that layer's bounds center instead of through.
-        x.target(source.center.x, CollapseSpring)
-        y.target(source.center.y, GlassExpansionSpring)
-        recoilY.target(source.center.y, GlassExpansionSpring)
+        x.target(target.center.x, CollapseSpring)
+        y.target(target.center.y, GlassExpansionSpring)
+        recoilY.target(target.center.y, GlassExpansionSpring)
         width.target(destination.width, AbsorbSpring)
         height.target(destination.width, AbsorbSpring)
         incomingScale.target(diameter / destination.width, AbsorbSpring)
@@ -368,15 +384,15 @@ class LiquidMenuMorphMotion {
         radiusY.target(destination.width / 2f, AbsorbSpring)
         // Width and height still use the main absorb spring. Horizontal position
         // settles without overshoot so the visible recoil reads along the opening axis.
-        sourceX.target(source.center.x, CollapseSpring)
-        sourceY.target(source.center.y, AbsorbSpring)
-        sourceWidth.target(source.width, AbsorbSpring)
-        sourceHeight.target(source.height, AbsorbSpring)
+        sourceX.target(target.center.x, CollapseSpring)
+        sourceY.target(target.center.y, AbsorbSpring)
+        sourceWidth.target(target.width, AbsorbSpring)
+        sourceHeight.target(target.height, AbsorbSpring)
         sourceScale.target(1f, AbsorbSpring)
         kick.target(if (closingKickReleased) 0f else kickAmount(-80f), KickSpring)
         sourceKick.target(if (sourceKickReleased) 0f else kickAmount(40f), KickSpring)
         content.target(0f, AbsorbSpring)
-        sourceContent.target(1f, AbsorbSpring)
+        sourceContent.target(if (closingPoint != null) 0f else 1f, AbsorbSpring)
         smoothing.target(if (smoothingReleased) 0f else 20f * density,
             if (smoothingReleased) SmoothingReleaseSpring else AbsorbSmoothingSpring)
     }
@@ -387,13 +403,15 @@ class LiquidMenuMorphMotion {
         if (!recoilY.isSettled && (sourcePositionMerge.velocity >= 0f || abs(recoilY.velocity) > 30f)) return false
         val shell = frame.sourceLobe ?: return false
         val epsilon = 0.25f
-        if (abs(shell.left - source.left) > epsilon || abs(shell.top - source.top) > epsilon ||
-            abs(shell.right - source.right) > epsilon || abs(shell.bottom - source.bottom) > epsilon
+        val target = closingBounds
+        if (abs(shell.left - target.left) > epsilon || abs(shell.top - target.top) > epsilon ||
+            abs(shell.right - target.right) > epsilon || abs(shell.bottom - target.bottom) > epsilon
         ) return false
         val incoming = frame.bounds
-        return incoming.left >= source.left - epsilon && incoming.top >= source.top - epsilon &&
-            incoming.right <= source.right + epsilon && incoming.bottom <= source.bottom + epsilon &&
-            frame.contentProgress < 0.02f && frame.sourceOpacity > 0.98f &&
+        val sourceOpacitySettled = if (closingPoint != null) frame.sourceOpacity < 0.02f else frame.sourceOpacity > 0.98f
+        return incoming.left >= target.left - epsilon && incoming.top >= target.top - epsilon &&
+            incoming.right <= target.right + epsilon && incoming.bottom <= target.bottom + epsilon &&
+            frame.contentProgress < 0.02f && sourceOpacitySettled &&
             abs(kick.value) < epsilon && abs(sourceKick.value) < epsilon &&
             frame.smoothing < epsilon && frame.lensProgress < 0.02f
     }
@@ -443,7 +461,7 @@ class LiquidMenuMorphMotion {
     }
 
     private fun calculateFrame(): LiquidMenuMorphFrame {
-        val scaleIn = incomingScale.value.coerceAtLeast(0.001f)
+        val scaleIn = incomingScale.value.coerceAtLeast(if (closingPoint != null) 0f else 0.001f)
         val size = Size((width.value * scaleIn).coerceAtLeast(1f), (height.value * scaleIn).coerceAtLeast(1f))
         val incoming = Rect(
             // MagicMorph's kick transformer multiplies translation by the live scaleY.
@@ -460,7 +478,7 @@ class LiquidMenuMorphMotion {
         val merge = sourcePositionMerge.value.coerceIn(0f, 1f)
         val capsuleCenter = Offset(sourceX.value, sourceY.value + sourceKick.value * scale)
         val openingDirection = if (opensAbove) -1f else 1f
-        val traveledY = (destination.center.y - source.center.y) * openingDirection
+        val traveledY = (destination.center.y - (closingPoint ?: source.center).y) * openingDirection
         val minimumTravel = 60f * density
         // A viewport clamp can move the menu closer to or even past the anchor's center.
         // Keep the late vertical recoil tied to the edge chosen by the popup provider.

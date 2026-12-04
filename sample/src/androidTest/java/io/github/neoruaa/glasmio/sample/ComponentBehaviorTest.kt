@@ -2774,11 +2774,45 @@ class SampleNavigationBehaviorTest {
         rule.onNodeWithContentDescription("Cancel").performClick()
     }
 
-    @Test fun catalogSearchRemainsADetailWithAToolbarBackButton() {
+    @Test fun toolbarBackMenuListsAncestorsAndReturnsToTheSelectedPage() {
         awaitSampleHome()
         openCatalogEntry("Search")
-        awaitDisplayed(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))
-        awaitDisplayed(hasContentDescription("Back") and hasClickAction())
+        val editor = SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)
+        val back = hasContentDescription("Back") and hasClickAction()
+        awaitDisplayed(editor)
+        awaitDisplayed(back)
+        awaitDisplayed(hasText("Materials") and hasText("Light, depth, and refraction") and hasClickAction())
+            .performClick()
+        awaitDisplayed(hasText("Adaptive Glass") and hasClickAction()).performClick()
+        awaitDisplayed(hasTestTag("adaptive-glass-block"))
+
+        awaitDisplayed(back).assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
+            .performTouchInput { longClick() }
+        val popupRow = hasAnyAncestor(isPopup()) and hasClickAction()
+        val materials = awaitDisplayed(popupRow and hasText("Materials"))
+        val search = awaitDisplayed(popupRow and hasText("Search"))
+        val home = awaitDisplayed(popupRow and hasText("Glasmio"))
+        val rowTops = listOf(materials, search, home).map { it.fetchSemanticsNode().boundsInRoot.top }
+        assertTrue("Parents appear from nearest to farthest", rowTops.zipWithNext().all { (a, b) -> a < b })
+        rule.onNode(popupRow and hasText("Adaptive Glass")).assertDoesNotExist()
+
+        rule.mainClock.autoAdvance = false
+        try {
+            search.performClick()
+            rule.mainClock.advanceTimeBy(48)
+            // The destination becomes active while the menu is still retracting.
+            rule.onNode(editor).assertExists()
+            rule.onNode(isPopup()).assertExists()
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        awaitDisplayed(editor)
+        rule.onNode(isPopup()).assertDoesNotExist()
+        awaitDisplayed(back).performTouchInput { longClick() }
+        awaitDisplayed(popupRow and hasText("Glasmio")).performClick()
+        awaitDisplayed(hasTestTag("component-catalog"))
+        rule.onNode(isPopup()).assertDoesNotExist()
+        rule.onNode(back).assertDoesNotExist()
     }
 
     @Test fun siblingComponentsUseTabMotionButTheirBackUsesPageMotion() {
