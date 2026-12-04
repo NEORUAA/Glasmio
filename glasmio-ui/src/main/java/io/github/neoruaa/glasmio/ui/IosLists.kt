@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -366,23 +367,28 @@ fun GlasmioListRow(
                 }
                 if (showDisclosure) {
                     Box(Modifier.size(width = 8.dp, height = 22.dp), contentAlignment = Alignment.Center) {
-                        SfIcon(
-                            "chevron.forward",
-                            null,
-                            modifier = Modifier.requiredSize(22.dp),
-                            size = 22.dp,
-                            fontSize = 17.sp,
-                            weight = FontWeight(590),
-                            mirrored = true,
-                            tint = colors.tertiaryContent,
-                            fontFeatureSettings = "'ss15' 1",
-                            fitGlyphToBounds = false,
-                        )
+                        ListDisclosureChevron(colors.tertiaryContent)
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+internal fun ListDisclosureChevron(tint: Color, fontSize: TextUnit = 17.sp) {
+    SfIcon(
+        "chevron.forward",
+        null,
+        modifier = Modifier.requiredSize(22.dp),
+        size = 22.dp,
+        fontSize = fontSize,
+        weight = FontWeight(590),
+        mirrored = true,
+        tint = tint,
+        fontFeatureSettings = "'ss15' 1",
+        fitGlyphToBounds = false,
+    )
 }
 
 /** Figma 50:56535: the section label is emphasized body text, with its original casing. */

@@ -6,6 +6,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.graphics.fonts.Font as NativeFont
+import android.graphics.text.TextRunShaper
 import android.view.KeyEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
@@ -39,7 +41,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -51,9 +55,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontListFontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
@@ -64,6 +71,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.GlassAppearance
+import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.core.defaultGlassColors
@@ -1622,6 +1630,9 @@ class ComponentBehaviorTest {
             }, { it })
         }
         rule.onNodeWithText("Default").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        val popupRow = hasAnyAncestor(isPopup()) and hasClickAction()
+        rule.onNode(popupRow and hasText("Default")).assertIsSelected()
+        rule.onNode(popupRow and hasText("Recent")).assertIsNotSelected()
         rule.onNodeWithText("Recent").assertIsDisplayed().performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Default").fetchSemanticsNodes().isEmpty() }
         rule.runOnIdle { assertEquals(1, commits) }
@@ -1661,9 +1672,171 @@ class ComponentBehaviorTest {
         assertEquals(titleLeft("By name"), titleLeft("By date"), 1f)
         assertEquals(titleLeft("By name"), titleLeft("Cancel"), 1f)
         rule.runOnIdle { rows[0] = name }
-        assertEquals(titleLeft("By name"), titleLeft("By date"), 1f)
-        assertEquals(titleLeft("By name"), titleLeft("Cancel"), 1f)
+        val iconAndGap = with(rule.density) { (20.dp.roundToPx() + 12.dp.roundToPx()).toFloat() }
+        assertEquals(iconAndGap, titleLeft("By name") - titleLeft("By date"), 1f)
+        assertEquals(titleLeft("By date"), titleLeft("Cancel"), 1f)
         rule.runOnIdle { assertTrue(iconComposed) }
+    }
+
+    @Test fun cascadingMenuMovesOneTriggerThroughOpenAndClose() {
+        var iconMounts = 0
+        val assets = rule.activity.assets
+        val typography = if ("glasmio_symbols.ttf" in assets.list("").orEmpty()) {
+            sampleTypography(NativeFont.Builder(assets, "glasmio_symbols.ttf").build(), null)
+        } else null
+        lateinit var resolver: FontFamily.Resolver
+        val sortBy = GlasmioCascadingMenuItem(
+            title = "Sort By",
+            children = listOf(GlasmioCascadingMenuItem("Name"), GlasmioCascadingMenuItem("Recent")),
+            icon = {
+                DisposableEffect(Unit) {
+                    iconMounts++
+                    onDispose { }
+                }
+                Box(Modifier.size(20.dp))
+            },
+        )
+        content {
+            resolver = LocalFontFamilyResolver.current
+            GlasmioTheme(
+                typography = typography ?: MaterialTheme.typography,
+                appearance = GlassAppearance(reduceTransparency = true),
+            ) {
+                val anchor = with(LocalDensity.current) {
+                    androidx.compose.ui.geometry.Rect(80.dp.toPx(), 120.dp.toPx(), 144.dp.toPx(), 184.dp.toPx())
+                }
+                GlasmioCascadingMenu(
+                    anchorBounds = anchor,
+                    headerActions = listOf(GlasmioCascadingMenuItem("First")),
+                    items = listOf(sortBy, GlasmioCascadingMenuItem("Favorite", systemName = "heart")),
+                    title = "Options", expandedDescription = "Expanded", collapsedDescription = "Collapsed",
+                    onDismiss = {},
+                )
+            }
+        }
+        fun titleLeft(label: String) = rule.onNodeWithText(label, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.left
+        val triggerTitle = rule.onNodeWithText("Sort By", useUnmergedTree = true)
+        val originalTitleId = triggerTitle.fetchSemanticsNode().id
+        fun titleTop() = triggerTitle.fetchSemanticsNode().boundsInRoot.top
+        val transitions = mutableListOf<List<TextLayoutResult>>()
+        fun titleLayout(label: String): TextLayoutResult {
+            val layouts = mutableListOf<TextLayoutResult>()
+            rule.onNodeWithText(label, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            return layouts.single()
+        }
+        fun triggerLayout(): TextLayoutResult {
+            val result = titleLayout("Sort By")
+            assertEquals(originalTitleId, triggerTitle.fetchSemanticsNode().id)
+            return result
+        }
+        fun toggleSubmenuAndCheckMotion(opening: Boolean) {
+            val startTop = titleTop()
+            val animatedTops = mutableListOf<Float>()
+            val before = triggerLayout()
+            val frames = mutableListOf(before)
+            rule.mainClock.autoAdvance = false
+            try {
+                rule.onNode(hasText("Sort By") and hasClickAction()).performClick()
+                rule.mainClock.advanceTimeByFrame()
+                val first = triggerLayout()
+                if (opening) {
+                    rule.onNode(
+                        SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"),
+                        useUnmergedTree = true,
+                    ).assertExists()
+                    assertEquals(before.layoutInput.style, first.layoutInput.style)
+                    assertEquals(before.getLineRight(0), first.getLineRight(0), 0.01f)
+                }
+                frames += first
+                repeat(26) { index ->
+                    rule.mainClock.advanceTimeByFrame()
+                    if (index >= 12) rule.mainClock.advanceTimeByFrame()
+                    if (index < 6) animatedTops += titleTop()
+                    frames += triggerLayout()
+                }
+            } finally {
+                rule.mainClock.autoAdvance = true
+            }
+            frames += triggerLayout()
+            transitions += frames
+            val endTop = titleTop()
+            val headingRange = (minOf(startTop, endTop) - 2f)..(maxOf(startTop, endTop) + 2f)
+            animatedTops.forEach { top ->
+                assertTrue("Submenu heading must stay between $startTop and $endTop, was $top", top in headingRange)
+            }
+        }
+
+        val iconAndGap = with(rule.density) { (20.dp.roundToPx() + 12.dp.roundToPx()).toFloat() }
+        assertEquals(titleLeft("Favorite"), titleLeft("Sort By"), 1f)
+        val ordinaryTitleStyle = titleLayout("Favorite").layoutInput.style
+        val header = titleLayout("First")
+        assertEquals(FontWeight.Normal, header.layoutInput.style.fontWeight)
+        assertEquals(FontWeight.Normal, ordinaryTitleStyle.fontWeight)
+        assertEquals(ordinaryTitleStyle, triggerLayout().layoutInput.style)
+        toggleSubmenuAndCheckMotion(opening = true)
+        rule.onNodeWithText("Name").assertIsDisplayed()
+        assertEquals(iconAndGap, titleLeft("Sort By") - titleLeft("Name"), 1f)
+        assertEquals(titleLeft("Name"), titleLeft("Recent"), 1f)
+        toggleSubmenuAndCheckMotion(opening = false)
+        rule.onNodeWithText("Name").assertDoesNotExist()
+        assertEquals(ordinaryTitleStyle, triggerLayout().layoutInput.style)
+        toggleSubmenuAndCheckMotion(opening = true)
+        rule.onNodeWithText("Name").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(1, iconMounts) }
+        fun nativeWeightAndAdvance(frame: TextLayoutResult): Pair<Float, Float> {
+            val style = frame.layoutInput.style
+            val paint = android.graphics.Paint().apply {
+                typeface = resolver.resolve(style.fontFamily, requireNotNull(style.fontWeight), FontStyle.Normal)
+                    .value as Typeface
+                textSize = 64f
+                isSubpixelText = true
+                isLinearText = true
+            }
+            val text = frame.layoutInput.text.text
+            val glyphs = TextRunShaper.shapeTextRun(text, 0, text.length, 0, text.length, 0f, 0f, false, paint)
+            val font = glyphs.getFont(0)
+            val axes = font.axes.orEmpty().associate { it.tag to it.styleValue }
+            if (typography != null && style.fontFamily !is FontListFontFamily) {
+                assertEquals(17f, requireNotNull(axes["opsz"]), 0.001f)
+            }
+            return (axes["wght"] ?: font.style.weight.toFloat()) to glyphs.advance
+        }
+        val shapedTransitions = rule.runOnIdle {
+            if (typography != null) assertEquals(490f, nativeWeightAndAdvance(header).first, 0.01f)
+            transitions.map { frames -> frames.map(::nativeWeightAndAdvance) }
+        }
+        val weights = shapedTransitions.map { frames -> frames.map { it.first } }
+        val regularWeight = weights.first().first()
+        val expandedWeight = weights.first().last()
+        if (typography != null) {
+            val opening = shapedTransitions.first()
+            assertEquals(590f, opening.last().first, 0.01f)
+            val regularAdvance = opening.first().second
+            val expandedAdvance = opening.last().second
+            assertTrue(opening.any { (_, advance) -> advance > regularAdvance && advance < expandedAdvance })
+        }
+        weights.forEachIndexed { index, motion ->
+            val opening = index != 1
+            assertEquals(if (opening) regularWeight else expandedWeight, motion.first(), 0.01f)
+            assertEquals(if (opening) expandedWeight else regularWeight, motion.last(), 0.01f)
+            if (regularWeight == expandedWeight) {
+                assertTrue(motion.all { it == regularWeight })
+            } else {
+                assertEquals(400f, regularWeight, 0.01f)
+                assertEquals(590f, expandedWeight, 0.01f)
+                assertTrue(motion.any { it > 401f && it < 589f })
+            }
+            motion.zipWithNext().forEach { (before, after) ->
+                val step = if (opening) after - before else before - after
+                assertTrue("Unexpected font weight step: $before to $after", step in -0.05f..47.5f)
+            }
+        }
+        transitions.flatten().forEach { frame ->
+            assertEquals(ordinaryTitleStyle.letterSpacing, frame.layoutInput.style.letterSpacing)
+            assertEquals(TextMotion.Animated, frame.layoutInput.style.textMotion)
+        }
     }
 
     @Test fun openSubmenuFollowsLiveEntriesAndReleasesItsParentWhenRemoved() {
@@ -1671,11 +1844,16 @@ class ComponentBehaviorTest {
         val second = GlasmioCascadingMenuItem("Second", children = listOf(GlasmioCascadingMenuItem("Second child")))
         val items = mutableStateListOf(first, second)
         var executions = 0
+        var expectedHeaderFontSize = TextUnit.Unspecified
         content {
+            expectedHeaderFontSize = IosTypography.footnote.fontSize
             GlasmioCascadingMenu(
                 anchorBounds = androidx.compose.ui.geometry.Rect(80f, 120f, 144f, 184f),
                 items = items,
-                headerActions = listOf(GlasmioCascadingMenuItem("Sort by release", checked = true), GlasmioCascadingMenuItem("Filter")),
+                headerActions = listOf(
+                    GlasmioCascadingMenuItem("Sort by release", systemName = "arrowshape.left", checked = true),
+                    GlasmioCascadingMenuItem("Filter"),
+                ),
                 title = "Edit", expandedDescription = "Expanded", collapsedDescription = "Collapsed",
                 onDismiss = {},
             )
@@ -1684,7 +1862,13 @@ class ComponentBehaviorTest {
         rule.onNodeWithText("Sort by release", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val label = layouts.single()
+        assertEquals(expectedHeaderFontSize, label.layoutInput.style.fontSize)
+        assertEquals(FontWeight.Normal, label.layoutInput.style.fontWeight)
         val windowWidth = rule.activity.resources.displayMetrics.widthPixels / rule.density.density
+        if (rule.density.fontScale <= 1f) {
+            val actionHeight = rule.onNode(hasText("Sort by release") and hasClickAction()).fetchSemanticsNode().boundsInRoot.height
+            with(rule.density) { assertTrue(actionHeight in 48.dp.toPx()..68.dp.toPx()) }
+        }
         if (windowWidth >= 360f && rule.density.fontScale <= 1f) assertFalse(label.isLineEllipsized(0))
         rule.onNodeWithText("Second").performClick()
         rule.onNodeWithText("Second child").assertIsDisplayed()
@@ -1708,9 +1892,13 @@ class ComponentBehaviorTest {
         val anchor = GlasmioMenuAnchorState()
         var expanded by mutableStateOf(false)
         var drawnWidth = 0f
+        var triggerTop = Float.NaN
+        var menuTop = Float.NaN
         content {
             GlassSurface(
-                modifier = Modifier.size(44.dp).testTag("menu-anchor").glasmioMenuAnchor(anchor),
+                modifier = Modifier.offset(y = 40.dp).size(44.dp).testTag("menu-anchor")
+                    .onGloballyPositioned { triggerTop = it.localToScreen(Offset.Zero).y }
+                    .glasmioMenuAnchor(anchor),
                 onVisualBoundsChanged = { bounds, _ -> drawnWidth = bounds.width },
                 onClick = { expanded = true },
             ) {}
@@ -1718,14 +1906,15 @@ class ComponentBehaviorTest {
                 expanded = expanded,
                 onExpandedChange = { expanded = it },
                 itemCount = 1,
-                externalAnchorBounds = anchor.bounds,
                 menuAnchorState = anchor,
+                onMenuBoundsChanged = { menuTop = it.top },
                 anchor = {},
             ) { backdrop, close ->
                 GlasmioMenuItem("Close menu", close, backdrop = backdrop)
             }
         }
         val resting = rule.runOnIdle { requireNotNull(anchor.liveBounds) }
+        val restingTop = rule.runOnIdle { triggerTop }
         val button = rule.onNodeWithTag("menu-anchor")
         rule.mainClock.autoAdvance = false
         val pressed = try {
@@ -1741,10 +1930,59 @@ class ComponentBehaviorTest {
             rule.mainClock.autoAdvance = true
         }
         rule.waitUntil(10_000) { anchor.isLiveSourceHidden }
-        rule.runOnIdle { assertEquals(pressed, anchor.bounds) }
+        rule.runOnIdle {
+            assertEquals(pressed, anchor.bounds)
+            assertEquals("The popup aligns with the resting trigger", restingTop, menuTop, 1f)
+        }
         rule.onNodeWithText("Close menu").performClick()
         rule.waitUntil(10_000) { !anchor.isAcquired }
         rule.runOnIdle { assertEquals(resting, anchor.liveBounds) }
+    }
+
+    @Test fun iconlessMenuTitleStartsAtTheIconInsetByDefault() {
+        content {
+            GlasmioContextMenu(visible = true, itemCount = 3, compact = true) { backdrop ->
+                GlasmioMenuItem("Text only", {}, backdrop = backdrop)
+                GlasmioMenuItem("With icon", {}, systemName = "heart", backdrop = backdrop)
+                GlasmioMenuItem("Reserved icon space", {}, backdrop = backdrop, reserveIconSpace = true)
+            }
+        }
+        fun titleLeft(label: String) = rule.onNodeWithText(label, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.left
+
+        val iconAndGap = with(rule.density) { (20.dp.roundToPx() + 12.dp.roundToPx()).toFloat() }
+        assertEquals(iconAndGap, titleLeft("With icon") - titleLeft("Text only"), 1f)
+        assertEquals(titleLeft("With icon"), titleLeft("Reserved icon space"), 1f)
+    }
+
+    @Test fun menuCheckmarkInkStartsOneDpBeforeTheDividerInset() {
+        var direction by mutableStateOf(LayoutDirection.Ltr)
+        content {
+            GlasmioTheme(isDark = false) {
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    Column(Modifier.width(180.dp).background(Color.White).testTag("checkmark-divider")) {
+                        GlasmioMenuItem("Selected", {}, checked = true, reserveIconSpace = false)
+                        GlasmioMenuSeparator()
+                    }
+                }
+            }
+        }
+        val fixture = rule.onNodeWithTag("checkmark-divider")
+        val rowHeight = with(rule.density) { 44.dp.roundToPx() }
+        val columnWidth = with(rule.density) { 34.dp.roundToPx() }
+        val shift = with(rule.density) { 1.dp.roundToPx() }
+        for (layoutDirection in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            rule.runOnIdle { direction = layoutDirection }
+            val pixels = fixture.captureToImage().toPixelMap()
+            fun inkStart(rows: IntRange): Float {
+                val offset = (0 until columnWidth).first { offset ->
+                    val x = if (layoutDirection == LayoutDirection.Ltr) offset else pixels.width - 1 - offset
+                    rows.any { y -> pixels[x, y].red < 0.96f }
+                }
+                return offset.toFloat()
+            }
+            assertEquals(inkStart(rowHeight until pixels.height) - shift, inkStart(0 until rowHeight), 1f)
+        }
     }
 
     @Test fun popupContentChangesKeepTheSameInkAsAFreshMenu() {
@@ -2406,6 +2644,43 @@ class SampleNavigationBehaviorTest {
         awaitSampleHome()
         awaitDisplayed(previewButton)
         rule.onNode(tab and hasContentDescription("Home")).assertIsSelected()
+    }
+
+    @Test fun materialsEllipsisSeparatesItsCheckableRowAndAlignsTheActionIcons() {
+        awaitSampleHome()
+        rule.onNode(tab and hasContentDescription("Materials")).performClick()
+        awaitDisplayed(hasText("Regular Small"))
+        val anchor = hasContentDescription("Example menu") and hasClickAction()
+        rule.onNode(hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
+            .performScrollToNode(anchor)
+        awaitDisplayed(anchor).performTouchInput { click() }
+
+        val inPopup = hasAnyAncestor(isPopup())
+        val popupRow = inPopup and hasClickAction()
+        val separate = awaitDisplayed(popupRow and hasText("Separate Actions")).assertIsNotSelected()
+        val like = awaitDisplayed(popupRow and hasText("Like"))
+        like.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
+        awaitDisplayed(popupRow and hasText("Reset"))
+        fun titleLeft(title: String) = rule.onNode(inPopup and hasText(title), useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.left
+
+        val titleInset = with(rule.density) {
+            val leadingInset = 16.dp.roundToPx()
+            val checkAndGap = 20.dp.roundToPx() + 2.dp.roundToPx()
+            val iconAndGap = 20.dp.roundToPx() + 12.dp.roundToPx()
+            (leadingInset + checkAndGap + iconAndGap).toFloat()
+        }
+        assertEquals(titleInset, titleLeft("Separate Actions") - separate.fetchSemanticsNode().boundsInRoot.left, 1f)
+        assertEquals(titleLeft("Like"), titleLeft("Separate Actions"), 1f)
+        assertEquals(titleLeft("Like"), titleLeft("Reset"), 1f)
+        val rowGap = like.fetchSemanticsNode().boundsInRoot.top - separate.fetchSemanticsNode().boundsInRoot.bottom
+        assertEquals(with(rule.density) { 12.dp.roundToPx().toFloat() }, rowGap, 1f)
+
+        separate.performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty() }
+        awaitDisplayed(anchor).performTouchInput { click() }
+        awaitDisplayed(popupRow and hasText("Merge Actions")).assertIsSelected()
+        assertEquals(titleLeft("Like"), titleLeft("Merge Actions"), 1f)
     }
 
     @Test fun sampleLaunchesAndNavigatesWithItsRealAssets() {

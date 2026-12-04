@@ -686,6 +686,8 @@ fun GlasmioMenu(
     morphFromAnchor: Boolean = true,
     viewportBounds: Rect? = null,
     anchorEnabled: Boolean = true,
+    separatorCount: Int = 0,
+    reserveCheckmarkSpace: Boolean = false,
     content: @Composable ColumnScope.(LayerBackdrop, close: () -> Unit) -> Unit,
 ) {
     var anchorSize by remember { mutableStateOf(IntSize.Zero) }
@@ -916,7 +918,7 @@ fun GlasmioMenu(
         }
         if (popupAlive && (anchorSize != IntSize.Zero || externalAnchorBounds != null)) {
             val viewport = menuSafeViewport(viewportBounds)
-            val requestedHeight = heightOverride ?: with(density) { paddedMenuHeight(44.dp.roundToPx() * itemCount) }
+            val requestedHeight = heightOverride ?: with(density) { paddedMenuHeight(44.dp.roundToPx() * itemCount + MenuSeparatorHeight.roundToPx() * separatorCount) }
             val menuHeight = minOf(requestedHeight, with(density) { viewport.height.toDp() })
             val resolvedMenuWidth = minOf(menuWidth, with(density) { viewport.width.toDp() })
             val targetMenuHeightPx = with(density) { menuHeight.roundToPx() }
@@ -1052,7 +1054,11 @@ fun GlasmioMenu(
                             }
                         },
                     ) {
+                        val columns = LocalMenuItemColumns.current
                         CompositionLocalProvider(
+                            LocalMenuItemColumns provides if (reserveCheckmarkSpace) {
+                                MenuItemColumns(checks = true, icons = columns?.icons ?: true)
+                            } else columns,
                             LocalIosPopupMenuInteractive provides expanded,
                             LocalMenuBackdropHost provides menuBackdropHost,
                         ) {
