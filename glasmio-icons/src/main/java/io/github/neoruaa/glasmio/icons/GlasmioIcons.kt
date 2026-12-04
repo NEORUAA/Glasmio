@@ -12,13 +12,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -153,9 +158,25 @@ internal fun GlasmioResolvedIcon(
     tint: Color,
     size: Dp,
     mirrored: Boolean,
+    alignInkToStart: Boolean,
 ) {
+    val ink = if (alignInkToStart) remember(vector) {
+        // The fallback checkmark is a single filled path with padding in its viewport.
+        val path = vector.root.singleOrNull() as? VectorPath
+        path?.let { PathParser().addPathNodes(it.pathData).toPath().getBounds() }
+    } else null
+    val inkAlignment = if (ink != null) Modifier.drawWithContent {
+        val aspect = vector.defaultWidth.value / vector.defaultHeight.value
+        val drawnWidth = minOf(this.size.width, this.size.height * aspect)
+        val scale = drawnWidth / vector.viewportWidth
+        val inkCenter = center.x + (ink.center.x - vector.viewportWidth / 2f) * scale
+        translate(left = symbolInkCenterX(ink.width * scale, alignInkToStart) - inkCenter) {
+            this@drawWithContent.drawContent()
+        }
+    } else Modifier
     Icon(vector, contentDescription,
-        modifier.size(size).then(if (mirrored && !vector.autoMirror) Modifier.scale(-1f, 1f) else Modifier), tint)
+        modifier.size(size).then(inkAlignment)
+            .then(if (mirrored && !vector.autoMirror) Modifier.scale(-1f, 1f) else Modifier), tint)
 }
 
 @Composable

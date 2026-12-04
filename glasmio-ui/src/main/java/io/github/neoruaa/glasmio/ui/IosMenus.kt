@@ -73,9 +73,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -89,6 +91,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -122,10 +127,38 @@ import kotlin.coroutines.resume
 
 internal val LocalMenuItemColumns = staticCompositionLocalOf<MenuItemColumns?> { null }
 
+internal val MenuItemHorizontalInset = 16.dp
+internal val MenuItemIconSize = 20.dp
+internal val MenuItemCheckWidth = 20.dp
+internal val MenuItemCheckSpacing = 2.dp
+internal data class MenuLabelStyle(val textStyle: TextStyle, val strokeEm: Float = 0f)
+
+internal val LocalMenuItemTitleStyle = compositionLocalOf<MenuLabelStyle?> { null }
+
+@Composable
+internal fun MenuLabel(text: String, style: MenuLabelStyle, color: Color, maxLines: Int = 1) {
+    val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
+    Text(
+        text,
+        modifier = Modifier.drawWithContent {
+            drawContent()
+            if (style.strokeEm > 0f) layout.value?.let { result ->
+                val width = result.layoutInput.style.fontSize.toPx() * style.strokeEm
+                drawText(result, color = color, drawStyle = Stroke(width = width, join = StrokeJoin.Round))
+            }
+        },
+        style = style.textStyle,
+        color = color,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { layout.value = it },
+    )
+}
+
 internal fun Modifier.menuSelection(checked: Boolean?): Modifier =
     if (checked == null) this else semantics { selected = checked }
 
-private val MenuActionCheckSize = 15.dp
+internal val MenuActionCheckSize = 15.dp
 private val MenuActionCheckSpacing = 4.dp
 internal val MenuActionCheckWidth = MenuActionCheckSize + MenuActionCheckSpacing
 
@@ -1232,7 +1265,8 @@ fun <T> GlasmioPopUpButton(
                         onSelected(item)
                         close()
                     },
-                    systemName = if (item == selected) "checkmark" else null,
+                    checked = item == selected,
+                    reserveIconSpace = false,
                     backdrop = childBackdrop,
                 )
             }
@@ -1240,7 +1274,10 @@ fun <T> GlasmioPopUpButton(
     }
 }
 
-/** [rowHeight] overrides the complete row height, including subtitle or explicit title lines. */
+/**
+ * [rowHeight] overrides the complete row height, including subtitle or explicit title lines.
+ * Without [systemName], the title starts at the icon inset unless [reserveIconSpace] is set.
+ */
 @Composable
 fun GlasmioMenuItem(
     title: String,
@@ -1254,11 +1291,13 @@ fun GlasmioMenuItem(
     fontWeight: FontWeight? = null,
     subtitle: String? = null,
     rowHeight: androidx.compose.ui.unit.Dp? = null,
+    reserveIconSpace: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     GlasmioMenuItem(
         title = title,
         onClick = onClick,
+        checked = null,
         modifier = modifier,
         systemName = systemName,
         destructive = destructive,
@@ -1268,7 +1307,7 @@ fun GlasmioMenuItem(
         fontWeight = fontWeight,
         subtitle = subtitle,
         rowHeight = rowHeight,
-        icon = null,
+        reserveIconSpace = reserveIconSpace,
         trailing = trailing,
     )
 }
@@ -1322,6 +1361,7 @@ fun GlasmioMenuItem(
     subtitle: String? = null,
     rowHeight: androidx.compose.ui.unit.Dp? = null,
     icon: (@Composable () -> Unit)? = null,
+    reserveIconSpace: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
@@ -1346,32 +1386,42 @@ fun GlasmioMenuItem(
                     Modifier
                 },
             )
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = MenuItemHorizontalInset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val columns = LocalMenuItemColumns.current
         if (checked != null || columns?.checks == true) {
-            Box(Modifier.width(18.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-                if (checked == true) SfIcon("checkmark", null, size = 15.dp, tint = LocalGlassColors.current.content)
+            Box(Modifier.width(MenuItemCheckWidth).clearAndSetSemantics {}, contentAlignment = Alignment.CenterStart) {
+                if (checked == true) SfLeadingCheckmark(
+                    size = 12.dp, weight = FontWeight.Bold, tint = LocalGlassColors.current.content,
+                    modifier = Modifier.offset(x = (-1).dp),
+                )
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(MenuItemCheckSpacing))
         }
-        if (columns?.icons != false) {
-            Box(Modifier.width(20.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+        if (columns?.icons != false && (reserveIconSpace || icon != null || systemName != null)) {
+            Box(Modifier.width(MenuItemIconSize).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
                 if (icon != null) {
                     icon()
                 } else if (systemName != null) {
-                    SfIcon(systemName, null, size = 20.dp, tint = iconTint ?: if (destructive) LocalGlassColors.current.destructive else LocalGlassColors.current.content)
+                    SfIcon(systemName, null, size = MenuItemIconSize, tint = iconTint ?: if (destructive) LocalGlassColors.current.destructive else LocalGlassColors.current.content)
                 }
             }
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(
-                title, style = IosTypography.body,
-                fontWeight = fontWeight, maxLines = if ('\n' in title) 2 else 1, overflow = TextOverflow.Ellipsis,
-                color = if (destructive) LocalGlassColors.current.destructive else LocalGlassColors.current.content,
-            )
+            val titleStyle = LocalMenuItemTitleStyle.current
+            val titleColor = if (destructive) LocalGlassColors.current.destructive else LocalGlassColors.current.content
+            val maxLines = if ('\n' in title) 2 else 1
+            if (titleStyle == null) {
+                Text(title, style = IosTypography.body, fontWeight = fontWeight, maxLines = maxLines,
+                    overflow = TextOverflow.Ellipsis, color = titleColor)
+            } else {
+                val labelStyle = if (fontWeight == null) titleStyle else {
+                    titleStyle.copy(textStyle = titleStyle.textStyle.copy(fontWeight = fontWeight))
+                }
+                MenuLabel(title, labelStyle, titleColor, maxLines)
+            }
             subtitle?.let {
                 Text(
                     it, style = MaterialTheme.typography.bodySmall,

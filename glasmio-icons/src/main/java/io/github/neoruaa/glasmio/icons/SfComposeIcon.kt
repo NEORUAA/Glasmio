@@ -155,6 +155,7 @@ internal fun SfComposeIcon(
     inkHeightPx: Float?,
     fitToSlot: Boolean,
     nativeBounds: Rect?,
+    alignInkToStart: Boolean,
 ) {
     SFSymbol(
         symbol = glyph.symbol,
@@ -173,8 +174,9 @@ internal fun SfComposeIcon(
             // A supplied font is still the layout reference, including Android's pixel rounding.
             val widthEmPx = nativeBounds?.takeUnless { it.isEmpty }?.width()?.div(glyph.inkWidthEm) ?: (emSize * fit)
             val heightEmPx = nativeBounds?.takeUnless { it.isEmpty }?.height()?.div(glyph.inkHeightEm) ?: (emSize * fit)
+            val centerX = symbolInkCenterX(glyph.inkWidthEm * widthEmPx, alignInkToStart)
             withTransform({
-                translate(-glyph.inkCenterOffsetXEm * widthEmPx, -glyph.inkCenterOffsetYEm * heightEmPx)
+                translate(centerX - center.x - glyph.inkCenterOffsetXEm * widthEmPx, -glyph.inkCenterOffsetYEm * heightEmPx)
                 scale(widthEmPx / size.height, heightEmPx / size.height, center)
             }) { this@drawWithContent.drawContent() }
         },
