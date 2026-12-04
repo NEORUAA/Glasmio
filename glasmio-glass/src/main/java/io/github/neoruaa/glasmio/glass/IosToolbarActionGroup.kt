@@ -645,6 +645,7 @@ fun GlasmioToolbarActionHost(
                     pressProgressState = press,
                     pressOverlay = { group.drawPressHighlight(this, run) },
                     sampledPressHighlight = { group.sampledPressHighlight(run) },
+                    fusePressOverlayIntoCompletion = true,
                     layerBlock = {
                         group.applyTransform(this, group.bounds(run), group.pressTransform(run.first()))
                     },

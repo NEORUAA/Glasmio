@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.layout
@@ -5146,8 +5147,19 @@ half4 main(half4 src, half4 dst) {
                 adaptiveColorScheme = false, reduceTransparency = opaque.value)) {
                 CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
                     GlasmioBackdropHost(
+                        sampledContentClipped = true,
                         modifier = Modifier.size(300.dp, 160.dp).testTag("toolbar-separation-scene"),
-                        sampledContent = { Box(Modifier.fillMaxSize().background(background)) },
+                        sampledContent = {
+                            Canvas(Modifier.fillMaxSize()) {
+                                drawRect(background)
+                                if (drivenByStyle.value) {
+                                    drawLine(Color(0xFF7188BC), Offset(size.width * .42f, 0f),
+                                        Offset(size.width * .58f, size.height), strokeWidth = 2.dp.toPx())
+                                    drawRect(Color(0xFF4C5290), Offset(size.width * .61f, 0f),
+                                        Size(size.width * .39f, size.height))
+                                }
+                            }
+                        },
                         overlayContent = {
                             GlasmioToolbarActionGroup(Modifier.align(Alignment.Center),
                                 style = if (separated.value) GlasmioToolbarActionStyle.Separated
@@ -5220,6 +5232,19 @@ half4 main(half4 src, half4 dst) {
             val initial = scene.captureToImage().toPixelMap()
             val initialBounds = (0..2).map { compose.onNodeWithTag("separation-action-$it")
                 .fetchSemanticsNode().boundsInRoot }
+            val centerAction = compose.onNodeWithTag("separation-action-1")
+            fun captureHeldToolbar(): PixelMap {
+                centerAction.performTouchInput { down(center) }
+                return try {
+                    compose.mainClock.advanceTimeBy(700)
+                    compose.waitForIdle()
+                    scene.captureToImage().toPixelMap()
+                } finally {
+                    centerAction.performTouchInput { cancel() }
+                    compose.mainClock.advanceTimeBy(700)
+                }
+            }
+            val initialHeld = captureHeldToolbar()
             compose.runOnIdle { separated.value = true }
             compose.mainClock.advanceTimeBy(160)
             val intermediate = scene.captureToImage().toPixelMap()
@@ -5256,6 +5281,31 @@ half4 main(half4 src, half4 dst) {
             }
             assertTrue("Rapid retargeting and independent clicks must return to the original merged material",
                 roundTripError / (initial.width * initial.height) < 2.0 / 255.0)
+
+            val restoredHeld = captureHeldToolbar()
+            val sceneBounds = scene.fetchSemanticsNode().boundsInRoot
+            val toolbar = Rect(initialBounds.first().topLeft, initialBounds.last().bottomRight)
+                .translate(-sceneBounds.topLeft)
+            var pressChange = 0.0
+            var heldError = 0.0
+            for (y in toolbar.top.roundToInt() until toolbar.bottom.roundToInt()) {
+                for (x in toolbar.left.roundToInt() until toolbar.right.roundToInt()) {
+                    pressChange += error(initialHeld[x, y], initial[x, y])
+                    heldError += error(initialHeld[x, y], restoredHeld[x, y])
+                }
+            }
+            val area = toolbar.width * toolbar.height
+            assertTrue("The test must capture an active press", pressChange / area > 1.0 / 255.0)
+            assertTrue("The remerged toolbar must use the same held contour as the initial toolbar",
+                heldError / area < 2.0 / 255.0)
+            initialBounds.zipWithNext().forEach { (left, right) ->
+                val gap = ((left.right + right.left) * .5f - sceneBounds.left).roundToInt()
+                val top = (toolbar.top + toolbar.height * .25f).roundToInt()
+                val bottom = (toolbar.bottom - toolbar.height * .25f).roundToInt()
+                val seamError = (top until bottom).sumOf { y -> error(initialHeld[gap, y], restoredHeld[gap, y]).toDouble() }
+                assertTrue("The held glass must be continuous between adjacent actions",
+                    seamError / (bottom - top) < 3.0 / 255.0)
+            }
         } finally {
             compose.mainClock.autoAdvance = true
         }

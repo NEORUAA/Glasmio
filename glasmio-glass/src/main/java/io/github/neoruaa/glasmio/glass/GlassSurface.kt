@@ -787,7 +787,7 @@ internal fun Modifier.navigationGlassBackgroundResolved(
         if (eligible) navigationGlassCaptureScale(minDimension / density.density) else 1f
     }
     val sampledPressRenderer = if (isRuntimeShaderSupported() && Build.VERSION.SDK_INT < 36 && sampledPressHighlight != null) PressHighlightRenderer() else null
-    // Only the shared bottom base opts in: it has no child content before its press overlay.
+    // Shared material hosts can fold the glow into their contour before drawing the icons.
     val canFusePressOverlay = fusePressOverlayIntoCompletion && Build.VERSION.SDK_INT >= 36 &&
         sampledPressHighlight != null && pressOverlay != null && nativeRecipe != null &&
         !appearance.reduceTransparency && surfaceOverlay == null && backgroundOverlay == null
