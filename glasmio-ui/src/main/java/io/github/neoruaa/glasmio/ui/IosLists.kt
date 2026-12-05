@@ -60,7 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 
 private val GroupedListRadius = 26.dp
-private val RegularListRowHeight = 48.dp
+private val RegularListRowHeight = 52.dp
 private val GroupedListShape = ContinuousRoundedRectangle(GroupedListRadius)
 private val LocalGroupedListCoordinates = staticCompositionLocalOf<State<LayoutCoordinates?>?> { null }
 
@@ -255,7 +255,7 @@ fun GlasmioListRowText(
     )
 }
 
-/** A 48dp regular row or a 64dp minimum subtitle row that grows with its description. */
+/** A 52dp regular row or a 68dp minimum subtitle row that grows with its description. */
 @Composable
 fun GlasmioListRow(
     title: String,
@@ -345,12 +345,12 @@ fun GlasmioListRow(
         }
         Row(
             Modifier.weight(1f)
-                .then(if (subtitleContent == null) Modifier.fillMaxHeight() else Modifier.heightIn(min = 64.dp))
+                .then(if (subtitleContent == null) Modifier.fillMaxHeight() else Modifier.heightIn(min = 68.dp))
                 .glasmioGroupedListSeparator(colors.separator, visible = showTopSeparator)
                 .alpha(if (enabled) 1f else 0.4f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f).padding(vertical = if (subtitleContent == null) 0.dp else 10.dp)) {
+            Column(Modifier.weight(1f).padding(vertical = if (subtitleContent == null) 0.dp else 12.dp)) {
                 titleContent()
                 subtitleContent?.invoke()
             }

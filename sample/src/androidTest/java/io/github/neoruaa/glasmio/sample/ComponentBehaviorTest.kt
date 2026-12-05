@@ -1406,8 +1406,8 @@ class ComponentBehaviorTest {
                     subtitle = description, onClick = { clicks++ })
             }
         }
-        rule.onNodeWithTag("plain-row").assertHeightIsEqualTo(48.dp)
-        rule.onNodeWithTag("short-row").assertHeightIsEqualTo(64.dp)
+        rule.onNodeWithTag("plain-row").assertHeightIsEqualTo(52.dp)
+        rule.onNodeWithTag("short-row").assertHeightIsEqualTo(68.dp)
         val row = rule.onNodeWithTag("wrap-row")
         val subtitle = rule.onNodeWithText(description, useUnmergedTree = true)
         val layouts = mutableListOf<TextLayoutResult>()
@@ -1417,7 +1417,7 @@ class ComponentBehaviorTest {
         assertFalse(layout.hasVisualOverflow)
         assertEquals(description.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
         val bounds = row.fetchSemanticsNode().boundsInRoot
-        assertTrue(bounds.height > with(rule.density) { 64.dp.toPx() })
+        assertTrue(bounds.height > with(rule.density) { 68.dp.toPx() })
         assertTrue(subtitle.fetchSemanticsNode().boundsInRoot.bottom < bounds.bottom)
         row.performTouchInput { click(bottomCenter - Offset(0f, 2f)) }
         rule.runOnIdle { assertEquals(1, clicks) }
@@ -2101,7 +2101,7 @@ class ComponentBehaviorTest {
             }
         }
         val fixture = rule.onNodeWithTag("checkmark-divider")
-        val rowHeight = with(rule.density) { 40.dp.roundToPx() }
+        val rowHeight = with(rule.density) { 44.dp.roundToPx() }
         val columnWidth = with(rule.density) { 34.dp.roundToPx() }
         val shift = with(rule.density) { 1.dp.roundToPx() }
         for (layoutDirection in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
