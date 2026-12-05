@@ -72,9 +72,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.LayerOutsets
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -88,6 +93,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
@@ -129,11 +135,14 @@ internal val LocalMenuItemColumns = staticCompositionLocalOf<MenuItemColumns?> {
 
 internal val MenuItemHorizontalInset = 16.dp
 internal val MenuItemIconSize = 20.dp
+internal val DefaultMenuItemHeight = 44.dp
 internal val MenuItemCheckWidth = 20.dp
 internal val MenuItemCheckSpacing = 2.dp
 internal data class MenuLabelStyle(val textStyle: TextStyle, val strokeEm: Float = 0f)
 
 internal val LocalMenuItemTitleStyle = compositionLocalOf<MenuLabelStyle?> { null }
+
+internal val LocalMenuItemLongPressEnabled = compositionLocalOf { false }
 
 @Composable
 internal fun MenuLabel(text: String, style: MenuLabelStyle, color: Color, maxLines: Int = 1) {
@@ -193,8 +202,29 @@ internal data class MenuSurfaceReveal(
     val cornerRadius: Dp,
     val contentWidth: Dp,
     val surfaceOutset: Dp,
+    val headingHeight: Dp,
+    val headingOffset: Dp,
 ) {
     val contentInset: Dp get() = 10.dp * progress
+
+    fun contentClip(menuShape: Shape): Shape = object : Shape {
+        override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = with(density) {
+            val menu = menuShape.createOutline(size, layoutDirection, density)
+            val inset = contentInset.roundToPx().toFloat()
+            val heading = Rect(
+                Offset(inset, inset + headingOffset.roundToPx()),
+                Size(contentWidth.roundToPx().toFloat(), headingHeight.roundToPx().toFloat()),
+            )
+            val visibleHeading = heading.intersect(Rect(Offset.Zero, size))
+            if (visibleHeading.isEmpty) return@with menu
+
+            // The heading already draws its own press shape. Keep the popup corners
+            // from masking it while still clipping the reveal to its measured viewport.
+            val headingPath = Path().apply { addRect(visibleHeading) }
+            val menuPath = Path().apply { addOutline(menu) }
+            Outline.Generic(Path.combine(PathOperation.Union, menuPath, headingPath))
+        }
+    }
 }
 
 internal val LocalMenuSurfaceReveal = compositionLocalOf<MenuSurfaceReveal?> { null }
@@ -427,7 +457,7 @@ fun GlasmioContextMenu(
     }
     val panelGesture = if (panelMotion != null && isInteractive) Modifier.menuPanelDrag(panelMotion) else Modifier
     val progress = animationProgress.coerceIn(0f, 1f)
-    val menuHeight = heightOverride ?: with(LocalDensity.current) { paddedMenuHeight(44.dp.roundToPx() * itemCount) }
+    val menuHeight = heightOverride ?: with(LocalDensity.current) { paddedMenuHeight(DefaultMenuItemHeight.roundToPx() * itemCount) }
     val radius = reveal?.cornerRadius ?: 34.dp
     var menuScreenOrigin by remember { mutableStateOf<Offset?>(null) }
     val menuShape = remember(radius) { ContinuousRoundedRectangle(radius) }
@@ -604,7 +634,8 @@ fun GlasmioContextMenu(
                         shadowAlpha = shadowAlpha,
                         layerBlock = menuLayerBlock,
                     )
-                    val contents = Modifier.clip(menuShape).padding(contentInset)
+                    val contentClip = remember(menuShape, reveal) { reveal?.contentClip(menuShape) ?: menuShape }
+                    val contents = Modifier.clip(contentClip).padding(contentInset)
                         .then(
                             if (reveal != null) Modifier.wrapContentWidth(androidx.compose.ui.AbsoluteAlignment.Left, unbounded = true)
                                 .width(reveal.contentWidth)
@@ -947,7 +978,7 @@ fun GlasmioMenu(
         }
         if (viewport != null && (anchorSize != IntSize.Zero || positionAnchorBounds != null)) {
             val requestedHeight = heightOverride ?: with(density) {
-                paddedMenuHeight(44.dp.roundToPx() * itemCount + MenuSeparatorHeight.roundToPx() * separatorCount)
+                paddedMenuHeight(DefaultMenuItemHeight.roundToPx() * itemCount + MenuSeparatorHeight.roundToPx() * separatorCount)
             }
             val menuHeight = minOf(requestedHeight, with(density) { viewport.height.toDp() })
             val resolvedMenuWidth = minOf(menuWidth, with(density) { viewport.width.toDp() })
@@ -1066,29 +1097,28 @@ fun GlasmioMenu(
                 }
                 // The overshoot margin is invisible window area; treat taps there like
                 // outside taps (dismiss) instead of letting them vanish into the window.
-                Box(
-                    Modifier
-                        .then(if (resolvedFullScreen) Modifier.fillMaxSize() else Modifier),
-                    contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft,
+                ProvideMenuDragTargets(
+                    drag = sourceAnchor.dragSelection,
+                    isReady = {
+                        expanded && if (usesMorph) {
+                            sourceAnchor.isAcquired && liquidMotion.initialized &&
+                                liquidMotion.frame.contentProgress >= MenuDragReadyProgress
+                        } else {
+                            menuAlpha.value >= MenuDragReadyProgress
+                        }
+                    },
                 ) {
-                    // The dismiss target is a sibling so it never merges submenu pane semantics.
                     Box(
-                        Modifier.matchParentSize().clickable(
-                            interactionSource = null,
-                            indication = null,
-                        ) { dismissPopup() },
-                    )
-                    ProvideMenuDragTargets(
-                        drag = sourceAnchor.dragSelection,
-                        isReady = {
-                            expanded && if (usesMorph) {
-                                sourceAnchor.isAcquired && liquidMotion.initialized &&
-                                    liquidMotion.frame.contentProgress >= MenuDragReadyProgress
-                            } else {
-                                menuAlpha.value >= MenuDragReadyProgress
-                            }
-                        },
+                        if (resolvedFullScreen) Modifier.fillMaxSize().menuLongPressGestures() else Modifier,
+                        contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft,
                     ) {
+                        // The dismiss target is a sibling so it never merges submenu pane semantics.
+                        Box(
+                            Modifier.matchParentSize().clickable(
+                                interactionSource = null,
+                                indication = null,
+                            ) { dismissPopup() },
+                        )
                         val columns = LocalMenuItemColumns.current
                         CompositionLocalProvider(
                             LocalIosPopupMenuInteractive provides expanded,
@@ -1407,28 +1437,31 @@ fun GlasmioMenuItem(
     reserveIconSpace: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val scope = rememberCoroutineScope()
     val interactive = LocalIosPopupMenuInteractive.current
-    val highlight = remember(scope) { InteractiveHighlight(scope) }
+    val longPressEnabled = LocalMenuItemLongPressEnabled.current
+    val highlight = rememberMenuItemHighlight()
+    val clickModifier = if (interactive && enabled) {
+        val click = Modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
+        if (!longPressEnabled) click.then(highlight.gestureModifier)
+        else {
+            val longClick = {
+                highlight.endPress()
+                onClick()
+            }
+            click.semantics { onLongClick { longClick(); true } }.menuLongPressTarget(highlight, longClick)
+        }
+    } else Modifier
     Row(
         modifier
             .fillMaxWidth()
-            .height(rowHeight ?: menuItemHeight(44.dp, title, subtitle))
+            .height(rowHeight ?: menuItemHeight(DefaultMenuItemHeight, title, subtitle))
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .semantics(mergeDescendants = true) {
                 if (!enabled) disabled()
                 if (checked != null) selected = checked
             }
             .menuDragTarget(interactive && enabled, onClick, Capsule()) { highlight.pressProgress }
-            .then(
-                if (interactive && enabled) {
-                    Modifier
-                        .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
-                        .then(highlight.gestureModifier)
-                } else {
-                    Modifier
-                },
-            )
+            .then(clickModifier)
             .padding(horizontal = MenuItemHorizontalInset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1488,7 +1521,7 @@ internal fun Density.paddedMenuHeight(contentHeightPx: Int): Dp =
 internal fun menuContentHeight(
     rowHeights: List<androidx.compose.ui.unit.Dp>,
     separatorCount: Int,
-    separatorHeight: androidx.compose.ui.unit.Dp = 12.dp,
+    separatorHeight: androidx.compose.ui.unit.Dp = MenuSeparatorHeight,
 ): androidx.compose.ui.unit.Dp =
     20.dp + rowHeights.fold(0.dp) { total, height -> total + height } + separatorHeight * separatorCount
 

@@ -65,7 +65,11 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
@@ -171,6 +175,7 @@ import io.github.neoruaa.glasmio.glass.nativeNavigationGlassFilter
 import io.github.neoruaa.glasmio.glass.rememberNavigationInnerShadows
 import io.github.neoruaa.glasmio.glass.GlasmioMenuAnchorState
 import io.github.neoruaa.glasmio.glass.GlasmioToolbarContactRow
+import io.github.neoruaa.glasmio.glass.InteractiveHighlight
 import io.github.neoruaa.glasmio.glass.GlasmioToolbarActionGroup
 import io.github.neoruaa.glasmio.glass.GlasmioToolbarActionStyle
 import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
@@ -181,6 +186,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -4479,6 +4486,7 @@ half4 main(half4 src, half4 dst) {
     fun roundPressWashTracksAStretchedButtonWithoutChangingTheRadialLight() {
         org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 33)
         val round = mutableStateOf(false)
+        val useWideWash = mutableStateOf(false)
         compose.setContent {
             val shader = remember { android.graphics.RuntimeShader(
                 io.github.neoruaa.glasmio.glass.NativePressGlowFunctions + io.github.neoruaa.glasmio.glass.PressMaskMain,
@@ -4486,8 +4494,9 @@ half4 main(half4 src, half4 dst) {
             val paint = remember(shader) { android.graphics.Paint().apply { this.shader = shader } }
             Canvas(Modifier.size(120.dp, 72.dp).testTag("stretched-press-wash")) {
                 val bounds = Rect(size.width * .1f, size.height * .15f, size.width * .9f, size.height * .85f)
+                val wash = LiquidContactCapsule(size, Rect(Offset.Zero, size)).takeIf { useWideWash.value }
                 io.github.neoruaa.glasmio.glass.configureNativePressGlow(shader, 1f, bounds.center, bounds,
-                    density, true, null, false, null, false, 0f, roundBounds = round.value)
+                    density, true, null, false, null, false, 0f, roundBounds = round.value, washCapsule = wash)
                 drawContext.canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
             }
         }
@@ -4501,6 +4510,117 @@ half4 main(half4 src, half4 dst) {
         assertTrue(ellipse[cornerX, cornerY].red < .01f)
         assertTrue(ellipse[(ellipse.width * .18f).toInt(), ellipse.height / 2].red > .9f)
         assertEquals(rectangle[cornerX, cornerY].green, ellipse[cornerX, cornerY].green, .01f)
+        compose.runOnIdle { useWideWash.value = true }
+        val wide = node.captureToImage().toPixelMap()
+        val outsideSource = (wide.width * .06f).toInt()
+        val centerY = wide.height / 2
+        assertTrue(ellipse[outsideSource, centerY].red < .01f)
+        assertTrue(wide[outsideSource, centerY].red > .9f)
+        assertTrue(wide[outsideSource, (wide.height * .06f).toInt()].red < .01f)
+        assertEquals(ellipse[outsideSource, centerY].green, wide[outsideSource, centerY].green, .01f)
+    }
+
+    @Test
+    fun mergedContactToolbarSharesTheWashButKeepsTheLightAtTheHeldButton() {
+        val separated = mutableStateOf(false)
+        lateinit var contact: BottomControlContact
+        compose.setContent {
+            GlasmioTheme(appearance = GlassAppearance(reduceTransparency = true)) {
+                GlasmioToolbarContactRow {
+                    contact = requireNotNull(LocalBottomControlContact.current)
+                    GlasmioToolbarActionGroup(style = if (separated.value) GlasmioToolbarActionStyle.Separated
+                        else GlasmioToolbarActionStyle.Merged) {
+                        repeat(3) { index ->
+                            GlasmioIconButton(onClick = {}, modifier = Modifier.testTag("contact-action-$index"),
+                                style = GlassSurfaceStyle.Navigation) {}
+                        }
+                    }
+                    GlasmioIconButton(onClick = {}, modifier = Modifier.testTag("contact-action-3"),
+                        style = GlassSurfaceStyle.Navigation) {}
+                }
+            }
+        }
+        fun checkPress(index: Int, sharedWash: Boolean) {
+            val button = compose.onNodeWithTag("contact-action-$index")
+            val bounds = button.fetchSemanticsNode().boundsInRoot
+            val centers = (0..3).map { compose.onNodeWithTag("contact-action-$it").fetchSemanticsNode().boundsInRoot.center }
+            button.performTouchInput { down(center) }
+            try {
+                compose.runOnIdle {
+                    val sample = requireNotNull(contact.sampledPressHighlight(Offset.Zero))
+                    val coordinates = requireNotNull(contact.coordinates)
+                    assertTrue(sample.highlight.glowProgress > 0f)
+                    assertTrue(bounds.contains(coordinates.localToRoot(sample.bounds.center)))
+                    assertTrue(sample.roundBounds)
+                    if (sharedWash) {
+                        val wash = requireNotNull(sample.washCapsule).bounds
+                        val washInRoot = Rect(coordinates.localToRoot(wash.topLeft), coordinates.localToRoot(wash.bottomRight))
+                        assertTrue((0..2).all { washInRoot.contains(centers[it]) })
+                        assertFalse(washInRoot.contains(centers[3]))
+                    } else {
+                        assertNull(sample.washCapsule)
+                    }
+                }
+            } finally {
+                button.performTouchInput { cancel() }
+            }
+        }
+        checkPress(0, sharedWash = true)
+        checkPress(3, sharedWash = false)
+        compose.runOnIdle { separated.value = true }
+        checkPress(1, sharedWash = false)
+        compose.runOnIdle { separated.value = false }
+        checkPress(2, sharedWash = true)
+    }
+
+    @Test
+    fun submenuRevealKeepsThePressedHeadingInsideItsOwnContour() {
+        val viewport = Size(224f, 64f)
+        val density = Density(1f)
+        val direction = LayoutDirection.Ltr
+        val reveal = MenuSurfaceReveal(
+            progress = .2f,
+            cornerRadius = 32.dp,
+            contentWidth = 220.dp,
+            surfaceOutset = 8.dp,
+            headingHeight = 40.dp,
+            headingOffset = (-6).dp,
+        )
+        val menuShape = ContinuousRoundedRectangle(reveal.cornerRadius)
+        val viewportRegion = android.graphics.Region(0, 0, 224, 64)
+        fun region(outline: Outline, offset: Offset = Offset.Zero): android.graphics.Region {
+            val path = Path().apply { addOutline(outline); translate(offset) }
+            return android.graphics.Region().apply { setPath(path.asAndroidPath(), viewportRegion) }
+        }
+        val heading = region(com.kyant.shapes.Capsule().createOutline(Size(220f, 40f), direction, density), Offset(2f, -4f))
+        val oldClip = region(menuShape.createOutline(viewport, direction, density))
+        val newClip = region(reveal.contentClip(menuShape).createOutline(viewport, direction, density))
+        assertTrue(android.graphics.Region(heading).op(oldClip, android.graphics.Region.Op.DIFFERENCE))
+        assertFalse(android.graphics.Region(heading).op(newClip, android.graphics.Region.Op.DIFFERENCE))
+        assertFalse(newClip.contains(2, 62))
+    }
+
+    @Test
+    fun menuItemPressFadesToZeroWithoutReappearing() {
+        lateinit var highlight: InteractiveHighlight
+        compose.setContent { highlight = rememberMenuItemHighlight() }
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { highlight.startPress(Offset.Zero) }
+            compose.mainClock.advanceTimeBy(320)
+            compose.runOnIdle {
+                assertTrue(highlight.pressProgress > 0.9f)
+                highlight.endPress()
+            }
+            compose.mainClock.advanceTimeBy(64)
+            compose.runOnIdle { assertTrue(highlight.pressProgress > 0f) }
+            compose.mainClock.advanceTimeBy(144)
+            compose.runOnIdle { assertEquals(0f, highlight.pressProgress, 0f) }
+            compose.mainClock.advanceTimeBy(208)
+            compose.runOnIdle { assertEquals(0f, highlight.pressProgress, 0f) }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test

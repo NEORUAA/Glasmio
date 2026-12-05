@@ -1,5 +1,6 @@
 package io.github.neoruaa.glasmio.glass
 
+import androidx.annotation.RestrictTo
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.VectorConverter
@@ -61,6 +62,12 @@ class InteractiveHighlight(
         menuPress = null
     }
 
+    /** Stops opacity-only feedback on its first return to zero. */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    fun stopPressProgressAtRest() {
+        pressProgressAnimation.updateBounds(lowerBound = 0f)
+    }
+
     fun startPress(position: Offset) {
         isPressed = true
         pressCancelled = false
@@ -74,6 +81,7 @@ class InteractiveHighlight(
     }
 
     fun endPress() {
+        if (!isPressed) return
         isPressed = false
         if (!pressCancelled) animationScope.launch {
             launch { pressProgressAnimation.animateTo(0f, pressAnimationSpec?.invoke(false) ?: pressProgressAnimationSpec) }

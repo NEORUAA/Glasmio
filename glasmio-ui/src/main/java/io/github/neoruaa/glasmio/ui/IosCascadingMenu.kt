@@ -22,9 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.semantics.Role
-import androidx.compose.runtime.rememberCoroutineScope
 import com.kyant.capsule.ContinuousRoundedRectangle
-import io.github.neoruaa.glasmio.glass.InteractiveHighlight
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -100,6 +98,7 @@ private val SubmenuOpenGeometry = submenuSpring(dampingRatio = 0.85f, responseSe
 private val SubmenuCloseGeometry = submenuSpring(dampingRatio = 1f, responseSeconds = 0.40f)
 private val SubmenuOpenAppearance = submenuSpring(dampingRatio = 1f, responseSeconds = 0.20f)
 private val SubmenuCloseAppearance = submenuSpring(dampingRatio = 1f, responseSeconds = 0.50f)
+private const val SubmenuNavigationDelayMillis = 500L
 private val HeaderActionIconSpacing = 6.dp
 private val HeaderActionVerticalPadding = 8.dp
 private const val SubmenuExpandedLabelWeight = 500f
@@ -413,6 +412,7 @@ fun GlasmioCascadingMenu(
                 val popupOriginInHost = origin - hostWindowScreenOrigin
                 val p = geometry
                 val revealProgress = p.coerceIn(0f, 1f)
+                val childItemsInteractive = childExpanded && p > 0.95f
                 val selectedRowHeight = itemHeights[index]
                 val appearanceProgress = appearance.coerceIn(0f, 1f)
                 val onePixel = with(density) { 1.toDp() }
@@ -463,6 +463,8 @@ fun GlasmioCascadingMenu(
                         cornerRadius = 32.dp,
                         contentWidth = (targetWidth - 20.dp).coerceAtLeast(onePixel),
                         surfaceOutset = surfaceOutset,
+                        headingHeight = selectedRowHeight,
+                        headingOffset = headerOffset,
                     ),
                 ) {
                     GlasmioContextMenu(
@@ -477,7 +479,10 @@ fun GlasmioCascadingMenu(
                         highlightAlpha = appearanceProgress,
                         itemCount = selected.children.size + 1,
                     ) { childBackdrop ->
-                        CompositionLocalProvider(LocalMenuItemDragSelectionEnabled provides false) {
+                        CompositionLocalProvider(
+                            LocalMenuItemDragSelectionEnabled provides childItemsInteractive,
+                            LocalMenuItemAutoNavigationDelayMillis provides SubmenuNavigationDelayMillis,
+                        ) {
                             requireNotNull(submenuTriggers[index])(
                                 CascadingRow(
                                     item = selected,
@@ -504,7 +509,7 @@ fun GlasmioCascadingMenu(
                             GlasmioMenuSeparator(height = separatorHeight, horizontalInset = separatorInset)
                             CompositionLocalProvider(
                                 LocalIosPopupMenuInteractive provides (
-                                    LocalIosPopupMenuInteractive.current && childExpanded && p > 0.95f
+                                    LocalIosPopupMenuInteractive.current && childItemsInteractive
                                 ),
                             ) {
                                 selected.children.forEach { item ->
@@ -577,7 +582,7 @@ fun GlasmioCascadingMenu(
                 } else CompositionLocalProvider(
                     LocalMenuItemColumns provides columns,
                     LocalIosPopupMenuInteractive provides parentInteractive,
-                    LocalMenuItemAutoNavigationDelayMillis provides if (trigger != null) 500L else null,
+                    LocalMenuItemAutoNavigationDelayMillis provides SubmenuNavigationDelayMillis.takeIf { trigger != null },
                 ) {
                     val row = CascadingRow(
                         item = item,
@@ -605,7 +610,10 @@ fun GlasmioCascadingMenu(
 
 @Composable
 private fun CascadingMenuRow(row: CascadingRow) {
-    CompositionLocalProvider(LocalMenuItemTitleStyle provides row.titleStyle) {
+    CompositionLocalProvider(
+        LocalMenuItemTitleStyle provides row.titleStyle,
+        LocalMenuItemLongPressEnabled provides (row.disclosureDescription != null),
+    ) {
         GlasmioMenuItem(
             title = row.item.title,
             onClick = row.onClick,
@@ -764,8 +772,7 @@ private fun MenuHeaderAction(
     onClick: () -> Unit,
 ) {
     val colors = LocalGlassColors.current
-    val scope = rememberCoroutineScope()
-    val highlight = remember(scope) { InteractiveHighlight(scope) }
+    val highlight = rememberMenuItemHighlight()
     val shape = ContinuousRoundedRectangle(34.dp - 10.dp)
     Column(
         modifier.fillMaxHeight().clip(shape).menuSelection(action.checked)

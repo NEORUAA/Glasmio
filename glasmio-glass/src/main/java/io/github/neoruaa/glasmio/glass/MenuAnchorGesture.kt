@@ -33,6 +33,7 @@ class GlasmioMenuDragSelection internal constructor() {
         private set
 
     var onRelease: ((Offset) -> Unit)? = null
+    var onPositionChanged: ((Offset?) -> Unit)? = null
 
     fun acquire(token: Any, origin: Offset): Boolean {
         if (owner != null) return false
@@ -44,6 +45,7 @@ class GlasmioMenuDragSelection internal constructor() {
     fun move(token: Any, position: Offset) {
         if (owner !== token) return
         this.position = position
+        onPositionChanged?.invoke(position)
     }
 
     fun finish(token: Any, position: Offset? = null) {
@@ -53,6 +55,7 @@ class GlasmioMenuDragSelection internal constructor() {
         this.position = null
         origin = null
         if (wasDragging && position != null) onRelease?.invoke(position)
+        if (wasDragging) onPositionChanged?.invoke(null)
     }
 }
 
