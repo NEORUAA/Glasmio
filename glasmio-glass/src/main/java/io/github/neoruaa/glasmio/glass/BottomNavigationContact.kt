@@ -3,6 +3,7 @@ package io.github.neoruaa.glasmio.glass
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.icons.*
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -13,6 +14,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +67,38 @@ fun BottomNavigationContact(
     modifier: Modifier = Modifier,
     mergedProgress: State<Float>? = null,
     content: @Composable RowScope.() -> Unit,
+) = NavigationContactContainer(backdrop, modifier, mergedProgress) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = content)
+}
+
+/** Keeps adjacent toolbar controls in the same contact surface as they press and drag. */
+@Composable
+fun GlasmioToolbarContactRow(
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop = LocalGlassBackdrop.current,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val currentContent by rememberUpdatedState(content)
+    val row = remember {
+        movableContentOf<Modifier> { rowModifier ->
+            Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically, content = currentContent)
+        }
+    }
+    if (enabled) {
+        NavigationContactContainer(backdrop, modifier, mergedProgress = null) { row(Modifier) }
+    } else {
+        CompositionLocalProvider(LocalBottomControlContact provides null) { row(modifier) }
+    }
+}
+
+@Composable
+private fun NavigationContactContainer(
+    backdrop: Backdrop,
+    modifier: Modifier,
+    mergedProgress: State<Float>?,
+    content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val renderedSurface = remember { mutableStateOf<BottomContactSurface?>(null) }
@@ -223,9 +257,7 @@ fun BottomNavigationContact(
             }
         }
         ProvideGlassMaterialContext(materialContext) {
-            CompositionLocalProvider(LocalBottomControlContact provides contact) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = content)
-            }
+            CompositionLocalProvider(LocalBottomControlContact provides contact, content = content)
         }
     }
 }
@@ -317,6 +349,15 @@ class BottomControlContactMember(
     val connected: Boolean get() = contact.connected.value
     val sharesSurface: Boolean get() = contact.hasSurface.value
 
+    internal var groupCapsules: (() -> List<LiquidContactCapsule>)? = null
+
+    internal fun surfaceCapsules(): List<LiquidContactCapsule> {
+        val origin = bounds?.topLeft ?: return emptyList()
+        if (!active.value()) return emptyList()
+        return groupCapsules?.invoke()?.map { it.copy(bounds = it.bounds.translate(origin)) }
+            ?: listOfNotNull(capsule())
+    }
+
     fun capsule(): LiquidContactCapsule? = if (!active.value()) null else bounds?.let {
         // A resizing source can advance before its global layout registration. Keep
         // that current source rectangle independent of the actual press transform.
@@ -391,6 +432,7 @@ class BottomControlContact(
     internal var mergedProgress: State<Float>? by mutableStateOf(null)
     private var cachedFirst: LiquidContactCapsule? = null
     private var cachedSecond: LiquidContactCapsule? = null
+    private var cachedAdditional = emptyList<LiquidContactCapsule>()
     private var cachedRefractionBand = Float.NaN
     private var cachedNativeSmoothness: Float? = null
     private var cachedContactShape: LiquidContactShape? = null
@@ -419,29 +461,23 @@ class BottomControlContact(
     }
 
     private fun createSurface(): BottomContactSurface? {
-        var first: LiquidContactCapsule? = null
-        var second: LiquidContactCapsule? = null
         val progress = mergedProgress?.value?.coerceIn(0f, 1f)
-        for (member in members) {
-            val capsule = member.capsule() ?: continue
-            if (first == null) first = capsule
-            else if (second == null) second = capsule
-            else return null
-        }
-        val firstCapsule = first ?: return null
-        val secondCapsule = second
+        val capsules = members.flatMap { it.surfaceCapsules() }
+        val firstCapsule = capsules.firstOrNull() ?: return null
+        val secondCapsule = capsules.getOrNull(1)
         // The merged source has one contour. Its auxiliary gains contact curvature
         // continuously in the same morph transaction, without a separate delay.
         val nativeSmoothness = this.nativeSmoothness?.let { if (secondCapsule == null) it else it * (progress ?: 1f) }
         if (secondCapsule == null && nativeSmoothness == null) return null
         val bounds = Rect(
-            floor(minOf(firstCapsule.bounds.left, secondCapsule?.bounds?.left ?: firstCapsule.bounds.left)),
-            floor(minOf(firstCapsule.bounds.top, secondCapsule?.bounds?.top ?: firstCapsule.bounds.top)),
-            ceil(maxOf(firstCapsule.bounds.right, secondCapsule?.bounds?.right ?: firstCapsule.bounds.right)),
-            ceil(maxOf(firstCapsule.bounds.bottom, secondCapsule?.bounds?.bottom ?: firstCapsule.bounds.bottom)),
+            floor(capsules.minOf { it.bounds.left }),
+            floor(capsules.minOf { it.bounds.top }),
+            ceil(capsules.maxOf { it.bounds.right }),
+            ceil(capsules.maxOf { it.bounds.bottom }),
         )
         val localFirst = firstCapsule.copy(bounds = firstCapsule.bounds.translate(-bounds.topLeft))
         val localSecond = secondCapsule?.copy(bounds = secondCapsule.bounds.translate(-bounds.topLeft))
+        val additional = capsules.drop(2).map { it.copy(bounds = it.bounds.translate(-bounds.topLeft)) }
         // Both material passes share the exact same native contour and refraction field.
         // Callback rebinding or a common translation must not regenerate that contour.
         val scale = lensTransform.value?.scale ?: Offset(1f, 1f)
@@ -449,20 +485,25 @@ class BottomControlContact(
         val band = maximumRefractionHeight / minimumScale
         val shape = cachedContactShape.takeIf {
             localFirst == cachedFirst && localSecond == cachedSecond && band == cachedRefractionBand &&
-                nativeSmoothness == cachedNativeSmoothness
+                nativeSmoothness == cachedNativeSmoothness && additional == cachedAdditional
         } ?: run {
             // Refraction support changes with lens scale, but the immutable zero contour
             // only depends on capsule geometry and smoothness. Retain its lazy path.
             val native = cachedContactShape?.nativeUnion?.takeIf {
-                localFirst == cachedFirst && localSecond == cachedSecond && nativeSmoothness == cachedNativeSmoothness
-            } ?: nativeSmoothness?.let { NavigationNativeUnion.create(localFirst, localSecond, it, allowOffAxisDrag = true) }
+                localFirst == cachedFirst && localSecond == cachedSecond && nativeSmoothness == cachedNativeSmoothness &&
+                    additional == cachedAdditional
+            } ?: nativeSmoothness?.let {
+                if (additional.isEmpty()) NavigationNativeUnion.create(localFirst, localSecond, it, allowOffAxisDrag = true)
+                else NavigationNativeUnion.create(listOf(localFirst, requireNotNull(localSecond)) + additional, it, allowOffAxisDrag = true)
+            }
             if (native != null) LiquidContactShape(native.first, native.second ?: native.first, native.smoothness)
                 .withNativeUnion(native)
-            else localSecond?.let { liquidContactShape(localFirst, it, contactDistance, includeDisconnected = true)
+            else localSecond?.takeIf { additional.isEmpty() }?.let { liquidContactShape(localFirst, it, contactDistance, includeDisconnected = true)
                 as? LiquidContactShape }
         }?.withRefractionField(refractionField, band)?.also {
             cachedFirst = localFirst
             cachedSecond = localSecond
+            cachedAdditional = additional
             cachedRefractionBand = band
             cachedNativeSmoothness = nativeSmoothness
             cachedContactShape = it

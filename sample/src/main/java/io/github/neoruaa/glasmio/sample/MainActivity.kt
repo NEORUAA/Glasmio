@@ -1049,6 +1049,7 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 @Composable
 private fun MaterialsDemo(layout: SamplePageLayout, onOpen: (String) -> Unit) {
     var separated by rememberSaveable { mutableStateOf(false) }
+    var glassFusion by rememberSaveable { mutableStateOf(false) }
     var favorite by rememberSaveable { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     DemoList(layout) {
@@ -1113,9 +1114,12 @@ private fun MaterialsDemo(layout: SamplePageLayout, onOpen: (String) -> Unit) {
                         GlasmioListRow("Separate Actions", showTopSeparator = false, trailing = {
                             GlasmioSwitch(separated, { separated = it }, backdrop = switchMaterialBackdrop)
                         })
+                        GlasmioListRow("Glass Fusion", trailing = {
+                            GlasmioSwitch(glassFusion, { glassFusion = it }, backdrop = switchMaterialBackdrop)
+                        })
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlasmioToolbarContactRow(enabled = glassFusion) {
                     GlasmioToolbarActionGroup(style = if (separated) GlasmioToolbarActionStyle.Separated else GlasmioToolbarActionStyle.Merged) {
                         GlasmioIconButton(onClick = {}) { SfIcon("plus", "Add") }
                         GlasmioIconButton(onClick = { favorite = false }) { SfIcon("arrow.counterclockwise", "Reset") }
@@ -1132,9 +1136,9 @@ private fun MaterialsDemo(layout: SamplePageLayout, onOpen: (String) -> Unit) {
                         anchor = { open -> GlasmioIconButton(open) { SfIcon("ellipsis", "Example menu") } },
                     ) { backdrop, close ->
                         GlasmioMenuItem(
-                            title = if (separated) "Merge Actions" else "Separate Actions",
+                            title = "Merge Actions",
                             onClick = { separated = !separated; close() },
-                            checked = separated,
+                            checked = !separated,
                             systemName = "circle.on.square.merge",
                             backdrop = backdrop,
                         )

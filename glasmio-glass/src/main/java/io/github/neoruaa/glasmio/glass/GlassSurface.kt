@@ -1331,6 +1331,7 @@ fun GlassSurface(
         materialEffect = sourceMaterialEffect,
         usesShadowLift = navigationMaterial && !preserveBackdropColors,
         usesInnerShadows = innerShadows != null && !appearance.reduceTransparency,
+        ownsSurface = !sharesContactSurface,
         sourceNativeMaterial = remember(nativeSourceRecipe) { nativeSourceRecipe?.let(::GlassMaterialSource) },
     )
     val externalHighlightModifier = remember(interactiveHighlight) {

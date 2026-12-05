@@ -18,6 +18,7 @@ internal class NavigationNativeUnion private constructor(
     val second: LiquidContactCapsule?,
     val smoothness: Float,
     additional: List<LiquidContactCapsule> = emptyList(),
+    private val offAxis: Boolean = false,
 ) {
     private class Element(val capsule: LiquidContactCapsule) {
         val bounds = capsule.bounds
@@ -124,7 +125,11 @@ internal class NavigationNativeUnion private constructor(
         val other = b ?: return centerY
         val firstY = a.bounds.center.y
         val secondY = other.bounds.center.y
-        if (multipleElements.isNotEmpty() || abs(firstY - secondY) <= 1f || distance(x, centerY) <= 0f) return centerY
+        if (multipleElements.isNotEmpty()) {
+            if (!offAxis || distance(x, centerY) <= 0f) return centerY
+            return multipleElements.minBy { it.field.distance(x, it.bounds.center.y) }.bounds.center.y
+        }
+        if (abs(firstY - secondY) <= 1f || distance(x, centerY) <= 0f) return centerY
         return if (a.field.distance(x, firstY) <= other.field.distance(x, secondY)) firstY else secondY
     }
 
@@ -208,12 +213,12 @@ internal class NavigationNativeUnion private constructor(
             // Search the complete folded field. A third element may move the gap's
             // maximum away from the two original capsule edges' midpoint.
             var gap = ((before.bounds.right + after.bounds.left) * .5f).coerceIn(lo, hi)
-            var maximum = distance(gap, centerY)
+            var maximum = distance(gap, rayCenterY(gap))
             repeat(28) {
                 val x0 = lo + (hi - lo) / 3f
                 val x1 = hi - (hi - lo) / 3f
-                val d0 = distance(x0, centerY)
-                val d1 = distance(x1, centerY)
+                val d0 = distance(x0, rayCenterY(x0))
+                val d1 = distance(x1, rayCenterY(x1))
                 if (d0 > maximum) { maximum = d0; gap = x0 }
                 if (d1 > maximum) { maximum = d1; gap = x1 }
                 if (d0 < d1) lo = x0 else hi = x1
@@ -303,21 +308,23 @@ internal class NavigationNativeUnion private constructor(
     companion object {
         private const val MaximumUnionElements = 16
 
-        fun create(capsules: List<LiquidContactCapsule>, smoothness: Float): NavigationNativeUnion? {
+        fun create(capsules: List<LiquidContactCapsule>, smoothness: Float, allowOffAxisDrag: Boolean = false): NavigationNativeUnion? {
             if (capsules.isEmpty() || capsules.size > MaximumUnionElements) return null
-            if (capsules.size <= 2) return create(capsules.first(), capsules.getOrNull(1), smoothness)
+            if (capsules.size <= 2) return create(capsules.first(), capsules.getOrNull(1), smoothness, allowOffAxisDrag)
             if (!smoothness.isFinite() || smoothness <= 0f || capsules.any { c ->
                 c.size.width <= 0f || c.size.height <= 0f || c.bounds.width <= 0f || c.bounds.height <= 0f ||
                     !c.size.width.isFinite() || !c.size.height.isFinite() || !c.bounds.width.isFinite() ||
                     !c.bounds.height.isFinite() || !c.bounds.left.isFinite() || !c.bounds.top.isFinite() ||
                     !c.bounds.right.isFinite() || !c.bounds.bottom.isFinite()
             }) return null
-            if (capsules.maxOf { it.bounds.center.y } - capsules.minOf { it.bounds.center.y } > 1f) return null
+            val centerSpread = capsules.maxOf { it.bounds.center.y } - capsules.minOf { it.bounds.center.y }
+            val limit = if (allowOffAxisDrag) capsules.minOf { it.bounds.height } * .5f else 1f
+            if (centerSpread > limit) return null
             // CASDF folding follows physical order, regardless of the host's RTL order.
             val ordered = capsules.sortedWith(compareBy<LiquidContactCapsule> { it.bounds.center.x }
                 .thenBy { it.bounds.left }.thenBy { it.bounds.top }.thenBy { it.bounds.right }
                 .thenBy { it.bounds.bottom }.thenBy { it.size.width }.thenBy { it.size.height })
-            return NavigationNativeUnion(ordered[0], ordered[1], smoothness, ordered.drop(2))
+            return NavigationNativeUnion(ordered[0], ordered[1], smoothness, ordered.drop(2), offAxis = centerSpread > 1f)
         }
 
         fun create(

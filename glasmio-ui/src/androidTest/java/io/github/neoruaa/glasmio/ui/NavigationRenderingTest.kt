@@ -170,6 +170,7 @@ import io.github.neoruaa.glasmio.glass.navigationGlassBackgroundResolved
 import io.github.neoruaa.glasmio.glass.nativeNavigationGlassFilter
 import io.github.neoruaa.glasmio.glass.rememberNavigationInnerShadows
 import io.github.neoruaa.glasmio.glass.GlasmioMenuAnchorState
+import io.github.neoruaa.glasmio.glass.GlasmioToolbarContactRow
 import io.github.neoruaa.glasmio.glass.GlasmioToolbarActionGroup
 import io.github.neoruaa.glasmio.glass.GlasmioToolbarActionStyle
 import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
@@ -4500,6 +4501,34 @@ half4 main(half4 src, half4 dst) {
         assertTrue(ellipse[cornerX, cornerY].red < .01f)
         assertTrue(ellipse[(ellipse.width * .18f).toInt(), ellipse.height / 2].red > .9f)
         assertEquals(rectangle[cornerX, cornerY].green, ellipse[cornerX, cornerY].green, .01f)
+    }
+
+    @Test
+    fun menuHandoffDoesNotReplaceGlassWithTheContactAnchorsForeground() {
+        val anchor = GlasmioMenuAnchorState()
+        val shared = mutableStateOf(false)
+        val row = "contact-menu-anchor"
+        compose.setContent {
+            GlasmioTheme(isDark = false, appearance = GlassAppearance(reduceTransparency = true)) {
+                GlasmioToolbarContactRow(Modifier.testTag(row), enabled = shared.value) {
+                    GlassSurface(Modifier.size(44.dp)) {}
+                    GlassSurface(Modifier.size(44.dp).glasmioMenuAnchor(anchor)) {}
+                }
+            }
+        }
+        compose.runOnIdle { requireNotNull(anchor.acquire()) }
+        compose.onNodeWithTag(row).captureToImage()
+        compose.runOnIdle {
+            assertTrue(anchor.portal?.renderedSource?.invoke() != null)
+            shared.value = true
+        }
+        compose.onNodeWithTag(row).captureToImage()
+        compose.runOnIdle {
+            assertTrue(anchor.sourceHasGlassBackground)
+            assertTrue(anchor.portal != null)
+            assertTrue(anchor.portal?.renderedSource?.invoke() == null)
+            anchor.release()
+        }
     }
 
     @Test

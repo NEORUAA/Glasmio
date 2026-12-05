@@ -937,8 +937,10 @@ fun GlasmioMenu(
                     }
                 },
         ) {
+            val contactMemberActive = LocalBottomControlContactMemberActive.current
             CompositionLocalProvider(
                 LocalToolbarActionSeparation provides { 0f },
+                LocalBottomControlContactMemberActive provides { contactMemberActive() && !sourceAnchor.isLiveSourceHidden },
             ) {
                 anchor { if (anchorEnabled) onExpandedChange(!expanded) }
             }
@@ -1092,6 +1094,7 @@ fun GlasmioMenu(
                             LocalIosPopupMenuInteractive provides expanded,
                             LocalMenuBackdropHost provides menuBackdropHost,
                             LocalGlasmioTopBarAnchorSide provides null,
+                            LocalBottomControlContact provides null,
                             LocalMenuItemColumns provides if (reserveCheckmarkSpace) {
                                 MenuItemColumns(checks = true, icons = columns?.icons ?: true)
                             } else columns,

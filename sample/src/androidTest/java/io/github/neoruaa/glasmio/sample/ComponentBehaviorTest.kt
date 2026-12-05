@@ -1804,7 +1804,7 @@ class ComponentBehaviorTest {
             return (axes["wght"] ?: font.style.weight.toFloat()) to glyphs.advance
         }
         val shapedTransitions = rule.runOnIdle {
-            if (typography != null) assertEquals(490f, nativeWeightAndAdvance(header).first, 0.01f)
+            if (typography != null) assertEquals(400f, nativeWeightAndAdvance(header).first, 0.01f)
             transitions.map { frames -> frames.map(::nativeWeightAndAdvance) }
         }
         val weights = shapedTransitions.map { frames -> frames.map { it.first } }
@@ -1812,7 +1812,7 @@ class ComponentBehaviorTest {
         val expandedWeight = weights.first().last()
         if (typography != null) {
             val opening = shapedTransitions.first()
-            assertEquals(590f, opening.last().first, 0.01f)
+            assertEquals(500f, opening.last().first, 0.01f)
             val regularAdvance = opening.first().second
             val expandedAdvance = opening.last().second
             assertTrue(opening.any { (_, advance) -> advance > regularAdvance && advance < expandedAdvance })
@@ -1825,12 +1825,12 @@ class ComponentBehaviorTest {
                 assertTrue(motion.all { it == regularWeight })
             } else {
                 assertEquals(400f, regularWeight, 0.01f)
-                assertEquals(590f, expandedWeight, 0.01f)
-                assertTrue(motion.any { it > 401f && it < 589f })
+                assertEquals(500f, expandedWeight, 0.01f)
+                assertTrue(motion.any { it > 401f && it < 499f })
             }
             motion.zipWithNext().forEach { (before, after) ->
                 val step = if (opening) after - before else before - after
-                assertTrue("Unexpected font weight step: $before to $after", step in -0.05f..47.5f)
+                assertTrue("Unexpected font weight step: $before to $after", step in -0.05f..25f)
             }
         }
         transitions.flatten().forEach { frame ->
@@ -2657,7 +2657,8 @@ class SampleNavigationBehaviorTest {
 
         val inPopup = hasAnyAncestor(isPopup())
         val popupRow = inPopup and hasClickAction()
-        val separate = awaitDisplayed(popupRow and hasText("Separate Actions")).assertIsNotSelected()
+        val merge = awaitDisplayed(popupRow and hasText("Merge Actions")).assertIsSelected()
+        rule.onNode(popupRow and hasText("Separate Actions")).assertDoesNotExist()
         val like = awaitDisplayed(popupRow and hasText("Like"))
         like.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
         awaitDisplayed(popupRow and hasText("Reset"))
@@ -2670,16 +2671,16 @@ class SampleNavigationBehaviorTest {
             val iconAndGap = 20.dp.roundToPx() + 12.dp.roundToPx()
             (leadingInset + checkAndGap + iconAndGap).toFloat()
         }
-        assertEquals(titleInset, titleLeft("Separate Actions") - separate.fetchSemanticsNode().boundsInRoot.left, 1f)
-        assertEquals(titleLeft("Like"), titleLeft("Separate Actions"), 1f)
+        assertEquals(titleInset, titleLeft("Merge Actions") - merge.fetchSemanticsNode().boundsInRoot.left, 1f)
+        assertEquals(titleLeft("Like"), titleLeft("Merge Actions"), 1f)
         assertEquals(titleLeft("Like"), titleLeft("Reset"), 1f)
-        val rowGap = like.fetchSemanticsNode().boundsInRoot.top - separate.fetchSemanticsNode().boundsInRoot.bottom
+        val rowGap = like.fetchSemanticsNode().boundsInRoot.top - merge.fetchSemanticsNode().boundsInRoot.bottom
         assertEquals(with(rule.density) { 12.dp.roundToPx().toFloat() }, rowGap, 1f)
 
-        separate.performClick()
+        merge.performClick()
         rule.waitUntil(10_000) { rule.onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty() }
         awaitDisplayed(anchor).performTouchInput { click() }
-        awaitDisplayed(popupRow and hasText("Merge Actions")).assertIsSelected()
+        awaitDisplayed(popupRow and hasText("Merge Actions")).assertIsNotSelected()
         assertEquals(titleLeft("Like"), titleLeft("Merge Actions"), 1f)
     }
 

@@ -181,6 +181,28 @@ class NavigationIndicatorLensTest {
     }
 
     @Test
+    fun toolbarContactUsesBottomRowSmoothnessForSeparatedAndMergedActions() {
+        fun union(vararg bounds: Rect) = requireNotNull(NavigationNativeUnion.create(
+            bounds.map { LiquidContactCapsule(it.size, it) }, 6f, allowOffAxisDrag = true,
+        ))
+        val add = Rect(0f, 0f, 44f, 44f)
+        val reset = Rect(52f, 0f, 96f, 44f)
+        val like = Rect(98f, 1.5f, 157f, 45.5f)
+        val more = Rect(156f, 0f, 200f, 44f)
+        val separated = union(add, reset, like, more)
+        assertTrue(separated.field(48f, 22f)[0] > 0f)
+        assertTrue(separated.field(97f, 23f)[0] < 0f)
+        assertTrue(separated.field(156.5f, 23f)[0] < 0f)
+        assertTrue(!separated.isConnected)
+
+        val merged = Rect(0f, 0f, 148f, 44f)
+        assertTrue(!union(merged, more).isConnected)
+        val pressedMore = more.translate(Offset(-6f, 1.5f))
+        assertTrue(union(merged, pressedMore).isConnected)
+        assertTrue(union(pressedMore, merged).isConnected)
+    }
+
+    @Test
     fun nativeTintMatricesMatchThePhysicalUIKitCoefficients() {
         val weights = floatArrayOf(.2126f, .7152f, .0722f)
         data class TintCase(val color: Color, val dark: Boolean, val slopes: FloatArray, val biases: FloatArray)

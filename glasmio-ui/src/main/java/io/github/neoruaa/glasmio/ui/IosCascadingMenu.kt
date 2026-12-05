@@ -102,8 +102,7 @@ private val SubmenuOpenAppearance = submenuSpring(dampingRatio = 1f, responseSec
 private val SubmenuCloseAppearance = submenuSpring(dampingRatio = 1f, responseSeconds = 0.50f)
 private val HeaderActionIconSpacing = 6.dp
 private val HeaderActionVerticalPadding = 8.dp
-private const val HeaderActionLabelWeight = 490f
-private const val SubmenuExpandedLabelWeight = 590f
+private const val SubmenuExpandedLabelWeight = 500f
 
 /** Data adapter for the shared popup components; it does not own another menu style. */
 data class GlasmioCascadingMenuItem(
@@ -268,14 +267,9 @@ fun GlasmioCascadingMenu(
     val triggerTitleStyle = itemTitleStyle.copy(fontWeight = FontWeight.Normal)
     val selectedTitleWeight = selectedItem?.let { rememberMenuLabelWeight(it.title, triggerTitleStyle) }
     val textMeasurer = rememberTextMeasurer()
-    val footnote = IosTypography.footnote
-    val regularWeight = FontWeight.Normal.weight
-    val headerWeightProgress = (HeaderActionLabelWeight - regularWeight) / (SubmenuExpandedLabelWeight - regularWeight)
-    val headerLabelStyles = headerActions.map { action ->
-        menuLabelStyle(footnote, rememberMenuLabelWeight(action.title, footnote), progress = headerWeightProgress)
-    }
-    val headerLabelSizes = headerActions.mapIndexed { index, action ->
-        textMeasurer.measure(action.title, style = headerLabelStyles[index].textStyle, maxLines = 1).size
+    val headerLabelStyle = MenuLabelStyle(IosTypography.footnote)
+    val headerLabelSizes = headerActions.map { action ->
+        textMeasurer.measure(action.title, style = headerLabelStyle.textStyle, maxLines = 1).size
     }
     val headerRows = if (headerActions.isEmpty()) 0 else 2
     val headerActionHeightPx = with(density) {
@@ -552,10 +546,10 @@ fun GlasmioCascadingMenu(
                     alpha = parentContentAlpha()
                 }.then(if (selectedIndex != null) Modifier.semantics { hideFromAccessibility() } else Modifier)) {
                     Row(Modifier.fillMaxWidth().height(with(density) { headerActionHeightPx.toDp() })) {
-                        headerActions.forEachIndexed { index, action ->
+                        headerActions.forEach { action ->
                             MenuHeaderAction(
                                 action = action,
-                                labelStyle = headerLabelStyles[index],
+                                labelStyle = headerLabelStyle,
                                 iconTint = if (action.destructive) colors.destructive else if (useAccentIcons) colors.accent else colors.content,
                                 enabled = action.enabled && parentInteractive,
                                 modifier = Modifier.weight(1f),
