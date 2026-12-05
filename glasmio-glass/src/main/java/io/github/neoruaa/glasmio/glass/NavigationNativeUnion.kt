@@ -385,4 +385,11 @@ float3 navigationGlassShapeField(float2 point) {
 }
 float3 navigationGlassField(float2 point) { return navigationGlassShapeField(point); }
 float3 navigationGlassOpticalFieldFromShape(float2 point, float3 rawShapeField) { return rawShapeField; }
+float navigationGlassHighlightStrength(float2 gradient) {
+    if (unionCount <= 1.0) return 1.0;
+    // Undo the shared affine transform so stretching the whole surface does not dim it.
+    // Opposing lobe normals cancel at the neck and must not regain full strength.
+    float2 mixedNormal = gradient * (unionScale / min(unionScale.x, unionScale.y));
+    return min(length(mixedNormal), 1.0);
+}
 """

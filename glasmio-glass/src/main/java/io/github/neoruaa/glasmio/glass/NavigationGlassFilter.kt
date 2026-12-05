@@ -58,6 +58,9 @@ float3 navigationGlassOpticalFieldFromShape(float2 point, float3 rawShapeField) 
     return ${if (hasShapeField) "navigationGlassField(point)" else "rawShapeField"};
 }
 """
+    if (!functions.contains("navigationGlassHighlightStrength(")) result += """
+float navigationGlassHighlightStrength(float2 gradient) { return 1.0; }
+"""
     return result + when {
         functions == NativeDefaultFieldShader -> NativeDefaultOffsetDistances
         hasCustomShadowDistance -> NativeCustomOffsetDistances

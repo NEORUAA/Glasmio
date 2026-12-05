@@ -214,6 +214,11 @@ uniform float nativeKeyThreshold;
 uniform float2 nativeTopHighlight;
 uniform float4 nativeIdleColor;
 uniform float4 nativeOverlayColor;
+float nativeCompletionHighlightMask(float3 field) {
+    if (nativeTopHighlight.x <= 0.0 || -field.x >= 8.0 * nativeOutputDensity + 1.0) return 0.0;
+    return nativeCasdfHighlightCoverage(field.x, field.yz, nativeOutputDensity, nativeTopHighlight.y,
+        .75, navigationGlassHighlightStrength(field.yz)) * nativeTopHighlight.x;
+}
 """
 
 private const val NativeGlassCompletionShadowUniforms = """
@@ -447,9 +452,7 @@ private const val NativeGlassCompletionSharedOpticalArguments = """(samplePoint,
     float4 completed = filtered;
     if (!opticalOnly) {
         float tintMask = 0.0;
-        float highlightMask = nativeTopHighlight.x > 0.0 && -field.x < 8.0 * nativeOutputDensity + 1.0
-            ? nativeCasdfHighlightCoverage(field.x, field.yz, nativeOutputDensity,
-                nativeTopHighlight.y, .75) * nativeTopHighlight.x : 0.0;
+        float highlightMask = nativeCompletionHighlightMask(field);
         float3 original = float3(0.0);
         if (coverage != 1.0 || filtered.a != 1.0 || highlightMask > 0.0 || key > .000001) {
             originalRaw = nativeAtlasBilinear(samplePoint, 0);
@@ -489,9 +492,7 @@ private const val NativeGlassCompletionFilteredArguments = """(samplePoint,
 """
 
 private const val NativeGlassCompletionAfterTintMask = """
-    float highlightMask = nativeTopHighlight.x > 0.0 && -field.x < 8.0 * nativeOutputDensity + 1.0
-        ? nativeCasdfHighlightCoverage(field.x, field.yz, nativeOutputDensity,
-            nativeTopHighlight.y, .75) * nativeTopHighlight.x : 0.0;
+    float highlightMask = nativeCompletionHighlightMask(field);
     float4 originalRaw = float4(0.0);
     float3 original = float3(0.0);
     // With a live shadow, even mix(shadowResult, faceResult, 1) can round against its RGB.
@@ -499,9 +500,7 @@ private const val NativeGlassCompletionAfterTintMask = """
         originalRaw = """
 
 private const val NativeGlassCompletionAfterTintMaskWithoutShadow = """
-    float highlightMask = nativeTopHighlight.x > 0.0 && -field.x < 8.0 * nativeOutputDensity + 1.0
-        ? nativeCasdfHighlightCoverage(field.x, field.yz, nativeOutputDensity,
-            nativeTopHighlight.y, .75) * nativeTopHighlight.x : 0.0;
+    float highlightMask = nativeCompletionHighlightMask(field);
     float4 originalRaw = float4(0.0);
     float3 original = float3(0.0);
     if (coverage != 1.0 || filtered.a != 1.0 || highlightMask > 0.0 || key > .000001) {
