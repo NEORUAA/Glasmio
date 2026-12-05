@@ -135,7 +135,7 @@ internal val LocalMenuItemColumns = staticCompositionLocalOf<MenuItemColumns?> {
 
 internal val MenuItemHorizontalInset = 16.dp
 internal val MenuItemIconSize = 20.dp
-internal val DefaultMenuItemHeight = 44.dp
+internal val DefaultMenuItemHeight = 40.dp
 internal val MenuItemCheckWidth = 20.dp
 internal val MenuItemCheckSpacing = 2.dp
 internal data class MenuLabelStyle(val textStyle: TextStyle, val strokeEm: Float = 0f)

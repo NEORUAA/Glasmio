@@ -1406,8 +1406,8 @@ class ComponentBehaviorTest {
                     subtitle = description, onClick = { clicks++ })
             }
         }
-        rule.onNodeWithTag("plain-row").assertHeightIsEqualTo(52.dp)
-        rule.onNodeWithTag("short-row").assertHeightIsEqualTo(68.dp)
+        rule.onNodeWithTag("plain-row").assertHeightIsEqualTo(48.dp)
+        rule.onNodeWithTag("short-row").assertHeightIsEqualTo(64.dp)
         val row = rule.onNodeWithTag("wrap-row")
         val subtitle = rule.onNodeWithText(description, useUnmergedTree = true)
         val layouts = mutableListOf<TextLayoutResult>()
@@ -1417,7 +1417,7 @@ class ComponentBehaviorTest {
         assertFalse(layout.hasVisualOverflow)
         assertEquals(description.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
         val bounds = row.fetchSemanticsNode().boundsInRoot
-        assertTrue(bounds.height > with(rule.density) { 68.dp.toPx() })
+        assertTrue(bounds.height > with(rule.density) { 64.dp.toPx() })
         assertTrue(subtitle.fetchSemanticsNode().boundsInRoot.bottom < bounds.bottom)
         row.performTouchInput { click(bottomCenter - Offset(0f, 2f)) }
         rule.runOnIdle { assertEquals(1, clicks) }
@@ -1680,6 +1680,7 @@ class ComponentBehaviorTest {
 
     @Test fun cascadingMenuMovesOneTriggerThroughOpenAndClose() {
         var iconMounts = 0
+        var nameSelections = 0
         val assets = rule.activity.assets
         val typography = if ("glasmio_symbols.ttf" in assets.list("").orEmpty()) {
             sampleTypography(NativeFont.Builder(assets, "glasmio_symbols.ttf").build(), null)
@@ -1687,7 +1688,10 @@ class ComponentBehaviorTest {
         lateinit var resolver: FontFamily.Resolver
         val sortBy = GlasmioCascadingMenuItem(
             title = "Sort By",
-            children = listOf(GlasmioCascadingMenuItem("Name"), GlasmioCascadingMenuItem("Recent")),
+            children = listOf(
+                GlasmioCascadingMenuItem("Name", onClick = { nameSelections++ }),
+                GlasmioCascadingMenuItem("Recent"),
+            ),
             icon = {
                 DisposableEffect(Unit) {
                     iconMounts++
@@ -1784,6 +1788,48 @@ class ComponentBehaviorTest {
         assertEquals(ordinaryTitleStyle, triggerLayout().layoutInput.style)
         toggleSubmenuAndCheckMotion(opening = true)
         rule.onNodeWithText("Name").assertIsDisplayed()
+        rule.onNodeWithText("Name").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
+        val trigger = rule.onNode(hasText("Sort By") and hasClickAction())
+        repeat(2) {
+            trigger.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
+                .performTouchInput {
+                    down(center)
+                    move(delayMillis = viewConfiguration.longPressTimeoutMillis + 100)
+                }
+            try {
+                rule.onNodeWithText("Name").assertDoesNotExist()
+            } finally {
+                trigger.performTouchInput { up() }
+            }
+            trigger.performTouchInput { longClick() }
+            rule.onNodeWithText("Name").assertIsDisplayed()
+        }
+        rule.mainClock.autoAdvance = false
+        try {
+            trigger.performClick()
+            val name = rule.onNodeWithText("Name")
+            // Down lands on the old heading after most of the close animation has run.
+            rule.mainClock.advanceTimeBy(600)
+            name.assertExists()
+            var longPressTimeout = 0L
+            trigger.performTouchInput {
+                longPressTimeout = viewConfiguration.longPressTimeoutMillis
+                down(center)
+            }
+            try {
+                // The parent gets its row back while the same finger is still down.
+                rule.mainClock.advanceTimeBy(176)
+                name.assertDoesNotExist()
+                rule.mainClock.advanceTimeBy(longPressTimeout + 640)
+                name.assertIsDisplayed()
+            } finally {
+                trigger.performTouchInput { up() }
+            }
+            rule.mainClock.advanceTimeBy(800)
+            name.assertIsDisplayed()
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
         rule.runOnIdle { assertEquals(1, iconMounts) }
         fun nativeWeightAndAdvance(frame: TextLayoutResult): Pair<Float, Float> {
             val style = frame.layoutInput.style
@@ -1812,7 +1858,7 @@ class ComponentBehaviorTest {
         val expandedWeight = weights.first().last()
         if (typography != null) {
             val opening = shapedTransitions.first()
-            assertEquals(500f, opening.last().first, 0.01f)
+            assertEquals(600f, opening.last().first, 0.01f)
             val regularAdvance = opening.first().second
             val expandedAdvance = opening.last().second
             assertTrue(opening.any { (_, advance) -> advance > regularAdvance && advance < expandedAdvance })
@@ -1825,18 +1871,105 @@ class ComponentBehaviorTest {
                 assertTrue(motion.all { it == regularWeight })
             } else {
                 assertEquals(400f, regularWeight, 0.01f)
-                assertEquals(500f, expandedWeight, 0.01f)
-                assertTrue(motion.any { it > 401f && it < 499f })
+                assertEquals(600f, expandedWeight, 0.01f)
+                assertTrue(motion.any { it > regularWeight + 1f && it < expandedWeight - 1f })
             }
+            val maximumStep = (expandedWeight - regularWeight) * 0.25f
             motion.zipWithNext().forEach { (before, after) ->
                 val step = if (opening) after - before else before - after
-                assertTrue("Unexpected font weight step: $before to $after", step in -0.05f..25f)
+                assertTrue("Unexpected font weight step: $before to $after", step in -0.05f..maximumStep)
             }
         }
         transitions.flatten().forEach { frame ->
             assertEquals(ordinaryTitleStyle.letterSpacing, frame.layoutInput.style.letterSpacing)
             assertEquals(TextMotion.Animated, frame.layoutInput.style.textMotion)
         }
+        val name = rule.onNodeWithText("Name")
+        val headingCenter = trigger.fetchSemanticsNode().boundsInRoot.center
+        val nameCenter = name.fetchSemanticsNode().boundsInRoot.center
+        name.performTouchInput {
+            down(center)
+            moveBy(headingCenter - nameCenter)
+        }
+        try {
+            rule.mainClock.advanceTimeBy(600)
+            name.assertDoesNotExist()
+        } finally {
+            trigger.performTouchInput { up() }
+        }
+        name.assertDoesNotExist()
+        trigger.assertIsDisplayed()
+
+        val collapsedCenter = trigger.fetchSemanticsNode().boundsInRoot.center
+        trigger.performTouchInput {
+            down(center)
+            move(delayMillis = viewConfiguration.longPressTimeoutMillis + 100)
+        }
+        try {
+            rule.mainClock.advanceTimeBy(800)
+            val expandedNameCenter = name.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center
+            trigger.performTouchInput { moveBy(expandedNameCenter - collapsedCenter) }
+        } finally {
+            trigger.performTouchInput { up() }
+        }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Sort By").fetchSemanticsNodes().isEmpty() }
+        rule.runOnIdle { assertEquals(1, nameSelections) }
+    }
+
+    @Test fun cascadingMenuKeepsTheButtonsDragThroughBothDisclosureDirections() {
+        val anchor = GlasmioMenuAnchorState()
+        var open by mutableStateOf(false)
+        var selected = 0
+        val items = listOf(
+            GlasmioCascadingMenuItem("Sort By", children = listOf(GlasmioCascadingMenuItem("Name"))),
+            GlasmioCascadingMenuItem("Favorite", onClick = { selected++ }),
+        )
+        content {
+            GlasmioButton(
+                onClick = { open = true },
+                modifier = Modifier.testTag("cascading-drag-button")
+                    .glasmioMenuAnchor(anchor, onOpenMenu = { open = true }),
+            ) { Text("Open options") }
+            if (open) {
+                GlasmioCascadingMenu(
+                    anchorBounds = anchor.bounds, menuAnchorState = anchor, items = items,
+                    title = "Options", expandedDescription = "Expanded", collapsedDescription = "Collapsed",
+                    onDismiss = { open = false },
+                )
+            }
+        }
+        fun SemanticsNodeInteraction.screenCenter(): Offset {
+            val node = fetchSemanticsNode()
+            return node.positionOnScreen + (node.boundsInRoot.center - node.positionInRoot)
+        }
+        val button = rule.onNodeWithTag("cascading-drag-button")
+        val heading = rule.onNodeWithText("Sort By")
+        val child = rule.onNodeWithText("Name")
+        var finger = button.screenCenter()
+        fun slideTo(target: SemanticsNodeInteraction) {
+            val next = target.screenCenter()
+            button.performTouchInput { moveBy(next - finger) }
+            finger = next
+        }
+        button.performTouchInput {
+            down(center)
+            move(delayMillis = viewConfiguration.longPressTimeoutMillis + 100)
+        }
+        try {
+            heading.assertIsDisplayed()
+            slideTo(heading)
+            rule.mainClock.advanceTimeBy(900)
+            child.assertIsDisplayed()
+            slideTo(child)
+            slideTo(heading)
+            rule.mainClock.advanceTimeBy(900)
+            child.assertDoesNotExist()
+            slideTo(rule.onNodeWithText("Favorite"))
+        } finally {
+            button.performTouchInput { up() }
+        }
+        rule.waitUntil(5_000) { !open }
+        rule.runOnIdle { assertEquals(1, selected) }
     }
 
     @Test fun openSubmenuFollowsLiveEntriesAndReleasesItsParentWhenRemoved() {
@@ -1968,7 +2101,7 @@ class ComponentBehaviorTest {
             }
         }
         val fixture = rule.onNodeWithTag("checkmark-divider")
-        val rowHeight = with(rule.density) { 44.dp.roundToPx() }
+        val rowHeight = with(rule.density) { 40.dp.roundToPx() }
         val columnWidth = with(rule.density) { 34.dp.roundToPx() }
         val shift = with(rule.density) { 1.dp.roundToPx() }
         for (layoutDirection in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
@@ -2675,7 +2808,7 @@ class SampleNavigationBehaviorTest {
         assertEquals(titleLeft("Like"), titleLeft("Merge Actions"), 1f)
         assertEquals(titleLeft("Like"), titleLeft("Reset"), 1f)
         val rowGap = like.fetchSemanticsNode().boundsInRoot.top - merge.fetchSemanticsNode().boundsInRoot.bottom
-        assertEquals(with(rule.density) { 12.dp.roundToPx().toFloat() }, rowGap, 1f)
+        assertEquals(with(rule.density) { 20.dp.roundToPx().toFloat() }, rowGap, 1f)
 
         merge.performClick()
         rule.waitUntil(10_000) { rule.onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty() }

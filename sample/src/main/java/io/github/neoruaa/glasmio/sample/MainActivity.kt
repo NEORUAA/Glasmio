@@ -1865,9 +1865,9 @@ private fun MenusDemo(bottomPadding: Dp, dark: Boolean, onDark: (Boolean) -> Uni
             anchorBounds = nestedAnchor.bounds,
             menuAnchorState = nestedAnchor,
             headerActions = listOf(
-                GlasmioCascadingMenuItem("First", systemName = "arrowshape.left", onClick = { selection = "First" }),
-                GlasmioCascadingMenuItem("Next", systemName = "arrowshape.left.arrowshape.right", onClick = { selection = "Next" }),
-                GlasmioCascadingMenuItem("Last", systemName = "arrowshape.right", onClick = { selection = "Last" }),
+                GlasmioCascadingMenuItem("Download", systemName = "arrow.down.circle.fill", onClick = { selection = "Download" }),
+                GlasmioCascadingMenuItem("Favorite", systemName = "star.fill", onClick = { selection = "Favorite" }),
+                GlasmioCascadingMenuItem("Share", systemName = "arrowshape.turn.up.forward.fill", onClick = { selection = "Share" }),
             ),
             items = listOf(
                 GlasmioCascadingMenuItem("Sort By", systemName = "arrow.up.arrow.down", children = listOf(

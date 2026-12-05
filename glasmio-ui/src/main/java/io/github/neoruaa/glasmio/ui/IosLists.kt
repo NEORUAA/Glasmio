@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 
 private val GroupedListRadius = 26.dp
+private val RegularListRowHeight = 48.dp
 private val GroupedListShape = ContinuousRoundedRectangle(GroupedListRadius)
 private val LocalGroupedListCoordinates = staticCompositionLocalOf<State<LayoutCoordinates?>?> { null }
 
@@ -95,13 +96,15 @@ fun Modifier.glasmioGroupedListRowBackground(groupHeight: Dp, rowTop: Dp): Modif
     return glasmioGroupedListBackground(remember(groupHeight, rowTop) { GroupedListSlice(groupHeight, rowTop) })
 }
 
-// Two regular 52dp rows have fully extended corners. Taller groups have the same edge profile.
+// Keep the edge profile fully extended in the synthetic outline for virtual rows.
 private val FirstRegularGroupRow = GroupedListSlice(height = null, top = 0.dp)
 private val LastRegularGroupRow = GroupedListSlice(height = null, top = null)
 
 private class GroupedListSlice(private val height: Dp?, private val top: Dp?) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = with(density) {
-        val groupHeight = height?.roundToPx()?.toFloat() ?: maxOf(104.dp.toPx(), size.height + 52.dp.toPx())
+        val groupHeight = height?.roundToPx()?.toFloat() ?: maxOf(
+            (GroupedListRadius * 4).toPx(), size.height + RegularListRowHeight.toPx(),
+        )
         val rowTop = top?.roundToPx()?.toFloat() ?: (groupHeight - size.height)
         if (size.width <= 0f || size.height <= 0f || rowTop >= groupHeight) return@with Outline.Rectangle(Rect.Zero)
         val rowBounds = Rect(0f, 0f, size.width, size.height)
@@ -252,7 +255,7 @@ fun GlasmioListRowText(
     )
 }
 
-/** A 52dp regular row or a 68dp minimum subtitle row that grows with its description. */
+/** A 48dp regular row or a 64dp minimum subtitle row that grows with its description. */
 @Composable
 fun GlasmioListRow(
     title: String,
@@ -327,7 +330,7 @@ fun GlasmioListRow(
     Row(
         modifier
             .fillMaxWidth()
-            .then(if (subtitleContent == null) Modifier.height(52.dp) else Modifier)
+            .then(if (subtitleContent == null) Modifier.height(RegularListRowHeight) else Modifier)
             .then(if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = if (inSheet) 20.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -342,12 +345,12 @@ fun GlasmioListRow(
         }
         Row(
             Modifier.weight(1f)
-                .then(if (subtitleContent == null) Modifier.fillMaxHeight() else Modifier.heightIn(min = 68.dp))
+                .then(if (subtitleContent == null) Modifier.fillMaxHeight() else Modifier.heightIn(min = 64.dp))
                 .glasmioGroupedListSeparator(colors.separator, visible = showTopSeparator)
                 .alpha(if (enabled) 1f else 0.4f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f).padding(vertical = if (subtitleContent == null) 0.dp else 12.dp)) {
+            Column(Modifier.weight(1f).padding(vertical = if (subtitleContent == null) 0.dp else 10.dp)) {
                 titleContent()
                 subtitleContent?.invoke()
             }
