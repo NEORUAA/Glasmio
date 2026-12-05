@@ -42,8 +42,9 @@ internal class NativeGlassFilterField(
     val configure: (android.graphics.RuntimeShader) -> Unit,
 )
 
-internal fun nativeGlassCompletionFieldFunctions(functions: String): String {
+internal fun nativeGlassCompletionFieldFunctions(functions: String, needsRoundedField: Boolean = false): String {
     var result = functions
+    if (needsRoundedField && !functions.contains("float3 nativeGlassRoundedField(")) result += NativeGlassSdfFunctions
     val hasShapeField = functions.contains("navigationGlassShapeField(")
     if (!hasShapeField) result += """
 float3 navigationGlassShapeField(float2 point) { return navigationGlassField(point); }
@@ -424,9 +425,7 @@ private fun BackdropEffectScope.nativeAtlasNavigationFilter(
             mutableMapOf<NativeAtlasTwoRateCompletionSourceKey, String>()
         }
         val stageBProgram = stageBSources.getOrPut(NativeAtlasTwoRateCompletionSourceKey(functions, atlas.colorManaged, stageBTopology)) {
-            nativeGlassCompletionFieldFunctions(functions) +
-                (if (stageBTopology.hasSourceShadow && stageBTopology.hasShadow &&
-                    !functions.contains("float3 nativeGlassRoundedField(")) NativeGlassSdfFunctions else "") +
+            nativeGlassCompletionFieldFunctions(functions, stageBTopology.needsRoundedField) +
                 nativeGlassAtlasColorFunctions(atlas.colorManaged) +
                 NativeTwoRateCompletionSamplingFunctions +
                 (if (!atlas.colorManaged && stageBTopology.hasPressGlow) GlassColorSpaceShaderFunctions else "") +
@@ -470,9 +469,7 @@ private fun BackdropEffectScope.nativeAtlasNavigationFilter(
     } else sources.getOrPut(NativeAtlasMaterialSourceKey(
         functions, atlas.colorManaged, atlas.nativeGammaStorage, completionTopology, atlas.samplingLayoutKey, shareOptics,
     )) {
-        (if (completionTopology != null) nativeGlassCompletionFieldFunctions(functions) else functions) +
-            (if (completionTopology?.hasSourceShadow == true && completionTopology.hasShadow &&
-                !functions.contains("float3 nativeGlassRoundedField(")) NativeGlassSdfFunctions else "") +
+        (if (completionTopology != null) nativeGlassCompletionFieldFunctions(functions, completionTopology.needsRoundedField) else functions) +
             atlas.samplingFunctions + NativeAtlasMaterialFunctions + if (completionTopology == null) NativeAtlasMaterialMain
         else (if (!atlas.colorManaged && !atlas.nativeGammaStorage && completionTopology.hasPressGlow)
             GlassColorSpaceShaderFunctions else "") +

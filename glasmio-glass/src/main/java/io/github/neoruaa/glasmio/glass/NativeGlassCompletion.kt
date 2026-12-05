@@ -58,6 +58,9 @@ internal data class NativeGlassCompletionTopology(
     val hasSourceTintMatrix: Boolean = true,
     val hasShadow: Boolean = true,
 ) {
+    val needsRoundedField: Boolean
+        get() = hasPressGlow || (hasSourceShadow && hasShadow)
+
     val cacheKey: Int
         get() = (if (hasSourceRecipe) 4 else 0) or (if (hasTargetAppearance) 2 else 0) or
             (if (hasSourceAppearance) 1 else 0) or (if (hasSourceShadow) 8 else 0) or
@@ -169,6 +172,7 @@ internal fun configureNativeGlassCompletion(
             dissipationProgress = press?.dissipationProgress ?: 0f,
             boundsHighlight = sample?.boundsHighlight ?: false,
             roundBounds = sample?.roundBounds == true,
+            washCapsule = sample?.washCapsule,
         )
     }
 }

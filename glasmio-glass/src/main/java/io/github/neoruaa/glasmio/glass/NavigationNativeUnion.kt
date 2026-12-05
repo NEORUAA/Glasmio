@@ -12,6 +12,12 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+internal val LiquidContactCapsule.cornerRadii: Offset
+    get() {
+        val radius = size.minDimension * .5f
+        return Offset(radius * bounds.width / size.width, radius * bounds.height / size.height)
+    }
+
 /** Native CASDF capsule elements, with the host's smoothness and no ovalization or Gaussian radius. */
 internal class NavigationNativeUnion private constructor(
     val first: LiquidContactCapsule,
@@ -22,9 +28,7 @@ internal class NavigationNativeUnion private constructor(
 ) {
     private class Element(val capsule: LiquidContactCapsule) {
         val bounds = capsule.bounds
-        private val radius = capsule.size.minDimension * .5f
-        val radii = Offset(radius * bounds.width / capsule.size.width,
-            radius * bounds.height / capsule.size.height)
+        val radii = capsule.cornerRadii
         val field = RoundedMenuField(bounds, radii, normalMix = 0f)
 
         fun hasBoundedNormal(localCoordinateBound: Float): Boolean {

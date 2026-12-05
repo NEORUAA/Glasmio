@@ -623,7 +623,10 @@ fun GlasmioToolbarActionHost(
             materialPressProgress = { group.members.maxOfOrNull { it.highlight.pressProgress } ?: 0f },
             highlight = { group.contactPressHighlight() },
             sourceSize = { group.contactPressMember()?.bounds?.size ?: Size.Zero },
-        )?.also { it.groupCapsules = group::contactCapsules }
+        )?.also {
+            it.groupCapsules = group::contactCapsules
+            it.groupPressWashCapsule = group::contactPressWashCapsule
+        }
     } else null
     group.contactMember = contactMember
     group.presentationBounds = presentationBounds
@@ -1133,6 +1136,13 @@ class ToolbarActionGroup(
     internal fun contactPressBounds(): Rect = contactPressMember()?.let {
         contactCapsule(requireNotNull(it.bounds), it).bounds
     } ?: Rect.Zero
+
+    internal fun contactPressWashCapsule(): LiquidContactCapsule? {
+        if (separationProgress.value > 0f) return null
+        val active = contactPressMember() ?: return null
+        val run = connectedRun(active)
+        return if (run.size > 1) contactCapsule(bounds(run), active) else null
+    }
 
     internal fun contactPressHighlight(): GlassPressHighlight {
         val active = contactPressMember() ?: return GlassPressHighlight()

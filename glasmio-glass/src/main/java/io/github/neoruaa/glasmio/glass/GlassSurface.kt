@@ -606,7 +606,8 @@ internal fun Modifier.navigationLensSourceBackground(
                 val light = sampledPressRenderer.effect(glow.glowProgress,
                     bounds.topLeft + Offset(bounds.width * glow.position.x, bounds.height * glow.position.y),
                     bounds, density, isDark, null, false, glow.dissipationProgress,
-                    boundsHighlight = sample.boundsHighlight, roundBounds = sample.roundBounds)
+                    boundsHighlight = sample.boundsHighlight, roundBounds = sample.roundBounds,
+                    washCapsule = sample.washCapsule?.let { it.copy(bounds = it.bounds.translate(Offset(padding, padding))) })
                 renderEffect = renderEffect?.let {
                     RenderEffect.createChainEffect(light, it.asAndroidRenderEffect()).asComposeRenderEffect()
                 } ?: light.asComposeRenderEffect()
@@ -936,6 +937,10 @@ internal fun Modifier.navigationGlassBackgroundResolved(
                             material == NavigationGlassMaterial.Clear, press.dissipationProgress,
                             boundsHighlight = source.boundsHighlight,
                             roundBounds = source.roundBounds,
+                            washCapsule = source.washCapsule?.let { capsule ->
+                                val bounds = capsule.bounds
+                                capsule.copy(bounds = Rect(bounds.topLeft * outputScale + outputOrigin, bounds.size * outputScale))
+                            },
                         )
                         renderEffect = renderEffect?.let {
                             RenderEffect.createChainEffect(light, it.asAndroidRenderEffect()).asComposeRenderEffect()

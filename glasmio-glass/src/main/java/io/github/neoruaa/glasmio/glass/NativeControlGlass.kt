@@ -18,7 +18,6 @@ import io.github.neoruaa.glasmio.glass.render.GlassColorSpaceShaderFunctions
 import io.github.neoruaa.glasmio.glass.render.asAndroidRuntimeShader
 import io.github.neoruaa.glasmio.glass.render.isRuntimeShaderSupported
 import io.github.neoruaa.glasmio.glass.render.optics.glassCornerRadii
-import io.github.neoruaa.glasmio.glass.render.optics.NativeGlassSdfFunctions
 import io.github.neoruaa.glasmio.glass.render.optics.NativeGlassRefractionFunctions
 import io.github.neoruaa.glasmio.glass.render.optics.NativeGlassSpectralFunctions
 import io.github.neoruaa.glasmio.glass.render.optics.CustomGlassChromaticFunctions
@@ -145,9 +144,7 @@ internal fun BackdropEffectScope.completeNativeFilteredGlass(
     } else sources.getOrPut(
         NativeControlCompletionSourceKey(functions, atlas.colorManaged, filteredIsNativeRaw, topology,
         samplingLayoutKey = atlas.samplingLayoutKey)) {
-        nativeGlassCompletionFieldFunctions(functions) +
-            (if (topology.hasSourceShadow && topology.hasShadow &&
-                !functions.contains("float3 nativeGlassRoundedField(")) NativeGlassSdfFunctions else "") +
+        nativeGlassCompletionFieldFunctions(functions, topology.needsRoundedField) +
             atlas.samplingFunctions +
             (if (!atlas.colorManaged && !atlas.nativeGammaStorage && topology.hasPressGlow) GlassColorSpaceShaderFunctions else "") +
             (if (filteredIsNativeRaw) NativeControlFilteredRawFunctions else NativeControlFilteredFunctions) +
@@ -193,9 +190,7 @@ internal fun BackdropEffectScope.completeNativeMenuFilteredGlass(
     }
     val source = sources.getOrPut(NativeControlCompletionSourceKey(functions, atlas.colorManaged,
         filteredIsNativeRaw = true, topology = topology, samplingLayoutKey = atlas.samplingLayoutKey)) {
-        nativeGlassCompletionFieldFunctions(functions) +
-            (if (topology.hasSourceShadow && topology.hasShadow &&
-                !functions.contains("float3 nativeGlassRoundedField(")) NativeGlassSdfFunctions else "") +
+        nativeGlassCompletionFieldFunctions(functions, topology.needsRoundedField) +
             atlas.samplingFunctions +
             (if (!atlas.colorManaged && !atlas.nativeGammaStorage && topology.hasPressGlow) GlassColorSpaceShaderFunctions else "") +
             NativeMenuTransitionFilteredFunctions +
