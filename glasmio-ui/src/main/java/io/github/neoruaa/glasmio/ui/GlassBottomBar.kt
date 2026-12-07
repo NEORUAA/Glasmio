@@ -702,20 +702,14 @@ fun <T> GlasmioNavigationBar(
             label = "Navigation platter press",
         )
         val selectedIconColorFilterState: State<ColorFilter> = remember(
-            compactState,
             selectionPressProgressState,
             colors.accent,
             colors.content,
         ) {
             derivedStateOf {
-                val compactTint = androidx.compose.ui.graphics.lerp(
-                    colors.accent,
-                    colors.content,
-                    compactState.value,
-                )
                 ColorFilter.tint(
                     androidx.compose.ui.graphics.lerp(
-                        compactTint,
+                        colors.accent,
                         colors.content,
                         selectionPressProgressState.value,
                     ),

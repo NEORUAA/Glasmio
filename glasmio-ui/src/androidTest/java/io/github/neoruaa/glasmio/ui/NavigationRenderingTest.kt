@@ -4970,8 +4970,7 @@ half4 main(half4 src, half4 dst) {
             val colors = palettes[paletteIndex.value]
             val selectedFilter = remember(colors) {
                 derivedStateOf {
-                    val compactTint = androidx.compose.ui.graphics.lerp(colors.accent, colors.content, progress.floatValue)
-                    ColorFilter.tint(androidx.compose.ui.graphics.lerp(compactTint, colors.content, press.floatValue))
+                    ColorFilter.tint(androidx.compose.ui.graphics.lerp(colors.accent, colors.content, press.floatValue))
                 }
             }
             val optimizedFilter = navigationLensSourceColorFilter(colors, selectedFilter)
@@ -5280,6 +5279,46 @@ half4 main(half4 src, half4 dst) {
         compose.runOnIdle { compact.floatValue = 1f }
         compose.onAllNodes(tab).assertCountEquals(1)
         compose.onNode(tab and hasContentDescription("Library")).assertIsSelected()
+    }
+
+    @Test
+    fun selectedNavigationRetainsItsAccentDuringCompactMorph() {
+        val progress = mutableFloatStateOf(0f)
+        val style = mutableStateOf(GlasmioNavigationBarStyle.Portrait)
+        val selectedKey = mutableStateOf(library.key)
+        val colors = defaultGlassColors(false).copy(accent = Color.Magenta, content = Color.Black)
+        compose.setContent {
+            GlasmioTheme(isDark = false, colors = colors, appearance = GlassAppearance(reduceTransparency = true)) {
+                Box(Modifier.size(260.dp, 68.dp).background(Color.White).testTag("navigation-selection-color")) {
+                    GlasmioNavigationBar(
+                        items = listOf(library, GlasmioTabItem("home", "Home", SfSymbol.House)),
+                        selectedKey = selectedKey.value,
+                        onSelected = {}, onExpand = {}, compactProgress = progress,
+                        compactSize = CompactBottomControlSize, style = style.value,
+                        backdrop = emptyBackdrop(),
+                    )
+                }
+            }
+        }
+        val subject = compose.onNodeWithTag("navigation-selection-color")
+        fun hasAccent(): Boolean {
+            val pixels = subject.captureToImage().toPixelMap()
+            return (0 until pixels.height).any { y ->
+                (0 until pixels.width).any { x ->
+                    val pixel = pixels[x, y]
+                    minOf(pixel.red, pixel.blue) - pixel.green > .7f
+                }
+            }
+        }
+        for (barStyle in GlasmioNavigationBarStyle.entries) {
+            compose.runOnIdle { style.value = barStyle; selectedKey.value = library.key }
+            for (phase in listOf(0f, .5f, 1f, .5f, 0f)) {
+                compose.runOnIdle { progress.floatValue = phase }
+                assertTrue("$barStyle must retain the selected color at $phase", hasAccent())
+            }
+            compose.runOnIdle { selectedKey.value = "search"; progress.floatValue = 1f }
+            assertFalse("The compact fallback is not selected when Search owns selection", hasAccent())
+        }
     }
 
     @Test
