@@ -397,6 +397,76 @@ class ComponentBehaviorTest {
         }
     }
 
+    @Test fun phoneLandscapeNavigationCentersJoinedTabsAndSeparatesSearchAtTheWindowEdges() {
+        var detached by mutableStateOf(false)
+        var direction by mutableStateOf(LayoutDirection.Ltr)
+        var selected by mutableStateOf("home")
+        val compact = mutableFloatStateOf(0f)
+        val items = listOf(
+            GlasmioTabItem("home", "Home", SfSymbol.House),
+            GlasmioTabItem("library", "Library", SfSymbol.MusicNoteList),
+        )
+        content {
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                GlasmioNavigationBarWithTrailingItem(
+                    items = items,
+                    trailingItem = GlasmioTabItem("search", "Search", SfSymbol.Search),
+                    selectedKey = selected,
+                    onSelected = { selected = it },
+                    onExpand = {},
+                    compactProgress = compact,
+                    style = GlasmioNavigationBarStyle.PhoneLandscape,
+                    detachTrailingItem = detached,
+                    modifier = Modifier.fillMaxWidth().testTag("phone-landscape-navigation"),
+                )
+            }
+        }
+        val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        val home = rule.onNode(tab and hasContentDescription("Home"))
+        val library = rule.onNode(tab and hasContentDescription("Library"))
+        val search = rule.onNode(tab and hasContentDescription("Search"))
+        val host = rule.onNodeWithTag("phone-landscape-navigation")
+        val indicator = rule.onNodeWithTag("PhoneLandscapeNavigationIndicator", useUnmergedTree = true)
+        val height = with(rule.density) { 44.dp.roundToPx().toFloat() }
+        val contentInset = with(rule.density) { 4.dp.roundToPx().toFloat() }
+        for (layoutDirection in LayoutDirection.entries) {
+            rule.runOnIdle { direction = layoutDirection; detached = false; selected = "home" }
+            val viewport = host.fetchSemanticsNode().boundsInRoot
+            assertEquals(height, viewport.height, 1f)
+            rule.onNodeWithText("Search", useUnmergedTree = true).assertIsDisplayed()
+            val joinedHome = home.fetchSemanticsNode().boundsInRoot
+            val joinedSearch = search.fetchSemanticsNode().boundsInRoot
+            val left = minOf(joinedHome.left, joinedSearch.left)
+            val right = maxOf(joinedHome.right, joinedSearch.right)
+            assertEquals(viewport.center.x, (left + right) / 2f, 1f)
+            assertTrue("Joined tabs must hug their contents", left - viewport.left > contentInset + 1f)
+
+            val homeIndicator = indicator.fetchSemanticsNode().boundsInRoot
+            assertEquals(joinedHome.width, homeIndicator.width, 1f)
+            assertEquals(joinedHome.center.x, homeIndicator.center.x, 1f)
+            library.performTouchInput { click() }.assertIsSelected()
+            val libraryBounds = library.fetchSemanticsNode().boundsInRoot
+            val libraryIndicator = indicator.fetchSemanticsNode().boundsInRoot
+            assertTrue(libraryIndicator.width > homeIndicator.width)
+            assertEquals(libraryBounds.width, libraryIndicator.width, 1f)
+            assertEquals(libraryBounds.center.x, libraryIndicator.center.x, 1f)
+
+            rule.runOnIdle { detached = true }
+            rule.onNodeWithText("Search", useUnmergedTree = true).assertDoesNotExist()
+            val detachedHome = home.fetchSemanticsNode().boundsInRoot
+            val detachedSearch = search.fetchSemanticsNode().boundsInRoot
+            assertEquals(height, detachedSearch.width, 1f)
+            assertEquals(height, detachedSearch.height, 1f)
+            if (layoutDirection == LayoutDirection.Ltr) {
+                assertEquals(contentInset, detachedHome.left - viewport.left, 1f)
+                assertEquals(viewport.right, detachedSearch.right, 1f)
+            } else {
+                assertEquals(contentInset, viewport.right - detachedHome.right, 1f)
+                assertEquals(viewport.left, detachedSearch.left, 1f)
+            }
+        }
+    }
+
     @Test fun largeTypeNavigationLabelsStaySeparateAndTabsRemainClickable() {
         var selected by mutableStateOf("home")
         var direction by mutableStateOf(LayoutDirection.Ltr)

@@ -51,6 +51,7 @@ import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import io.github.neoruaa.glasmio.glass.rememberRasterizedBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberSidebarBackgroundExtensionBackdrop
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
 import io.github.neoruaa.glasmio.ui.GlasmioSidebar
 import io.github.neoruaa.glasmio.ui.GlasmioSidebarMorphSurface
 import io.github.neoruaa.glasmio.ui.GlasmioToolbarDefaults
@@ -122,12 +123,28 @@ private class SidebarConsumedInsets(private val occupied: () -> Int) : WindowIns
 enum class GlasmioNavigationLayout { BottomBar, TopTabs }
 enum class GlasmioSidebarTransition { Automatic, SplitView }
 
-/** MeiloX's orientation policy; hosts can explicitly select TopTabs for regular-width portrait. */
+/** Uses bottom bars in portrait and phone landscape, and top tabs in wide landscape. */
 @Composable
 fun glasmioNavigationLayout(): GlasmioNavigationLayout {
     val window = LocalConfiguration.current
-    return if (window.screenWidthDp > window.screenHeightDp)
-        GlasmioNavigationLayout.TopTabs else GlasmioNavigationLayout.BottomBar
+    return adaptiveNavigationLayout(window.screenWidthDp, window.screenHeightDp)
+}
+
+/** Resolves the bottom bar's presentation from the current window dimensions. */
+@Composable
+fun glasmioNavigationBarStyle(): GlasmioNavigationBarStyle {
+    val window = LocalConfiguration.current
+    return adaptiveNavigationBarStyle(window.screenWidthDp, window.screenHeightDp)
+}
+
+internal fun adaptiveNavigationBarStyle(widthDp: Int, heightDp: Int): GlasmioNavigationBarStyle =
+    if (widthDp > heightDp && heightDp in 1 until 600) GlasmioNavigationBarStyle.PhoneLandscape
+    else GlasmioNavigationBarStyle.Portrait
+
+internal fun adaptiveNavigationLayout(widthDp: Int, heightDp: Int): GlasmioNavigationLayout {
+    val isLandscape = heightDp > 0 && widthDp > heightDp
+    val phoneStyle = adaptiveNavigationBarStyle(widthDp, heightDp) == GlasmioNavigationBarStyle.PhoneLandscape
+    return if (isLandscape && !phoneStyle) GlasmioNavigationLayout.TopTabs else GlasmioNavigationLayout.BottomBar
 }
 
 @Stable
@@ -161,6 +178,7 @@ object GlasmioAdaptiveNavigationDefaults {
     val NarrowSidebarMaxWidth = 320.dp
     val SearchTopPadding = 65.dp
     val TopBarHeight = GlasmioToolbarDefaults.Height
+    val PhoneLandscapeHorizontalMargin = 36.dp
 }
 
 internal fun adaptiveSidebarWidth(

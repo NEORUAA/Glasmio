@@ -1,5 +1,6 @@
 package io.github.neoruaa.glasmio.sample
 
+import android.content.res.Configuration
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
@@ -12,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -37,6 +39,36 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class NavigationClockTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun leadingPageTitleUsesThePhoneLandscapeToolbarMargin() {
+        var phoneLandscape by mutableStateOf(false)
+        val motion = GlasmioNavHeaderMotion("root")
+        rule.setContent {
+            val configuration = Configuration(LocalConfiguration.current).apply {
+                screenWidthDp = if (phoneLandscape) 800 else 360
+                screenHeightDp = if (phoneLandscape) 360 else 800
+            }
+            CompositionLocalProvider(
+                LocalConfiguration provides configuration,
+                LocalLayoutDirection provides LayoutDirection.Ltr,
+            ) {
+                GlasmioTheme(appearance = GlassAppearance(reduceTransparency = true)) {
+                    GlasmioNavigationScaffold(
+                        motion = motion,
+                        header = { GlasmioHeaderSpec("Page Title") },
+                        modifier = Modifier.testTag("page-title-viewport"),
+                    ) { GlasmioPageTitle("root") }
+                }
+            }
+        }
+
+        for ((landscape, margin) in listOf(false to 16.dp, true to 36.dp)) {
+            rule.runOnIdle { phoneLandscape = landscape }
+            val viewport = rule.onNodeWithTag("page-title-viewport").fetchSemanticsNode().boundsInRoot
+            val title = rule.onNodeWithText("Page Title").fetchSemanticsNode().boundsInRoot
+            assertEquals(with(rule.density) { margin.roundToPx().toFloat() }, title.left - viewport.left, 1f)
+        }
+    }
 
     @Test fun backClosesOnlyASidebarThatOverlaysTheMeasuredPage() {
         lateinit var navigation: GlasmioAdaptiveNavigationState

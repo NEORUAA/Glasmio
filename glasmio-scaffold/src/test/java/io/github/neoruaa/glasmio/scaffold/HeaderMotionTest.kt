@@ -12,8 +12,22 @@ import io.github.neoruaa.glasmio.scaffold.navigation.IosNavigationEasing
 import io.github.neoruaa.glasmio.scaffold.navigation.IosNavigationFloatSpring
 import io.github.neoruaa.glasmio.scaffold.navigation.iosNavigationFraction
 import io.github.neoruaa.glasmio.scaffold.navigation.iosNavigationParallaxOffset
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
 
 class HeaderMotionTest {
+    @Test fun navigationUsesPhoneBottomBarOnlyInShortLandscapeWindows() {
+        assertEquals(GlasmioNavigationLayout.BottomBar, adaptiveNavigationLayout(412, 915))
+        assertEquals(GlasmioNavigationLayout.BottomBar, adaptiveNavigationLayout(600, 600))
+        assertEquals(GlasmioNavigationLayout.BottomBar, adaptiveNavigationLayout(915, 412))
+        assertEquals(GlasmioNavigationLayout.BottomBar, adaptiveNavigationLayout(1024, 599))
+        assertEquals(GlasmioNavigationLayout.TopTabs, adaptiveNavigationLayout(1024, 600))
+        assertEquals(GlasmioNavigationLayout.TopTabs, adaptiveNavigationLayout(1280, 800))
+        assertEquals(GlasmioNavigationBarStyle.Portrait, adaptiveNavigationBarStyle(412, 915))
+        assertEquals(GlasmioNavigationBarStyle.PhoneLandscape, adaptiveNavigationBarStyle(915, 412))
+        assertEquals(GlasmioNavigationBarStyle.PhoneLandscape, adaptiveNavigationBarStyle(1024, 599))
+        assertEquals(GlasmioNavigationBarStyle.Portrait, adaptiveNavigationBarStyle(1024, 600))
+    }
+
     @Test fun adaptiveSidebarWidthFollowsNativeNarrowAndWideBounds() {
         assertEquals(280f, adaptiveSidebarWidth(600f, 1000f).value, 0f)
         assertEquals(320f, adaptiveSidebarWidth(1024f, 768f).value, 0f)

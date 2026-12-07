@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -93,6 +94,7 @@ import io.github.neoruaa.glasmio.ui.CompactBottomControlIconSize
 import io.github.neoruaa.glasmio.ui.CompactBottomControlSize
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import io.github.neoruaa.glasmio.ui.GlasmioSearchToolbar
 import io.github.neoruaa.glasmio.ui.NavigationBarSurfaceHeight
@@ -375,20 +377,43 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
     compactSize: Dp = CompactBottomControlSize,
     backdrop: Backdrop = LocalGlassBackdrop.current,
     onItemBoundsChanged: ((T, Rect) -> Unit)? = null,
+) = GlasmioNavigationBarWithTrailingItem(
+    items, trailingItem, selectedKey, onSelected, onExpand, compactProgress, GlasmioNavigationBarStyle.Portrait,
+    onReselect, modifier, detachTrailingItem, compactSize, backdrop, onItemBoundsChanged,
+)
+
+/** Phone landscape centers joined items and places detached controls at the host's start and end. */
+@Composable
+fun <T> GlasmioNavigationBarWithTrailingItem(
+    items: List<GlasmioTabItem<T>>,
+    trailingItem: GlasmioTabItem<T>,
+    selectedKey: T,
+    onSelected: (T) -> Unit,
+    onExpand: () -> Unit,
+    compactProgress: State<Float>,
+    style: GlasmioNavigationBarStyle,
+    onReselect: ((T) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    detachTrailingItem: Boolean = true,
+    compactSize: Dp = CompactBottomControlSize,
+    backdrop: Backdrop = LocalGlassBackdrop.current,
+    onItemBoundsChanged: ((T, Rect) -> Unit)? = null,
 ) {
     require(items.isNotEmpty()) { "At least one main navigation item is required." }
     require(items.none { it.key == trailingItem.key }) { "The trailing item key must be unique." }
     val mainItems = remember(items, trailingItem, detachTrailingItem) {
         if (detachTrailingItem) items else items + trailingItem
     }
+    val landscape = style == GlasmioNavigationBarStyle.PhoneLandscape
+    val surfaceHeight = style.surfaceHeight
     val auxiliaryActive = remember(compactProgress, detachTrailingItem) {
         derivedStateOf { detachTrailingItem || compactProgress.value > 0f }
     }
     val auxiliaryContactActive = remember(auxiliaryActive) { { auxiliaryActive.value } }
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     var hostOrigin by remember { mutableStateOf(Offset.Zero) }
-    var sourceIconBounds by remember { mutableStateOf<Rect?>(null) }
-    val sourceIconCenter = remember { derivedStateOf { sourceIconBounds?.center?.minus(hostOrigin) } }
+    var sourceIconBounds by remember(style, isLtr) { mutableStateOf<Rect?>(null) }
+    val sourceIconCenter = remember(style, isLtr) { derivedStateOf { sourceIconBounds?.center?.minus(hostOrigin) } }
     BottomNavigationContact(
         backdrop = backdrop,
         modifier = modifier,
@@ -406,6 +431,7 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                     onReselect = onReselect,
                     onExpand = onExpand,
                     compactProgress = compactProgress,
+                    style = style,
                     compactSize = compactSize,
                     backdrop = backdrop,
                     modifier = Modifier.zIndex(1f),
@@ -425,6 +451,7 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                         onClick = { onSelected(trailingItem.key) },
                         backdrop = backdrop,
                         compactSize = compactSize,
+                        surfaceHeight = surfaceHeight,
                         modifier = Modifier.zIndex(2f).graphicsLayer {
                             alpha = if (detachTrailingItem) 1f else compactProgress.value.coerceIn(0f, 1f)
                         },
@@ -437,15 +464,15 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                             trailingItem.symbol,
                             contentDescription = trailingItem.contentDescription,
                             tint = LocalGlassColors.current.let { if (trailingItem.key == selectedKey) it.accent else it.content },
-                            size = CompactBottomControlIconSize,
-                            fontSize = 16.sp,
-                            weight = FontWeight.Medium,
+                            size = style.iconSize,
+                            fontSize = if (landscape) TextUnit.Unspecified else 16.sp,
+                            weight = if (landscape) null else FontWeight.Medium,
                             fontFeatureSettings = "'ss16' 1",
-                            fitGlyphToBounds = false,
+                            fitGlyphToBounds = landscape,
                             modifier = Modifier.graphicsLayer {
                                 if (!detachTrailingItem) {
                                     translationY = ((sourceIconCenter.value?.y ?: size.height / 2f) -
-                                        NavigationBarSurfaceHeight.toPx() / 2f) * (1f - compactProgress.value)
+                                        surfaceHeight.toPx() / 2f) * (1f - compactProgress.value)
                                 }
                             },
                         )
@@ -454,28 +481,33 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
             },
         ) { measurables, constraints ->
             val width = constraints.maxWidth
-            val height = NavigationBarSurfaceHeight.roundToPx()
+            val height = surfaceHeight.roundToPx()
             val auxiliaryWidth = height
             val gap = 8.dp.roundToPx()
-            val mainWidth = if (detachTrailingItem) (width - auxiliaryWidth - gap).coerceAtLeast(1) else width
-            val main = measurables[0].measure(Constraints.fixed(mainWidth, height))
+            val availableMainWidth = if (detachTrailingItem) (width - auxiliaryWidth - gap).coerceAtLeast(1) else width
+            val mainConstraints = if (landscape) {
+                Constraints(maxWidth = availableMainWidth, minHeight = height, maxHeight = height)
+            } else Constraints.fixed(availableMainWidth, height)
+            val main = measurables[0].measure(mainConstraints)
             val auxiliary = measurables[1].measure(Constraints.fixed(auxiliaryWidth, height))
             layout(width, height) {
-                main.place(if (isLtr) 0 else width - mainWidth, 0)
+                val progress = if (detachTrailingItem) 0f else compactProgress.value.coerceIn(0f, 1f)
+                val leadingX = if (isLtr) 0 else width - main.width
+                val joinedX = (width - main.width) / 2
+                val mainX = if (landscape && !detachTrailingItem) {
+                    (joinedX + (leadingX - joinedX) * progress).roundToInt()
+                } else leadingX
+                main.place(mainX, 0)
                 // An alpha-zero selectable would still intercept input. Keep the node
                 // alive, but do not place the merged expanded dummy in the hit tree.
                 val targetX = if (isLtr) width - auxiliaryWidth else 0
                 if (detachTrailingItem) {
                     auxiliary.place(targetX, 0)
-                } else {
-                    val progress = compactProgress.value.coerceIn(0f, 1f)
-                    if (progress > 0f) {
-                        val center = sourceIconCenter.value?.x ?: if (isLtr) {
-                            width * (mainItems.lastIndex + .5f) / mainItems.size
-                        } else width * .5f / mainItems.size
-                        val sourceX = center - auxiliaryWidth / 2f
-                        auxiliary.place((sourceX + (targetX - sourceX) * progress).roundToInt(), 0)
-                    }
+                } else if (progress > 0f) {
+                    val iconFraction = (if (isLtr) mainItems.lastIndex + .5f else .5f) / mainItems.size
+                    val center = sourceIconCenter.value?.x ?: joinedX + main.width * iconFraction
+                    val sourceX = center - auxiliaryWidth / 2f
+                    auxiliary.place((sourceX + (targetX - sourceX) * progress).roundToInt(), 0)
                 }
             }
         }
@@ -512,6 +544,7 @@ private fun FloatingNavigationControl(
     modifier: Modifier = Modifier,
     backdrop: Backdrop,
     compactSize: Dp = CompactBottomControlSize,
+    surfaceHeight: Dp = NavigationBarSurfaceHeight,
     itemSelected: Boolean? = null,
     itemActive: Boolean = true,
     itemContentDescription: String? = null,
@@ -520,7 +553,7 @@ private fun FloatingNavigationControl(
 ) {
     val contact = LocalBottomControlContact.current
     Box(
-        modifier.size(NavigationBarSurfaceHeight)
+        modifier.size(surfaceHeight)
             .then(contact?.takeIf { it.capturesLensSource.value }?.neighborRecordingModifier ?: Modifier)
             .then(if (!itemActive) Modifier.clearAndSetSemantics {} else if (itemSelected != null) Modifier.clearAndSetSemantics {
                 role = Role.Tab
@@ -537,7 +570,7 @@ private fun FloatingNavigationControl(
             style = GlassSurfaceStyle.Navigation,
             nativeNavigationFlex = true,
             modifier = Modifier.layout { measurable, constraints ->
-                val side = NavigationBarSurfaceHeight - (NavigationBarSurfaceHeight - compactSize) * compactProgress.value
+                val side = surfaceHeight - (surfaceHeight - compactSize) * compactProgress.value
                 val pixels = if (side.isSpecified) side.roundToPx().coerceAtLeast(0) else Constraints.Infinity
                 val childConstraints = if (pixels == Constraints.Infinity) constraints else Constraints.fixed(
                     constraints.constrainWidth(pixels), constraints.constrainHeight(pixels),
@@ -549,7 +582,7 @@ private fun FloatingNavigationControl(
                     if (itemActive) onBoundsChanged?.invoke(coordinates.boundsInWindow())
                 },
             morphProgress = compactProgress,
-            morphCaptureWidth = NavigationBarSurfaceHeight,
+            morphCaptureWidth = surfaceHeight,
         ) {
             content()
         }

@@ -479,6 +479,15 @@ private fun SampleNavigation(
     val navigationLayout = glasmioNavigationLayout()
     val topTabs = navigationLayout == GlasmioNavigationLayout.TopTabs
     val currentTopTabs by rememberUpdatedState(topTabs)
+    val bottomBarStyle = glasmioNavigationBarStyle()
+    val bottomBarInsets = if (bottomBarStyle == GlasmioNavigationBarStyle.PhoneLandscape) {
+        WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom)
+    } else WindowInsets.navigationBars
+    val bottomBarMargin = 8.dp
+    val bottomPadding by rememberUpdatedState(
+        bottomBarInsets.asPaddingValues().calculateBottomPadding() +
+            if (topTabs) 0.dp else bottomBarStyle.surfaceHeight + bottomBarMargin,
+    )
     val tabItems = sampleTabItems(selectedRoot)
     val editingValue = rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue("Hello World"))
@@ -568,8 +577,6 @@ private fun SampleNavigation(
                                 CompositionLocalProvider(LocalSampleHeaderEntry provides headerEntry(entryKey)) {
                                 val wallpaper = route in wallpaperRoutes
                                 val overlay: @Composable BoxScope.(LayerBackdrop) -> Unit = { source ->
-                                        val navigationInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                                        val bottomPadding = navigationInset + if (!currentTopTabs) NavigationBarSurfaceHeight + 8.dp else 0.dp
                                         // Reuse GlasmioNavigationScaffold's navigationBackdrop directly for modal blur consumers
                                         // instead of nesting an extra full-screen LayerBackdrop inside every page.
                                         CompositionLocalProvider(LocalBlurBackdrop provides navigationBackdrop) {
@@ -701,6 +708,9 @@ private fun SampleNavigation(
                     GlasmioBackdropProvider(bottomBackdrop) {
                         SampleBottomBar(
                             selected = selectedRoot,
+                            style = bottomBarStyle,
+                            windowInsets = bottomBarInsets,
+                            bottomMargin = bottomBarMargin,
                             onSelected = ::selectTab,
                             onReselect = ::selectTab,
                             detachTrailingItem = detachTrailingItem,
@@ -893,6 +903,9 @@ private fun DemoList(layout: SamplePageLayout, content: LazyListScope.() -> Unit
 @Composable
 private fun SampleBottomBar(
     selected: String,
+    style: GlasmioNavigationBarStyle,
+    windowInsets: WindowInsets,
+    bottomMargin: Dp,
     onSelected: (String) -> Unit,
     onReselect: (String) -> Unit,
     backdrop: Backdrop,
@@ -904,6 +917,9 @@ private fun SampleBottomBar(
     onItemBoundsChanged: ((String, Rect) -> Unit)? = null,
 ) {
     val items = sampleTabItems(selected)
+    val horizontalMargin = if (style == GlasmioNavigationBarStyle.PhoneLandscape) {
+        GlasmioAdaptiveNavigationDefaults.PhoneLandscapeHorizontalMargin
+    } else 20.dp
     GlasmioNavigationBarWithTrailingItem(
         items = items,
         trailingItem = GlasmioTabItem(SearchTab, "Search", SfSymbol.Search),
@@ -912,15 +928,15 @@ private fun SampleBottomBar(
         onReselect = onReselect,
         onExpand = onExpand,
         compactProgress = compactProgress,
-        compactSize = CompactBottomControlSize,
+        style = style,
         detachTrailingItem = detachTrailingItem,
         backdrop = backdrop,
         onItemBoundsChanged = onItemBoundsChanged,
         modifier = modifier.fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 8.dp)
+            .padding(horizontal = horizontalMargin)
+            .padding(bottom = bottomMargin)
             .glasmioNavigationScrollHint(scrollHintProgress)
-            .navigationBarsPadding(),
+            .windowInsetsPadding(windowInsets),
     )
 }
 

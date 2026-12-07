@@ -214,6 +214,12 @@ private class PageTitleRegistry {
 
 private val LocalPageTitles = staticCompositionLocalOf<PageTitleRegistry?> { null }
 
+@Composable
+private fun navigationHeaderHorizontalMargin(): Dp =
+    if (LocalGlasmioNavigationLayout.current == GlasmioNavigationLayout.BottomBar &&
+        glasmioNavigationBarStyle() == GlasmioNavigationBarStyle.PhoneLandscape
+    ) GlasmioAdaptiveNavigationDefaults.PhoneLandscapeHorizontalMargin else IosPageHorizontalPadding
+
 /**
  * Place after a page's body inside its navigation entry. The title follows that page's transform,
  * while its space is reserved from that entry's measured button endpoints, not the shared morph.
@@ -253,10 +259,11 @@ fun GlasmioPageTitle(entryKey: Any, modifier: Modifier = Modifier) {
         }
     }
     val colors = spec.colors ?: LocalGlassColors.current
+    val horizontalMargin = navigationHeaderHorizontalMargin()
     CompositionLocalProvider(LocalGlassColors provides colors, LocalContentColor provides colors.content) {
         BoxWithConstraints(modifier.fillMaxWidth().glasmioAdaptiveContent()
             .windowInsetsPadding(WindowInsets.glasmioPageHeaderInsets)
-            .height(GlasmioToolbarDefaults.Height).padding(horizontal = IosPageHorizontalPadding)) {
+            .height(GlasmioToolbarDefaults.Height).padding(horizontal = horizontalMargin)) {
             val availableWidthPx = with(density) { maxWidth.toPx() }
             val safeStartPx = with(density) { (leading.toDp() + if (leading > 0) 8.dp else 0.dp).toPx() }
             val safeEndPx = with(density) { (trailing.toDp() + if (trailing > 0) 8.dp else 0.dp).toPx() }
@@ -708,10 +715,11 @@ private fun GlasmioNavigationHeader(
     val searchVisible by remember(searchGroups.map { it.search }) {
         derivedStateOf { searchGroups.any { it.search!!.configuration.value.active || it.search.progress.value > 0f } }
     }
+    val horizontalMargin = if (hasTopBar) IosPageHorizontalPadding else navigationHeaderHorizontalMargin()
     // Retained groups are disposed only after their own tracks settle, not when the body ends.
     CompositionLocalProvider(LocalContentColor provides LocalGlassColors.current.content) {
         Box(modifier.height(if (searchVisible) GlasmioAdaptiveNavigationDefaults.SearchTopPadding + 48.dp else GlasmioToolbarDefaults.Height)
-            .padding(horizontal = IosPageHorizontalPadding)
+            .padding(horizontal = horizontalMargin)
             .onGloballyPositioned { searchOrigin = it.positionInWindow() }) {
             Box(Modifier.fillMaxWidth().height(GlasmioToolbarDefaults.Height)) {
                 CompositionLocalProvider(LocalGlasmioTopBarAnchorSide provides Alignment.Start) {

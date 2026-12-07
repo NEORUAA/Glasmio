@@ -526,6 +526,15 @@ when no navigation host owns dismissal. Use
 
 `GlasmioNavigationBarWithTrailingItem` shares that contract and adds one caller-owned `trailingItem`. With `detachTrailingItem = true`, it occupies a separate icon-only capsule; with `false`, its expanded form is a normal item with its icon and label in the main capsule. Compact mode gives the trailing role its own icon-only button in either configuration. The main and trailing geometries use the same compact progress and spring, preserving the supplied key and `onSelected` callback through retargeting. The wrapper owns their `BottomNavigationContact`; supply outer padding and window insets on its modifier.
 
+`GlasmioNavigationBarStyle.PhoneLandscape` uses the same 44 dp capsule height as
+`GlasmioTabBar`. The icon and label sit side by side at the cascading menu's
+header sizes: a 20 dp icon and `IosTypography.footnote` (13 sp at default type
+size) at weight 400. Each selection capsule matches its tab width, with 8 dp
+before the icon, 6 dp between icon and label, and 12 dp after the label. The joined
+bar is content-sized and centered.
+When the auxiliary item separates, the main and auxiliary capsules sit at the
+logical start and end of the available width, with RTL mirroring their positions.
+
 `onItemBoundsChanged` reports the visible item's measured bounds in window pixels in either presentation. A host can pass a search item's rectangle to `GlasmioFloatingSearch(sourceBoundsInWindow = ...)` so its opening capsule starts at that actual item. The source is frozen for the open/close cycle, while routes, selection and the search query remain caller-owned.
 
 `rememberGlasmioNavigationScrollState(listState)` supplies a non-consuming `nestedScrollConnection`,
