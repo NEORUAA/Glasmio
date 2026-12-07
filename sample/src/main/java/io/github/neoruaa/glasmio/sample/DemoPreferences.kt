@@ -13,6 +13,7 @@ internal data class DemoPreferences(
     val fpsCounter: Boolean = false,
     val rtl: Boolean = false,
     val separateNavigationItem: Boolean = true,
+    val alwaysExpandNavigationBar: Boolean = false,
 ) {
     val hdrOutput: Boolean get() = hdrEffects && !reduceTransparency
 
@@ -26,6 +27,7 @@ internal data class DemoPreferences(
             .putBoolean("fpsCounter", fpsCounter)
             .putBoolean("rtl", rtl)
             .putBoolean("separateNavigationItem", separateNavigationItem)
+            .putBoolean("alwaysExpandNavigationBar", alwaysExpandNavigationBar)
         if (synchronous) editor.commit() else editor.apply()
     }
 
@@ -42,6 +44,7 @@ internal data class DemoPreferences(
                 fpsCounter = values.getBoolean("fpsCounter", false),
                 rtl = values.getBoolean("rtl", false),
                 separateNavigationItem = values.getBoolean("separateNavigationItem", true),
+                alwaysExpandNavigationBar = values.getBoolean("alwaysExpandNavigationBar", false),
             )
         }
     }

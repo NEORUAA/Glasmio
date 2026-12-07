@@ -3219,6 +3219,9 @@ class SampleNavigationBehaviorTest {
             rule.onNodeWithText("Dark Appearance").performClick()
             rule.onNodeWithText("Right to Left").performScrollTo().performClick()
             rule.onNodeWithText("Separate Navigation Item").performScrollTo().performClick()
+            val alwaysExpand = rule.onNodeWithText("Always Expand Navigation Bar")
+            assertFalse(DemoPreferences.load(context, systemDark).alwaysExpandNavigationBar)
+            alwaysExpand.performScrollTo().performClick()
             val beforeHdr = rule.activity
             rule.onNodeWithTag("settings-hdr-effects").performScrollTo().performClick()
             awaitSettings(beforeHdr)
@@ -3232,7 +3235,8 @@ class SampleNavigationBehaviorTest {
                 assertEquals(android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT, it.window.colorMode)
             }
             assertEquals(DemoPreferences(dark = true, reduceTransparency = true, hdrEffects = true,
-                rtl = true, separateNavigationItem = false), DemoPreferences.load(context, systemDark = false))
+                rtl = true, separateNavigationItem = false, alwaysExpandNavigationBar = true),
+                DemoPreferences.load(context, systemDark = false))
             val beforeRestore = rule.activity
             rule.onNodeWithText("Reduce Transparency").performScrollTo().performClick()
             awaitSettings(beforeRestore)
@@ -3241,7 +3245,8 @@ class SampleNavigationBehaviorTest {
             option("settings-fps-counter").assertIsOn()
             rule.onNodeWithTag("demo-fps-counter").assertIsDisplayed()
             assertEquals(DemoPreferences(dark = true, hdrEffects = true, fpsCounter = true,
-                rtl = true, separateNavigationItem = false), DemoPreferences.load(context, systemDark = false))
+                rtl = true, separateNavigationItem = false, alwaysExpandNavigationBar = true),
+                DemoPreferences.load(context, systemDark = false))
 
             rule.activityRule.scenario.recreate()
             awaitSettings()
@@ -3262,10 +3267,14 @@ class SampleNavigationBehaviorTest {
                 rule.waitUntil(10_000) { rule.onAllNodes(tab).fetchSemanticsNodes().size == 5 }
             }
             rule.onNode(tab and hasContentDescription("Home")).performClick().assertIsSelected()
+            val scrollable = hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)
+            rule.onNode(scrollable).performTouchInput {
+                swipeUp(startY = height * 0.75f, endY = height * 0.3f, durationMillis = 400)
+            }
+            rule.onAllNodes(tab).assertCountEquals(5)
             rule.onNodeWithText("Preferences").assertDoesNotExist()
             openCatalogEntry("Controls")
             awaitDisplayed(hasText("Enabled"))
-            val scrollable = hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)
             rule.onNode(scrollable).performScrollToNode(hasText("Preference Rows"))
             rule.onNodeWithText("Preference Rows").assertIsDisplayed()
             rule.onNode(scrollable).performScrollToNode(hasText("Switch Preference"))

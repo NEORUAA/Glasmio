@@ -264,6 +264,7 @@ class MainActivity : ComponentActivity() {
                                     preferences.hdrEffects, { updatePreferences(preferences.copy(hdrEffects = it)) },
                                     preferences.fpsCounter, { updatePreferences(preferences.copy(fpsCounter = it)) },
                                     preferences.separateNavigationItem, { updatePreferences(preferences.copy(separateNavigationItem = it)) },
+                                    preferences.alwaysExpandNavigationBar, { updatePreferences(preferences.copy(alwaysExpandNavigationBar = it)) },
                                 )
                                 if (preferences.fpsCounter) DemoFpsCounter(
                                     Modifier.align(Alignment.TopEnd).statusBarsPadding()
@@ -376,6 +377,8 @@ private fun SampleNavigation(
     onFpsCounter: (Boolean) -> Unit,
     detachTrailingItem: Boolean,
     onDetachTrailingItem: (Boolean) -> Unit,
+    alwaysExpandNavigationBar: Boolean,
+    onAlwaysExpandNavigationBar: (Boolean) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val navigationDensity = LocalDensity.current.density
@@ -417,8 +420,11 @@ private fun SampleNavigation(
     val searchTransition = rememberGlasmioSearchTransition(currentRoute.value.isSampleSearch())
     val navigationScrollState = rememberGlasmioNavigationScrollState(
         scrollState = headerEntry(currentKey).pageScroll,
-        enabled = !currentRoute.value.isSampleSearch(),
+        enabled = !alwaysExpandNavigationBar && !currentRoute.value.isSampleSearch(),
     )
+    LaunchedEffect(alwaysExpandNavigationBar, navigationScrollState) {
+        if (alwaysExpandNavigationBar) navigationScrollState.expand()
+    }
     val compactProgress = navigationScrollState.compactProgress
     val currentDark by rememberUpdatedState(dark)
     val currentOnDark by rememberUpdatedState(onDark)
@@ -434,6 +440,8 @@ private fun SampleNavigation(
     val currentOnFpsCounter by rememberUpdatedState(onFpsCounter)
     val currentDetachTrailingItem by rememberUpdatedState(detachTrailingItem)
     val currentOnDetachTrailingItem by rememberUpdatedState(onDetachTrailingItem)
+    val currentAlwaysExpandNavigationBar by rememberUpdatedState(alwaysExpandNavigationBar)
+    val currentOnAlwaysExpandNavigationBar by rememberUpdatedState(onAlwaysExpandNavigationBar)
     val navigate: (String) -> Unit = { route ->
         val stack = tabStacks.getValue(selectedRoot)
         if (stack.last().sampleRouteName() != route) stack.add(sampleEntryKey(route, selectedRoot, level = stack.size))
@@ -610,6 +618,7 @@ private fun SampleNavigation(
                                                                     currentOnReduceTransparency, currentGlassDiffusion,
                                                                     currentRtl, currentOnRtl,
                                                                     currentDetachTrailingItem, currentOnDetachTrailingItem,
+                                                                    currentAlwaysExpandNavigationBar, currentOnAlwaysExpandNavigationBar,
                                                                     currentHdrEffects, currentOnHdrEffects,
                                                                     currentFpsCounter, currentOnFpsCounter,
                                                                     navigate,
@@ -1680,6 +1689,8 @@ private fun DemoSettings(
     onRtl: (Boolean) -> Unit,
     detachTrailingItem: Boolean,
     onDetachTrailingItem: (Boolean) -> Unit,
+    alwaysExpandNavigationBar: Boolean,
+    onAlwaysExpandNavigationBar: (Boolean) -> Unit,
     hdrEffects: Boolean,
     onHdrEffects: (Boolean) -> Unit,
     fpsCounter: Boolean,
@@ -1723,6 +1734,11 @@ private fun DemoSettings(
                     GlasmioGroupedList {
                         GlasmioSwitchPreference(title = { Text("Right to Left") }, checked = rtl, onCheckedChange = onRtl, showTopSeparator = false)
                         GlasmioSwitchPreference(title = { Text("Separate Navigation Item") }, checked = detachTrailingItem, onCheckedChange = onDetachTrailingItem, showTopSeparator = true)
+                        GlasmioSwitchPreference(
+                            title = { Text("Always Expand Navigation Bar") },
+                            checked = alwaysExpandNavigationBar,
+                            onCheckedChange = onAlwaysExpandNavigationBar,
+                        )
                     }
                 }
                 Section("Diagnostics") {
