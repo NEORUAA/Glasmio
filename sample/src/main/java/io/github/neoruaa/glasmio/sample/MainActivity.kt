@@ -27,6 +27,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -910,6 +911,18 @@ private fun DemoList(layout: SamplePageLayout, content: LazyListScope.() -> Unit
 }
 
 @Composable
+private fun LazyItemScope.ViewportBody(
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Box {
+        // Give short pages room to scroll their title away without capping taller content.
+        Spacer(Modifier.fillParentMaxHeight())
+        Column(verticalArrangement = verticalArrangement, content = content)
+    }
+}
+
+@Composable
 private fun SampleBottomBar(
     selected: String,
     style: GlasmioNavigationBarStyle,
@@ -1700,9 +1713,7 @@ private fun DemoSettings(
     val shaderEffectsSupported = isRuntimeShaderSupported()
     DemoList(layout) {
         item {
-            // Keep a full viewport below the independently scrolling large title.
-            // Short preference groups must still let the title leave the viewport.
-            Column(Modifier.fillParentMaxHeight(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            ViewportBody(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Section("Appearance") {
                     GlasmioGroupedList {
                         GlasmioSwitchPreference(title = { Text("Dark Appearance") }, checked = dark, onCheckedChange = onDark, showTopSeparator = false)
@@ -1759,7 +1770,7 @@ private fun DemoSettings(
 private fun SearchLanding(layout: SamplePageLayout, onOpen: (String) -> Unit) {
     DemoList(layout) {
         item {
-            Column(Modifier.fillParentMaxHeight()) {
+            ViewportBody {
                 GlasmioGroupedList {
                     catalog.filter { it.route != "Search" }.forEachIndexed { index, entry ->
                         GlasmioListRow(entry.title, subtitle = entry.subtitle, systemName = entry.icon,
