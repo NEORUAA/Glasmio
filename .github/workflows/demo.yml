@@ -36,8 +36,8 @@ jobs:
           # Reuse the two fonts already bundled in the pinned public Demo.
           curl --fail --silent --show-error --location --retry 3 \
             -o "$fonts/source.apk" \
-            'https://github.com/NEORUAA/Glasmio/releases/download/v0.1.5/Glasmio-demo.apk'
-          echo "7ff4cd2f1f04169ed8e167adaae3c7cd0011746003726a5f0edbad2dc7820b23  $fonts/source.apk" | sha256sum -c
+            'https://github.com/NEORUAA/Glasmio/releases/download/v0.1.6/Glasmio-demo.apk'
+          echo "3e3c6c933d92b7956c3d93192e1766ea1ce08fe0de9c47ffc65cbb9408280cb4  $fonts/source.apk" | sha256sum -c
           unzip -j "$fonts/source.apk" assets/glasmio_symbols.ttf assets/glasmio_italic.ttf -d "$fonts"
 
           ./gradlew testDebugUnitTest :sample:assembleDemo --console=plain \
