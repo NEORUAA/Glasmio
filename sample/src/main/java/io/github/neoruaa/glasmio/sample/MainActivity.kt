@@ -1436,14 +1436,20 @@ private fun ControlsDemo(layout: SamplePageLayout) {
         item {
             Section("Preference Rows") {
                 GlasmioGroupedList {
-                    GlasmioSwitchPreference(title = { Text("Switch Preference") }, checked = preferenceChecked,
+                    GlasmioSwitchPreference(
+                        title = { Text("Switch Preference") },
+                        switchContentDescription = "Switch Preference",
+                        checked = preferenceChecked,
                         onCheckedChange = { preferenceChecked = it }, isEnabled = enabled, showTopSeparator = false)
                     GlasmioEditTextPreference(title = { Text("Name") }, value = preferenceName,
                         onValueChange = { preferenceName = it }, isEnabled = enabled)
                     GlasmioListPreference(title = { Text("Appearance Choice") }, selectedValue = preferenceChoice,
                         values = listOf("System", "Light", "Dark"), valueText = { it },
                         onValueSelected = { preferenceChoice = it }, isEnabled = enabled)
-                    GlasmioSwitchPreference(title = { Text("Disabled Preference") }, checked = true,
+                    GlasmioSwitchPreference(
+                        title = { Text("Disabled Preference") },
+                        switchContentDescription = "Disabled Preference",
+                        checked = true,
                         onCheckedChange = {}, isEnabled = false)
                 }
             }
@@ -1718,7 +1724,11 @@ private fun DemoSettings(
             ViewportBody(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Section("Appearance") {
                     GlasmioGroupedList {
-                        GlasmioSwitchPreference(title = { Text("Dark Appearance") }, checked = dark, onCheckedChange = onDark, showTopSeparator = false)
+                        GlasmioSwitchPreference(
+                            title = { Text("Dark Appearance") },
+                            switchContentDescription = "Dark Appearance",
+                            checked = dark, onCheckedChange = onDark, showTopSeparator = false,
+                        )
                         GlasmioListRow(
                             "Liquid Glass",
                             modifier = Modifier.testTag("settings-liquid-glass"),
@@ -1733,10 +1743,15 @@ private fun DemoSettings(
                             },
                             onClick = { onOpen("Liquid Glass") },
                         )
-                        GlasmioSwitchPreference(title = { Text("Reduce Transparency") }, checked = reduceTransparency, onCheckedChange = onReduceTransparency, showTopSeparator = true)
+                        GlasmioSwitchPreference(
+                            title = { Text("Reduce Transparency") },
+                            switchContentDescription = "Reduce Transparency",
+                            checked = reduceTransparency, onCheckedChange = onReduceTransparency, showTopSeparator = true,
+                        )
                         GlasmioSwitchPreference(
                             modifier = Modifier.testTag("settings-hdr-effects"),
                             title = { Text("HDR Effects") },
+                            switchContentDescription = "HDR Effects",
                             checked = shaderEffectsSupported && hdrEffects,
                             onCheckedChange = onHdrEffects,
                             isEnabled = shaderEffectsSupported && !reduceTransparency, showTopSeparator = true,
@@ -1745,10 +1760,19 @@ private fun DemoSettings(
                 }
                 Section("Layout") {
                     GlasmioGroupedList {
-                        GlasmioSwitchPreference(title = { Text("Right to Left") }, checked = rtl, onCheckedChange = onRtl, showTopSeparator = false)
-                        GlasmioSwitchPreference(title = { Text("Separate Navigation Item") }, checked = detachTrailingItem, onCheckedChange = onDetachTrailingItem, showTopSeparator = true)
+                        GlasmioSwitchPreference(
+                            title = { Text("Right to Left") },
+                            switchContentDescription = "Right to Left",
+                            checked = rtl, onCheckedChange = onRtl, showTopSeparator = false,
+                        )
+                        GlasmioSwitchPreference(
+                            title = { Text("Separate Navigation Item") },
+                            switchContentDescription = "Separate Navigation Item",
+                            checked = detachTrailingItem, onCheckedChange = onDetachTrailingItem, showTopSeparator = true,
+                        )
                         GlasmioSwitchPreference(
                             title = { Text("Always Expand Navigation Bar") },
+                            switchContentDescription = "Always Expand Navigation Bar",
                             checked = alwaysExpandNavigationBar,
                             onCheckedChange = onAlwaysExpandNavigationBar,
                         )
@@ -1758,7 +1782,9 @@ private fun DemoSettings(
                     GlasmioGroupedList {
                         GlasmioSwitchPreference(
                             modifier = Modifier.testTag("settings-fps-counter"),
-                            title = { Text("FPS Counter") }, checked = fpsCounter, onCheckedChange = onFpsCounter,
+                            title = { Text("FPS Counter") },
+                            switchContentDescription = "FPS Counter",
+                            checked = fpsCounter, onCheckedChange = onFpsCounter,
                             showTopSeparator = false,
                         )
                     }
@@ -1888,6 +1914,7 @@ private fun MenusDemo(bottomPadding: Dp, dark: Boolean, onDark: (Boolean) -> Uni
                             checked = dark,
                             onCheckedChange = onDark,
                             showTopSeparator = false,
+                            switchContentDescription = "Dark Mode",
                         )
                     }
                 }

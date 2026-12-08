@@ -22,6 +22,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -49,10 +51,7 @@ fun GlasmioPreferenceEntry(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .clickable(
-                enabled = isEnabled && onClick != null,
-                onClick = onClick ?: {}
-            )
+            .then(if (onClick == null) Modifier else Modifier.clickable(enabled = isEnabled, onClick = onClick))
             .padding(horizontal = 16.dp)
     ) {
         if (icon != null) {
@@ -182,6 +181,7 @@ inline fun <reified T : Enum<T>> GlasmioEnumListPreference(
 }
 
 @Composable
+@Deprecated("Use the switch preference overload with row interaction options.", level = DeprecationLevel.HIDDEN)
 fun GlasmioSwitchPreference(
     modifier: Modifier = Modifier,
     title: @Composable () -> Unit,
@@ -191,6 +191,28 @@ fun GlasmioSwitchPreference(
     onCheckedChange: (Boolean) -> Unit,
     isEnabled: Boolean = true,
     showTopSeparator: Boolean = true,
+) = GlasmioSwitchPreference(
+    modifier, title, description, icon, checked, onCheckedChange, isEnabled, showTopSeparator,
+    rowClickable = false,
+)
+
+/**
+ * By default, the trailing switch handles interaction on its own.
+ * Set [rowClickable] to enable whole-row toggling with the standard press feedback.
+ * [switchContentDescription] labels the switch for accessibility.
+ */
+@Composable
+fun GlasmioSwitchPreference(
+    modifier: Modifier = Modifier,
+    title: @Composable () -> Unit,
+    description: String? = null,
+    icon: (@Composable () -> Unit)? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    isEnabled: Boolean = true,
+    showTopSeparator: Boolean = true,
+    rowClickable: Boolean = false,
+    switchContentDescription: String? = null,
 ) {
     GlasmioPreferenceEntry(
         modifier = modifier,
@@ -202,9 +224,11 @@ fun GlasmioSwitchPreference(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 enabled = isEnabled,
+                modifier = if (switchContentDescription == null) Modifier
+                else Modifier.semantics { contentDescription = switchContentDescription },
             )
         },
-        onClick = { onCheckedChange(!checked) },
+        onClick = if (rowClickable) ({ onCheckedChange(!checked) }) else null,
         isEnabled = isEnabled,
         showTopSeparator = showTopSeparator,
     )

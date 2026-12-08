@@ -93,6 +93,7 @@ import io.github.neoruaa.glasmio.ui.*
 import io.github.neoruaa.glasmio.preference.GlasmioEditTextPreference
 import io.github.neoruaa.glasmio.preference.GlasmioListPreference
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
+import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.junit.Assert.*
@@ -906,6 +907,39 @@ class ComponentBehaviorTest {
         row.assertIsSelected().assertHasNoClickAction()
         rule.onNodeWithText("Toggle").performClick()
         row.assertIsNotSelected()
+    }
+
+    @Test fun switchPreferenceOnlyAcceptsSwitchTapsUnlessTheRowIsClickable() {
+        var checked by mutableStateOf(false)
+        var rowClickable by mutableStateOf(false)
+        var changes = 0
+        content {
+            GlasmioSwitchPreference(
+                modifier = Modifier.testTag("switch-preference"),
+                title = { Text("Notifications") },
+                checked = checked,
+                onCheckedChange = {
+                    changes++
+                    checked = it
+                },
+                rowClickable = rowClickable,
+                switchContentDescription = "Notifications",
+            )
+        }
+        val row = rule.onNodeWithTag("switch-preference")
+        val switch = rule.onNodeWithContentDescription("Notifications")
+        row.assertHasNoClickAction().performTouchInput { click(Offset(2f, center.y)) }
+        rule.onNodeWithText("Notifications").performTouchInput { click() }
+        switch.assertIsOff().performTouchInput { click() }
+        switch.assertIsOn()
+        rule.runOnIdle {
+            assertEquals(1, changes)
+            rowClickable = true
+        }
+        row.assertHasClickAction().performTouchInput { click(Offset(2f, center.y)) }
+        switch.assertIsOff().performTouchInput { click() }
+        switch.assertIsOn()
+        rule.runOnIdle { assertEquals(3, changes) }
     }
 
     @Test fun switchAndDisabledControlsExposeAndRespectTheirState() {
@@ -3162,6 +3196,27 @@ class SampleNavigationBehaviorTest {
         rule.onNodeWithContentDescription("Menu").assertIsDisplayed()
     }
 
+    @Test fun popoverDarkModeOnlyRespondsToTheSwitch() {
+        awaitSampleHome()
+        openCatalogEntry("Menus")
+        awaitDisplayed(hasText("Popover") and hasClickAction()).performTouchInput { click() }
+        val label = awaitDisplayed(hasText("Dark Mode"))
+        val darkMode = awaitDisplayed(hasContentDescription("Dark Mode") and
+            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+        fun switchState() = darkMode.fetchSemanticsNode().config[SemanticsProperties.ToggleableState]
+        val initial = switchState()
+        label.assertHasNoClickAction().performTouchInput { click() }
+        assertEquals(initial, switchState())
+
+        try {
+            darkMode.performTouchInput { click() }
+            assertNotEquals(initial, switchState())
+            label.assertIsDisplayed()
+        } finally {
+            if (switchState() != initial) darkMode.performClick()
+        }
+    }
+
 
     @Test fun fpsLowUsesActiveFrameCostsAndRetainsRealStalls() {
         val period = 16_666_667L
@@ -3216,19 +3271,19 @@ class SampleNavigationBehaviorTest {
             option("settings-fps-counter").assertIsOff()
             rule.onNodeWithText("Disabled Preference").assertDoesNotExist()
             rule.onNodeWithText("Name").assertDoesNotExist()
-            rule.onNodeWithText("Dark Appearance").performClick()
-            rule.onNodeWithText("Right to Left").performScrollTo().performClick()
-            rule.onNodeWithText("Separate Navigation Item").performScrollTo().performClick()
-            val alwaysExpand = rule.onNodeWithText("Always Expand Navigation Bar")
+            rule.onNodeWithContentDescription("Dark Appearance").performClick()
+            rule.onNodeWithContentDescription("Right to Left").performScrollTo().performClick()
+            rule.onNodeWithContentDescription("Separate Navigation Item").performScrollTo().performClick()
+            val alwaysExpand = rule.onNodeWithContentDescription("Always Expand Navigation Bar")
             assertFalse(DemoPreferences.load(context, systemDark).alwaysExpandNavigationBar)
             alwaysExpand.performScrollTo().performClick()
             val beforeHdr = rule.activity
-            rule.onNodeWithTag("settings-hdr-effects").performScrollTo().performClick()
+            option("settings-hdr-effects").performScrollTo().performClick()
             awaitSettings(beforeHdr)
             option("settings-hdr-effects").assertIsOn()
 
             val beforeReduce = rule.activity
-            rule.onNodeWithText("Reduce Transparency").performScrollTo().performClick()
+            rule.onNodeWithContentDescription("Reduce Transparency").performScrollTo().performClick()
             awaitSettings(beforeReduce)
             option("settings-hdr-effects").assertIsOn().assertIsNotEnabled()
             rule.activityRule.scenario.onActivity {
@@ -3238,10 +3293,10 @@ class SampleNavigationBehaviorTest {
                 rtl = true, separateNavigationItem = false, alwaysExpandNavigationBar = true),
                 DemoPreferences.load(context, systemDark = false))
             val beforeRestore = rule.activity
-            rule.onNodeWithText("Reduce Transparency").performScrollTo().performClick()
+            rule.onNodeWithContentDescription("Reduce Transparency").performScrollTo().performClick()
             awaitSettings(beforeRestore)
             option("settings-hdr-effects").assertIsEnabled().assertIsOn()
-            rule.onNodeWithTag("settings-fps-counter").performScrollTo().performClick()
+            option("settings-fps-counter").performScrollTo().performClick()
             option("settings-fps-counter").assertIsOn()
             rule.onNodeWithTag("demo-fps-counter").assertIsDisplayed()
             assertEquals(DemoPreferences(dark = true, hdrEffects = true, fpsCounter = true,
@@ -3253,10 +3308,10 @@ class SampleNavigationBehaviorTest {
             option("settings-hdr-effects").assertIsOn()
             option("settings-fps-counter").assertIsOn()
             rule.onNodeWithTag("demo-fps-counter").assertIsDisplayed()
-            rule.onNodeWithTag("settings-fps-counter").performScrollTo().performClick()
+            option("settings-fps-counter").performScrollTo().performClick()
             rule.onNodeWithTag("demo-fps-counter").assertDoesNotExist()
             val beforeSdr = rule.activity
-            rule.onNodeWithTag("settings-hdr-effects").performScrollTo().performClick()
+            option("settings-hdr-effects").performScrollTo().performClick()
             awaitSettings(beforeSdr)
             option("settings-hdr-effects").assertIsOff()
             rule.activityRule.scenario.onActivity {
@@ -3284,7 +3339,7 @@ class SampleNavigationBehaviorTest {
             rule.onNode(scrollable).performScrollToNode(hasText("Appearance Choice"))
             rule.onNodeWithText("Appearance Choice").assertIsDisplayed()
             rule.onNode(scrollable).performScrollToNode(hasText("Disabled Preference"))
-            rule.onNodeWithText("Disabled Preference").assertIsDisplayed().assertIsNotEnabled()
+            rule.onNodeWithContentDescription("Disabled Preference").assertIsDisplayed().assertIsNotEnabled()
             rule.onNodeWithText("HDR Effects").assertDoesNotExist()
             rule.onNodeWithText("FPS Counter").assertDoesNotExist()
         } finally {

@@ -286,6 +286,7 @@ fun PreferencesScreen() = ExampleHost {
                     title = { Text("Notifications") },
                     checked = notifications,
                     onCheckedChange = { notifications = it },
+                    switchContentDescription = "Notifications",
                 )
                 GlasmioEditTextPreference(
                     title = { Text("Display name") },
@@ -298,6 +299,10 @@ fun PreferencesScreen() = ExampleHost {
     }
 }
 ```
+
+`GlasmioSwitchPreference` defaults to switch-only interaction. Set
+`rowClickable = true` to enable whole-row toggling and press feedback.
+Use `switchContentDescription` to label the switch for accessibility.
 
 For independently measured bars, use `GlasmioScaffold` and pass its `PaddingValues` to `GlasmioListPage(contentPadding = padding)`. The list applies and consumes that padding once. Use `GlasmioPinnedPage` with `rememberGlasmioHeaderCollapse(gridState)` when the body is a lazy grid rather than a list; `rememberGlasmioGridCollapseProgress` is the legacy name for the same breakpoint-driven value. `rememberGlasmioHeaderScrollEdge` returns the continuous progress for a top bar material that must not pulse with the collapse.
 
