@@ -123,7 +123,7 @@ private class SidebarConsumedInsets(private val occupied: () -> Int) : WindowIns
 enum class GlasmioNavigationLayout { BottomBar, TopTabs }
 enum class GlasmioSidebarTransition { Automatic, SplitView }
 
-/** Uses bottom bars in portrait and phone landscape, and top tabs in wide landscape. */
+/** Uses bottom bars in portrait and short landscape windows, and top tabs in wide landscape. */
 @Composable
 fun glasmioNavigationLayout(): GlasmioNavigationLayout {
     val window = LocalConfiguration.current
@@ -138,13 +138,13 @@ fun glasmioNavigationBarStyle(): GlasmioNavigationBarStyle {
 }
 
 internal fun adaptiveNavigationBarStyle(widthDp: Int, heightDp: Int): GlasmioNavigationBarStyle =
-    if (widthDp > heightDp && heightDp in 1 until 600) GlasmioNavigationBarStyle.PhoneLandscape
+    if (widthDp > heightDp && heightDp in 1 until 600) GlasmioNavigationBarStyle.Horizontal
     else GlasmioNavigationBarStyle.Portrait
 
 internal fun adaptiveNavigationLayout(widthDp: Int, heightDp: Int): GlasmioNavigationLayout {
     val isLandscape = heightDp > 0 && widthDp > heightDp
-    val phoneStyle = adaptiveNavigationBarStyle(widthDp, heightDp) == GlasmioNavigationBarStyle.PhoneLandscape
-    return if (isLandscape && !phoneStyle) GlasmioNavigationLayout.TopTabs else GlasmioNavigationLayout.BottomBar
+    val usesHorizontalBottomBar = adaptiveNavigationBarStyle(widthDp, heightDp) == GlasmioNavigationBarStyle.Horizontal
+    return if (isLandscape && !usesHorizontalBottomBar) GlasmioNavigationLayout.TopTabs else GlasmioNavigationLayout.BottomBar
 }
 
 @Stable
@@ -178,7 +178,7 @@ object GlasmioAdaptiveNavigationDefaults {
     val NarrowSidebarMaxWidth = 320.dp
     val SearchTopPadding = 65.dp
     val TopBarHeight = GlasmioToolbarDefaults.Height
-    val PhoneLandscapeHorizontalMargin = 36.dp
+    val HorizontalLayoutSideMargin = 36.dp
 }
 
 internal fun adaptiveSidebarWidth(

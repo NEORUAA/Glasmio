@@ -15,7 +15,7 @@ import io.github.neoruaa.glasmio.scaffold.navigation.iosNavigationParallaxOffset
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
 
 class HeaderMotionTest {
-    @Test fun navigationUsesPhoneBottomBarOnlyInShortLandscapeWindows() {
+    @Test fun navigationUsesHorizontalBottomBarInShortLandscapeWindows() {
         assertEquals(GlasmioNavigationLayout.BottomBar, adaptiveNavigationLayout(412, 915))
         assertEquals(GlasmioNavigationLayout.BottomBar, adaptiveNavigationLayout(600, 600))
         assertEquals(GlasmioNavigationLayout.BottomBar, adaptiveNavigationLayout(915, 412))
@@ -23,8 +23,8 @@ class HeaderMotionTest {
         assertEquals(GlasmioNavigationLayout.TopTabs, adaptiveNavigationLayout(1024, 600))
         assertEquals(GlasmioNavigationLayout.TopTabs, adaptiveNavigationLayout(1280, 800))
         assertEquals(GlasmioNavigationBarStyle.Portrait, adaptiveNavigationBarStyle(412, 915))
-        assertEquals(GlasmioNavigationBarStyle.PhoneLandscape, adaptiveNavigationBarStyle(915, 412))
-        assertEquals(GlasmioNavigationBarStyle.PhoneLandscape, adaptiveNavigationBarStyle(1024, 599))
+        assertEquals(GlasmioNavigationBarStyle.Horizontal, adaptiveNavigationBarStyle(915, 412))
+        assertEquals(GlasmioNavigationBarStyle.Horizontal, adaptiveNavigationBarStyle(1024, 599))
         assertEquals(GlasmioNavigationBarStyle.Portrait, adaptiveNavigationBarStyle(1024, 600))
     }
 

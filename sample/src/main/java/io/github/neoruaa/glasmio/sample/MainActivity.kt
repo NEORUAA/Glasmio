@@ -489,7 +489,7 @@ private fun SampleNavigation(
     val topTabs = navigationLayout == GlasmioNavigationLayout.TopTabs
     val currentTopTabs by rememberUpdatedState(topTabs)
     val bottomBarStyle = glasmioNavigationBarStyle()
-    val bottomBarInsets = if (bottomBarStyle == GlasmioNavigationBarStyle.PhoneLandscape) {
+    val bottomBarInsets = if (bottomBarStyle == GlasmioNavigationBarStyle.Horizontal) {
         WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom)
     } else WindowInsets.navigationBars
     val bottomBarMargin = 8.dp
@@ -939,8 +939,8 @@ private fun SampleBottomBar(
     onItemBoundsChanged: ((String, Rect) -> Unit)? = null,
 ) {
     val items = sampleTabItems(selected)
-    val horizontalMargin = if (style == GlasmioNavigationBarStyle.PhoneLandscape) {
-        GlasmioAdaptiveNavigationDefaults.PhoneLandscapeHorizontalMargin
+    val horizontalMargin = if (style == GlasmioNavigationBarStyle.Horizontal) {
+        GlasmioAdaptiveNavigationDefaults.HorizontalLayoutSideMargin
     } else 20.dp
     GlasmioNavigationBarWithTrailingItem(
         items = items,

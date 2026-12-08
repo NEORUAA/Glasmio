@@ -382,7 +382,7 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
     onReselect, modifier, detachTrailingItem, compactSize, backdrop, onItemBoundsChanged,
 )
 
-/** Phone landscape centers joined items and places detached controls at the host's start and end. */
+/** The horizontal layout centers joined items and places detached controls at the host's start and end. */
 @Composable
 fun <T> GlasmioNavigationBarWithTrailingItem(
     items: List<GlasmioTabItem<T>>,
@@ -404,7 +404,7 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
     val mainItems = remember(items, trailingItem, detachTrailingItem) {
         if (detachTrailingItem) items else items + trailingItem
     }
-    val landscape = style == GlasmioNavigationBarStyle.PhoneLandscape
+    val isHorizontal = style == GlasmioNavigationBarStyle.Horizontal
     val surfaceHeight = style.surfaceHeight
     val auxiliaryActive = remember(compactProgress, detachTrailingItem) {
         derivedStateOf { detachTrailingItem || compactProgress.value > 0f }
@@ -465,10 +465,10 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                             contentDescription = trailingItem.contentDescription,
                             tint = LocalGlassColors.current.let { if (trailingItem.key == selectedKey) it.accent else it.content },
                             size = style.iconSize,
-                            fontSize = if (landscape) TextUnit.Unspecified else 16.sp,
-                            weight = if (landscape) null else FontWeight.Medium,
+                            fontSize = if (isHorizontal) TextUnit.Unspecified else 16.sp,
+                            weight = if (isHorizontal) null else FontWeight.Medium,
                             fontFeatureSettings = "'ss16' 1",
-                            fitGlyphToBounds = landscape,
+                            fitGlyphToBounds = isHorizontal,
                             modifier = Modifier.graphicsLayer {
                                 if (!detachTrailingItem) {
                                     translationY = ((sourceIconCenter.value?.y ?: size.height / 2f) -
@@ -485,7 +485,7 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
             val auxiliaryWidth = height
             val gap = 8.dp.roundToPx()
             val availableMainWidth = if (detachTrailingItem) (width - auxiliaryWidth - gap).coerceAtLeast(1) else width
-            val mainConstraints = if (landscape) {
+            val mainConstraints = if (isHorizontal) {
                 Constraints(maxWidth = availableMainWidth, minHeight = height, maxHeight = height)
             } else Constraints.fixed(availableMainWidth, height)
             val main = measurables[0].measure(mainConstraints)
@@ -494,7 +494,7 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                 val progress = if (detachTrailingItem) 0f else compactProgress.value.coerceIn(0f, 1f)
                 val leadingX = if (isLtr) 0 else width - main.width
                 val joinedX = (width - main.width) / 2
-                val mainX = if (landscape && !detachTrailingItem) {
+                val mainX = if (isHorizontal && !detachTrailingItem) {
                     (joinedX + (leadingX - joinedX) * progress).roundToInt()
                 } else leadingX
                 main.place(mainX, 0)

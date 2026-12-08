@@ -8,12 +8,13 @@ than 600 dp. Larger landscape windows use `TopTabs` with the primary sidebar.
 Applications can supply an explicit `GlasmioNavigationLayout` for other window policies.
 
 Place `GlasmioNavigationBarWithTrailingItem` at the bottom and pass the result of
-`glasmioNavigationBarStyle()` as its style. In phone landscape, the 44 dp capsule
-centers when joined. A separated auxiliary control sits at the trailing edge and
-the main capsule at the leading edge. Use
-`GlasmioAdaptiveNavigationDefaults.PhoneLandscapeHorizontalMargin` (36 dp) to
+`glasmioNavigationBarStyle()` as its style. For landscape windows shorter than
+600 dp, the resolver selects `GlasmioNavigationBarStyle.Horizontal`. Its 44 dp
+capsule centers when joined. A separated auxiliary control sits at the trailing
+edge and the main capsule at the leading edge. Use
+`GlasmioAdaptiveNavigationDefaults.HorizontalLayoutSideMargin` (36 dp) to
 align the two capsules with the header actions. The sample applies hardware
-insets only to the bottom edge of the phone landscape bar.
+insets only to the bottom edge of the horizontal bottom bar.
 
 Place the existing navigation scaffold, floating search and application overlays in
 the adaptive scaffold's content. Share one `contentBackdrop` between the adaptive

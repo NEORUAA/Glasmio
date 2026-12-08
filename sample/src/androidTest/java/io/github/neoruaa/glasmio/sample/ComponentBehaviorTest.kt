@@ -397,7 +397,7 @@ class ComponentBehaviorTest {
         }
     }
 
-    @Test fun phoneLandscapeNavigationCentersJoinedTabsAndSeparatesSearchAtTheWindowEdges() {
+    @Test fun horizontalNavigationCentersJoinedTabsAndSeparatesSearchAtTheWindowEdges() {
         var detached by mutableStateOf(false)
         var direction by mutableStateOf(LayoutDirection.Ltr)
         var selected by mutableStateOf("home")
@@ -415,9 +415,9 @@ class ComponentBehaviorTest {
                     onSelected = { selected = it },
                     onExpand = {},
                     compactProgress = compact,
-                    style = GlasmioNavigationBarStyle.PhoneLandscape,
+                    style = GlasmioNavigationBarStyle.Horizontal,
                     detachTrailingItem = detached,
-                    modifier = Modifier.fillMaxWidth().testTag("phone-landscape-navigation"),
+                    modifier = Modifier.fillMaxWidth().testTag("horizontal-navigation"),
                 )
             }
         }
@@ -425,8 +425,8 @@ class ComponentBehaviorTest {
         val home = rule.onNode(tab and hasContentDescription("Home"))
         val library = rule.onNode(tab and hasContentDescription("Library"))
         val search = rule.onNode(tab and hasContentDescription("Search"))
-        val host = rule.onNodeWithTag("phone-landscape-navigation")
-        val indicator = rule.onNodeWithTag("PhoneLandscapeNavigationIndicator", useUnmergedTree = true)
+        val host = rule.onNodeWithTag("horizontal-navigation")
+        val indicator = rule.onNodeWithTag("HorizontalNavigationIndicator", useUnmergedTree = true)
         val height = with(rule.density) { 44.dp.roundToPx().toFloat() }
         val contentInset = with(rule.density) { 4.dp.roundToPx().toFloat() }
         for (layoutDirection in LayoutDirection.entries) {

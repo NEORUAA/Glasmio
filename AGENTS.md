@@ -1,3 +1,9 @@
+# Adaptive navigation terminology
+
+- Use `Horizontal` for the bottom bar style and “short landscape window” when
+  describing the adaptive window policy. Follow this convention in API names,
+  tests, and documentation.
+
 # Research artifacts
 
 - Store reusable native analysis, design inspection, probe sources, frame captures,

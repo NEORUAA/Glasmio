@@ -40,13 +40,13 @@ import org.junit.runner.RunWith
 class NavigationClockTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun leadingPageTitleUsesThePhoneLandscapeToolbarMargin() {
-        var phoneLandscape by mutableStateOf(false)
+    @Test fun leadingPageTitleUsesTheHorizontalLayoutSideMargin() {
+        var shortLandscapeWindow by mutableStateOf(false)
         val motion = GlasmioNavHeaderMotion("root")
         rule.setContent {
             val configuration = Configuration(LocalConfiguration.current).apply {
-                screenWidthDp = if (phoneLandscape) 800 else 360
-                screenHeightDp = if (phoneLandscape) 360 else 800
+                screenWidthDp = if (shortLandscapeWindow) 800 else 360
+                screenHeightDp = if (shortLandscapeWindow) 360 else 800
             }
             CompositionLocalProvider(
                 LocalConfiguration provides configuration,
@@ -63,7 +63,7 @@ class NavigationClockTest {
         }
 
         for ((landscape, margin) in listOf(false to 16.dp, true to 36.dp)) {
-            rule.runOnIdle { phoneLandscape = landscape }
+            rule.runOnIdle { shortLandscapeWindow = landscape }
             val viewport = rule.onNodeWithTag("page-title-viewport").fetchSemanticsNode().boundsInRoot
             val title = rule.onNodeWithText("Page Title").fetchSemanticsNode().boundsInRoot
             assertEquals(with(rule.density) { margin.roundToPx().toFloat() }, title.left - viewport.left, 1f)

@@ -139,33 +139,35 @@ val NavigationBarSurfaceHeight = 58.dp
 /** Geometry and content layout for the bottom navigation surface. */
 enum class GlasmioNavigationBarStyle {
     Portrait,
-    PhoneLandscape;
+
+    /** Places the icon and label side by side. */
+    Horizontal;
 
     val surfaceHeight: Dp
-        get() = if (this == PhoneLandscape) GlasmioTabBarDefaults.Height else NavigationBarSurfaceHeight
+        get() = if (this == Horizontal) GlasmioTabBarDefaults.Height else NavigationBarSurfaceHeight
 
     val iconSize: Dp
-        get() = if (this == PhoneLandscape) MenuItemIconSize else CompactBottomControlIconSize
+        get() = if (this == Horizontal) MenuItemIconSize else CompactBottomControlIconSize
 }
 
 private val NavigationBarContentInset = 4.dp
-private val LandscapeNavigationLabelGap = 6.dp
-private val LandscapeNavigationStartPadding = 8.dp
-private val LandscapeNavigationEndPadding = 12.dp
-private val LandscapeNavigationLabelWeight = FontWeight.Normal
+private val HorizontalNavigationLabelGap = 6.dp
+private val HorizontalNavigationStartPadding = 8.dp
+private val HorizontalNavigationEndPadding = 12.dp
+private val HorizontalNavigationLabelWeight = FontWeight.Normal
 private val ExpandedNavigationItemMinWidth = 75.dp
 private val NavigationItemIconClearance = 4.dp
 
 @Composable
-private fun <T> phoneLandscapeTabWidths(items: List<GlasmioTabItem<T>>): List<Dp> {
+private fun <T> horizontalTabWidths(items: List<GlasmioTabItem<T>>): List<Dp> {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    val labelStyle = IosTypography.footnote.copy(fontWeight = LandscapeNavigationLabelWeight)
+    val labelStyle = IosTypography.footnote.copy(fontWeight = HorizontalNavigationLabelWeight)
     return remember(items, density, measurer, labelStyle) {
         items.map { item ->
             val labelWidth = measurer.measure(item.label, style = labelStyle, softWrap = false, maxLines = 1).size.width
             with(density) { labelWidth.toDp() } + MenuItemIconSize +
-                LandscapeNavigationLabelGap + LandscapeNavigationStartPadding + LandscapeNavigationEndPadding
+                HorizontalNavigationLabelGap + HorizontalNavigationStartPadding + HorizontalNavigationEndPadding
         }
     }
 }
@@ -366,7 +368,7 @@ fun <T> GlasmioNavigationBar(
     style = GlasmioNavigationBarStyle.Portrait,
 )
 
-/** [style] selects the stacked portrait tabs or the centered horizontal phone landscape tabs. */
+/** [style] selects the stacked portrait tabs or the centered horizontal tabs. */
 @Composable
 fun <T> GlasmioNavigationBar(
     items: List<GlasmioTabItem<T>>,
@@ -384,10 +386,10 @@ fun <T> GlasmioNavigationBar(
     style: GlasmioNavigationBarStyle,
 ) {
     require(items.isNotEmpty())
-    val isPhoneLandscape = style == GlasmioNavigationBarStyle.PhoneLandscape
+    val isHorizontal = style == GlasmioNavigationBarStyle.Horizontal
     val surfaceHeight = style.surfaceHeight
     val itemHeight = surfaceHeight - NavigationBarContentInset * 2
-    val naturalTabWidths = if (isPhoneLandscape) phoneLandscapeTabWidths(items) else null
+    val naturalTabWidths = if (isHorizontal) horizontalTabWidths(items) else null
     val widthModifier = if (naturalTabWidths != null) {
         Modifier.wrapContentWidth().width(naturalTabWidths.fold(NavigationBarContentInset * 2, Dp::plus))
     } else Modifier
@@ -408,7 +410,7 @@ fun <T> GlasmioNavigationBar(
     }
     val stableItems = remember(items) { StableGlassTabItems(items) }
     val tabItems = stableItems.values
-    val nativeShortItems = !isPhoneLandscape && hasNativeShortTabs(tabItems)
+    val nativeShortItems = !isHorizontal && hasNativeShortTabs(tabItems)
     val selectedItemIndex = tabItems.indexOfFirst { it.key == selectedKey }
     val hasSelection = selectedItemIndex >= 0
     val selectedIndex = selectedItemIndex.coerceAtLeast(0)
@@ -1158,7 +1160,7 @@ fun <T> GlasmioNavigationBar(
                 modifier = Modifier
                     .graphicsLayer(indicatorPositionLayerBlock)
                     .then(indicatorSizeModifier)
-                    .then(if (isPhoneLandscape) Modifier.testTag("PhoneLandscapeNavigationIndicator") else Modifier),
+                    .then(if (isHorizontal) Modifier.testTag("HorizontalNavigationIndicator") else Modifier),
             ) {
                 Box(
                     Modifier.fillMaxSize()
@@ -1391,13 +1393,13 @@ private fun NavigationTabLayout(
     modifier: Modifier,
     content: @Composable () -> Unit,
 ) {
-    if (style == GlasmioNavigationBarStyle.PhoneLandscape) Row(
+    if (style == GlasmioNavigationBarStyle.Horizontal) Row(
         modifier.layout { measurable, constraints ->
             val fraction = 1f - compactProgress.value.coerceIn(0f, 1f)
             // Release the padding as the compact capsule becomes an icon-only control.
             val available = (constraints.maxWidth - MenuItemIconSize.roundToPx()).coerceAtLeast(0)
-            val start = (LandscapeNavigationStartPadding * fraction).roundToPx().coerceAtMost(available)
-            val end = (LandscapeNavigationEndPadding * fraction).roundToPx().coerceAtMost(available - start)
+            val start = (HorizontalNavigationStartPadding * fraction).roundToPx().coerceAtMost(available)
+            val end = (HorizontalNavigationEndPadding * fraction).roundToPx().coerceAtMost(available - start)
             val child = measurable.measure(constraints.offset(horizontal = -start - end))
             layout(child.width + start + end, child.height) { child.placeRelative(start, 0) }
         },
@@ -1426,19 +1428,19 @@ private fun <T> NavigationTabContent(
     style: GlasmioNavigationBarStyle,
 ) {
     val colors = LocalGlassColors.current
-    val isPhoneLandscape = style == GlasmioNavigationBarStyle.PhoneLandscape
+    val isHorizontal = style == GlasmioNavigationBarStyle.Horizontal
     SfIcon(
         symbol = item.symbol,
         contentDescription = item.contentDescription,
         tint = if (selected) selectedIconTint ?: colors.accent else colors.content,
         size = style.iconSize,
-        fontSize = if (isPhoneLandscape) TextUnit.Unspecified else 16.sp,
-        weight = if (isPhoneLandscape) null else FontWeight.Medium,
+        fontSize = if (isHorizontal) TextUnit.Unspecified else 16.sp,
+        weight = if (isHorizontal) null else FontWeight.Medium,
         fontFeatureSettings = "'ss16' 1",
-        fitGlyphToBounds = isPhoneLandscape,
+        fitGlyphToBounds = isHorizontal,
         modifier = Modifier
             .then(
-                if (isPhoneLandscape) Modifier
+                if (isHorizontal) Modifier
                 else if (labelAlpha != null) Modifier.navigationTabIconPadding(labelAlpha)
                 else Modifier.padding(top = 3.dp),
             )
@@ -1464,9 +1466,9 @@ private fun <T> NavigationTabContent(
     Text(
         text = item.label,
         color = colors.content,
-        style = if (isPhoneLandscape) IosTypography.footnote else NavigationLabelStyle,
+        style = if (isHorizontal) IosTypography.footnote else NavigationLabelStyle,
         fontWeight = when {
-            isPhoneLandscape -> LandscapeNavigationLabelWeight
+            isHorizontal -> HorizontalNavigationLabelWeight
             selectedContentSource -> FontWeight.SemiBold
             else -> FontWeight.Medium
         },
@@ -1475,16 +1477,16 @@ private fun <T> NavigationTabContent(
         modifier = Modifier
             .widthIn(max = labelMaxWidth)
             .then(
-                if (isPhoneLandscape) {
+                if (isHorizontal) {
                     val collapse = if (labelAlpha != null) Modifier.collapseHorizontally(labelAlpha) else Modifier
-                    collapse.padding(start = LandscapeNavigationLabelGap)
+                    collapse.padding(start = HorizontalNavigationLabelGap)
                 } else if (labelAlpha != null) {
                     Modifier.collapseVertically(labelAlpha)
                 } else {
                     Modifier
                 },
             )
-            .then(if (isPhoneLandscape) Modifier else Modifier.padding(top = 1.dp, bottom = 4.dp))
+            .then(if (isHorizontal) Modifier else Modifier.padding(top = 1.dp, bottom = 4.dp))
             .then(
                 if (labelAlpha != null || (selected && selectedColorFilter != null) || rasterizeBeforeScale) {
                     Modifier.graphicsLayer {
@@ -1563,7 +1565,7 @@ internal fun <T> BoxScope.MorphingSelectedNavigationItem(
         val step = if (itemCount > 1) (contentWidth - expandedTabWidthPx) / (itemCount - 1) else 0f
         NavigationTabGeometry(
             widthPx = expandedTabWidthPx,
-            stepPx = if (style == GlasmioNavigationBarStyle.PhoneLandscape) expandedTabWidthPx else step,
+            stepPx = if (style == GlasmioNavigationBarStyle.Horizontal) expandedTabWidthPx else step,
         )
     }
     val selectedTabWidthModifier = remember(

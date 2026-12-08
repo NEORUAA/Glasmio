@@ -217,8 +217,8 @@ private val LocalPageTitles = staticCompositionLocalOf<PageTitleRegistry?> { nul
 @Composable
 private fun navigationHeaderHorizontalMargin(): Dp =
     if (LocalGlasmioNavigationLayout.current == GlasmioNavigationLayout.BottomBar &&
-        glasmioNavigationBarStyle() == GlasmioNavigationBarStyle.PhoneLandscape
-    ) GlasmioAdaptiveNavigationDefaults.PhoneLandscapeHorizontalMargin else IosPageHorizontalPadding
+        glasmioNavigationBarStyle() == GlasmioNavigationBarStyle.Horizontal
+    ) GlasmioAdaptiveNavigationDefaults.HorizontalLayoutSideMargin else IosPageHorizontalPadding
 
 /**
  * Place after a page's body inside its navigation entry. The title follows that page's transform,

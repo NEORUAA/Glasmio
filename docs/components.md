@@ -526,7 +526,7 @@ when no navigation host owns dismissal. Use
 
 `GlasmioNavigationBarWithTrailingItem` shares that contract and adds one caller-owned `trailingItem`. With `detachTrailingItem = true`, it occupies a separate icon-only capsule; with `false`, its expanded form is a normal item with its icon and label in the main capsule. Compact mode gives the trailing role its own icon-only button in either configuration. The main and trailing geometries use the same compact progress and spring, preserving the supplied key and `onSelected` callback through retargeting. The wrapper owns their `BottomNavigationContact`; supply outer padding and window insets on its modifier.
 
-`GlasmioNavigationBarStyle.PhoneLandscape` uses the same 44 dp capsule height as
+`GlasmioNavigationBarStyle.Horizontal` uses the same 44 dp capsule height as
 `GlasmioTabBar`. The icon and label sit side by side at the cascading menu's
 header sizes: a 20 dp icon and `IosTypography.footnote` (13 sp at default type
 size) at weight 400. Each selection capsule matches its tab width, with 8 dp
