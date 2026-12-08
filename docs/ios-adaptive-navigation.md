@@ -25,9 +25,10 @@ insets taking precedence. The scaffold reserves this minimum as soon as it
 selects the horizontal layout and requests that the status bar hide.
 
 Use `glasmioNavigationBarBottomMargin(insets)` in the bottom bar placement and
-page content reservation. With the system navigation bar visible, it adds 8 dp
-beyond the supplied insets. With the system navigation bar hidden, the combined
-bottom inset and margin are at least 20 dp for both bottom bar styles.
+page content reservation. The total clearance is the greater of the portrait
+side margin (20 dp) and the bottom system inset. The horizontal bottom bar and
+bottom search use that same portrait baseline. Search still clears the IME
+when it is open.
 
 Place the existing navigation scaffold, floating search and application overlays in
 the adaptive scaffold's content. Share one `contentBackdrop` between the adaptive

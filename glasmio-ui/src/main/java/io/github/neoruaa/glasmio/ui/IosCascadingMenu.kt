@@ -99,9 +99,9 @@ private val SubmenuCloseGeometry = submenuSpring(dampingRatio = 1f, responseSeco
 private val SubmenuOpenAppearance = submenuSpring(dampingRatio = 1f, responseSeconds = 0.20f)
 private val SubmenuCloseAppearance = submenuSpring(dampingRatio = 1f, responseSeconds = 0.50f)
 private const val SubmenuNavigationDelayMillis = 500L
-private val HeaderActionIconSpacing = 4.dp
+private val HeaderActionIconSpacing = 6.dp
 private val HeaderActionLabelPadding = 8.dp
-private val HeaderActionVerticalPadding = 6.dp
+private val HeaderActionVerticalPadding = 8.dp
 private const val SubmenuExpandedLabelWeight = 600f
 
 /** Data adapter for the shared popup components; it does not own another menu style. */

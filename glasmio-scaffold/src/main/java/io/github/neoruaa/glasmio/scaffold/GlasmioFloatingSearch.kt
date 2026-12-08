@@ -174,10 +174,9 @@ fun GlasmioFloatingSearch(
     val imeInsets = WindowInsets.ime
     val topTabs = LocalGlasmioNavigationLayout.current == GlasmioNavigationLayout.TopTabs
     val topInsets = WindowInsets.systemBars.only(WindowInsetsSides.Top)
-    val bottomControlInsets = remember(navigationInsets, extraBottomSpacing) {
-        navigationInsets.only(WindowInsetsSides.Bottom)
-            .union(WindowInsets(bottom = 20.dp))
-            .add(WindowInsets(bottom = extraBottomSpacing))
+    val baseBottomInsets = WindowInsets.glasmioBottomControlInsets
+    val bottomControlInsets = remember(baseBottomInsets, extraBottomSpacing) {
+        baseBottomInsets.add(WindowInsets(bottom = extraBottomSpacing))
     }
     val searchBottomInsets = remember(imeInsets, bottomControlInsets, extraBottomSpacing) {
         bottomControlInsets.union(

@@ -189,6 +189,7 @@ object GlasmioAdaptiveNavigationDefaults {
     val NarrowSidebarMaxWidth = 320.dp
     val SearchTopPadding = 65.dp
     val TopBarHeight = GlasmioToolbarDefaults.Height
+    val PortraitLayoutSideMargin = 20.dp
     val HorizontalLayoutSideMargin = 36.dp
 }
 

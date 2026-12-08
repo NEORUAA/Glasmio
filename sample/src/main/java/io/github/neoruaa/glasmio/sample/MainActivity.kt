@@ -943,7 +943,7 @@ private fun SampleBottomBar(
     val items = sampleTabItems(selected)
     val horizontalMargin = if (style == GlasmioNavigationBarStyle.Horizontal) {
         GlasmioAdaptiveNavigationDefaults.HorizontalLayoutSideMargin
-    } else 20.dp
+    } else GlasmioAdaptiveNavigationDefaults.PortraitLayoutSideMargin
     GlasmioNavigationBarWithTrailingItem(
         items = items,
         trailingItem = GlasmioTabItem(SearchTab, "Search", SfSymbol.Search),

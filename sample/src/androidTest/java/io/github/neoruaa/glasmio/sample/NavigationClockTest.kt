@@ -81,7 +81,6 @@ class NavigationClockTest {
         var heightDp by mutableIntStateOf(960)
         var hideStatusBar by mutableStateOf(true)
         val horizontalToolbarTops = mutableListOf<Dp>()
-        var bottomMargin = Dp.Unspecified
         var bottomPadding = Dp.Unspecified
 
         fun awaitBarVisibility(type: Int, visible: Boolean) {
@@ -127,7 +126,6 @@ class NavigationClockTest {
                             val recordToolbarTop = heightDp == 599 && hideStatusBar
                             SideEffect {
                                 if (recordToolbarTop) horizontalToolbarTops += padding.calculateTopPadding() - 72.dp
-                                bottomMargin = margin
                                 bottomPadding = total
                             }
                         }
@@ -139,12 +137,22 @@ class NavigationClockTest {
         val density = rule.density
         val minimumToolbarTop = with(density) { 12.dp.roundToPx() }
         val minimumBarBottom = with(density) { 20.dp.roundToPx() }
+        fun awaitBottomPadding() {
+            rule.waitUntil(5_000) {
+                rule.runOnUiThread {
+                    val systemBottom = requireNotNull(decorView.rootWindowInsets)
+                        .getInsets(navigationBars or displayCutout).bottom
+                    with(density) { bottomPadding.roundToPx() } == maxOf(minimumBarBottom, systemBottom)
+                }
+            }
+        }
         awaitBarVisibility(statusBars, true)
         awaitBarVisibility(navigationBars, true)
-        rule.runOnIdle { assertEquals(8.dp, bottomMargin) }
+        awaitBottomPadding()
 
         rule.runOnIdle { heightDp = 599 }
         awaitBarVisibility(statusBars, false)
+        awaitBottomPadding()
         rule.runOnIdle {
             val insets = requireNotNull(decorView.rootWindowInsets)
             assertTrue(insets.isVisible(navigationBars))
@@ -175,12 +183,7 @@ class NavigationClockTest {
             awaitBarVisibility(navigationBars, false)
             for (height in listOf(599, 960)) {
                 rule.runOnIdle { heightDp = height }
-                rule.waitUntil(5_000) {
-                    rule.runOnUiThread {
-                        val hardwareBottom = requireNotNull(decorView.rootWindowInsets).getInsets(displayCutout).bottom
-                        with(density) { bottomPadding.roundToPx() } == maxOf(minimumBarBottom, hardwareBottom)
-                    }
-                }
+                awaitBottomPadding()
             }
             awaitBarVisibility(statusBars, true)
         } finally {
