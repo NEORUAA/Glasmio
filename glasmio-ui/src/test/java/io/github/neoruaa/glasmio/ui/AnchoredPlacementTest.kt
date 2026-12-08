@@ -29,6 +29,7 @@ class AnchoredPlacementTest {
             alignToAnchorStart: Boolean = false,
             anchorAlignment: Alignment.Horizontal = Alignment.Start,
             topBarSide: Alignment.Horizontal? = null,
+            alignToToolbarEdge: Boolean = false,
             onAnchorOriginResolved: (Float) -> Unit = {},
         ) = IosPopupPositionProvider(
             targetMenuHeightPx = menuSize.height,
@@ -46,6 +47,7 @@ class AnchoredPlacementTest {
             anchorOvershootVerticalPx = shellTopBelow,
             topBarSide = topBarSide,
             topBarExtraInsetPx = 8,
+            alignToToolbarEdge = alignToToolbarEdge,
             onAnchorOriginResolved = onAnchorOriginResolved,
             onDirectionResolved = {},
         )
@@ -95,6 +97,24 @@ class AnchoredPlacementTest {
             expectedRightPosition,
             backMenu.calculatePosition(rightButton, window, LayoutDirection.Rtl, IntSize.Zero) +
                 IntOffset(64, shellTopBelow),
+        )
+
+        val alignedStart = provider(false, topBarSide = Alignment.Start, alignToToolbarEdge = true)
+        val alignedEnd = provider(false, topBarSide = Alignment.End, alignToToolbarEdge = true)
+        assertEquals(
+            IntOffset(leftButton.left + 8, leftButton.top),
+            alignedStart.calculatePosition(leftButton, window, LayoutDirection.Ltr, IntSize.Zero) +
+                IntOffset(shellLeft, shellTopBelow),
+        )
+        assertEquals(
+            IntOffset(leftButton.left + 8, leftButton.top),
+            alignedEnd.calculatePosition(leftButton, window, LayoutDirection.Rtl, IntSize.Zero) +
+                IntOffset(64, shellTopBelow),
+        )
+        assertEquals(
+            IntOffset(viewport.left + 20, nearTopLeft.top.coerceAtLeast(viewport.top)),
+            alignedStart.calculatePosition(nearTopLeft, window, LayoutDirection.Ltr, IntSize.Zero) +
+                IntOffset(shellLeft, shellTopBelow),
         )
     }
 

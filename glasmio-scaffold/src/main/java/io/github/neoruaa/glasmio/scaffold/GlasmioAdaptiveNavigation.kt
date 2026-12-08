@@ -1,5 +1,7 @@
 package io.github.neoruaa.glasmio.scaffold
 
+import android.view.WindowInsets as AndroidWindowInsets
+import android.view.WindowInsetsController
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FloatAnimationSpec
@@ -34,6 +36,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
@@ -43,6 +46,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
+import androidx.core.view.doOnPreDraw
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.LocalGlassAppearance
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
@@ -55,6 +59,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
 import io.github.neoruaa.glasmio.ui.GlasmioSidebar
 import io.github.neoruaa.glasmio.ui.GlasmioSidebarMorphSurface
 import io.github.neoruaa.glasmio.ui.GlasmioToolbarDefaults
+import io.github.neoruaa.glasmio.ui.LocalGlasmioAlignMenusToToolbarEdge
 import io.github.neoruaa.glasmio.ui.LocalGlasmioSidebarPressReset
 import kotlin.math.roundToInt
 import kotlin.math.exp
@@ -137,6 +142,12 @@ fun glasmioNavigationBarStyle(): GlasmioNavigationBarStyle {
     return adaptiveNavigationBarStyle(window.screenWidthDp, window.screenHeightDp)
 }
 
+@Composable
+internal fun usesHorizontalNavigationBar(
+    layout: GlasmioNavigationLayout = LocalGlasmioNavigationLayout.current,
+): Boolean = layout == GlasmioNavigationLayout.BottomBar &&
+    glasmioNavigationBarStyle() == GlasmioNavigationBarStyle.Horizontal
+
 internal fun adaptiveNavigationBarStyle(widthDp: Int, heightDp: Int): GlasmioNavigationBarStyle =
     if (widthDp > heightDp && heightDp in 1 until 600) GlasmioNavigationBarStyle.Horizontal
     else GlasmioNavigationBarStyle.Portrait
@@ -200,10 +211,8 @@ internal fun adaptiveSidebarWidth(
 }
 
 /**
- * Owns only the regular-width split. Navigation entries remain mounted when its primary column
- * changes width, and the saved sidebar preference survives rotations without entering the back stack.
- * [content] contains the existing navigation scaffold, floating search and application overlays.
- * [overlay] covers both columns without changing their presentation or foreground insets.
+ * Hosts adaptive navigation and hides the window status bar in the horizontal bottom bar layout.
+ * Use the overload with `hideStatusBarInHorizontalLayout` to opt out.
  */
 @Composable
 fun GlasmioAdaptiveNavigationScaffold(
@@ -218,7 +227,40 @@ fun GlasmioAdaptiveNavigationScaffold(
     contentBackdrop: LayerBackdrop? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable BoxScope.() -> Unit,
+) = GlasmioAdaptiveNavigationScaffold(
+    state, sidebar, modifier, layout, hideStatusBarInHorizontalLayout = true,
+    sidebarEnabled = sidebarEnabled, sidebarWidth = sidebarWidth, sidebarTransition = sidebarTransition,
+    extendContentUnderSidebar = extendContentUnderSidebar, contentBackdrop = contentBackdrop,
+    overlay = overlay, content = content,
+)
+
+/**
+ * Owns the regular-width split and the horizontal bottom bar's status bar policy. Navigation entries
+ * remain mounted when the primary column changes width, and the saved sidebar preference survives rotations.
+ * [hideStatusBarInHorizontalLayout] temporarily hides the status bar while the resolved navigation
+ * uses a horizontal bottom bar. The prior visibility is restored when the policy stops applying.
+ * [content] contains the navigation scaffold, floating search and application overlays.
+ * [overlay] covers both columns without changing their presentation or foreground insets.
+ */
+@Composable
+fun GlasmioAdaptiveNavigationScaffold(
+    state: GlasmioAdaptiveNavigationState,
+    sidebar: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    layout: GlasmioNavigationLayout = glasmioNavigationLayout(),
+    hideStatusBarInHorizontalLayout: Boolean,
+    sidebarEnabled: Boolean = true,
+    sidebarWidth: Dp = Dp.Unspecified,
+    sidebarTransition: GlasmioSidebarTransition = GlasmioSidebarTransition.Automatic,
+    extendContentUnderSidebar: Boolean = false,
+    contentBackdrop: LayerBackdrop? = null,
+    overlay: @Composable BoxScope.() -> Unit = {},
+    content: @Composable BoxScope.() -> Unit,
 ) {
+    val horizontalBottomBar = usesHorizontalNavigationBar(layout)
+    val hideStatusBar = hideStatusBarInHorizontalLayout && horizontalBottomBar
+    if (hideStatusBar) HideAdaptiveStatusBar()
+
     val open = layout == GlasmioNavigationLayout.TopTabs && sidebarEnabled && state.sidebarExpanded
     val coordinator = remember(state) { AdaptiveSidebarCoordinator(open) }
     val native = coordinator.motion
@@ -313,6 +355,8 @@ fun GlasmioAdaptiveNavigationScaffold(
     }
     CompositionLocalProvider(
         LocalGlasmioNavigationLayout provides layout,
+        LocalGlasmioHideStatusBar provides hideStatusBar,
+        LocalGlasmioAlignMenusToToolbarEdge provides horizontalBottomBar,
         LocalGlasmioTabBarBounds provides visibleTabBounds,
         LocalGlasmioSidebarInsets provides consumed,
         LocalGlasmioSidebarExpanded provides (if (usesTabMorph) native.expanded else open),
@@ -397,6 +441,38 @@ fun GlasmioAdaptiveNavigationScaffold(
                 morph.place(0, 0)
                 foreground.place(0, 0)
             }
+        }
+    }
+}
+
+@Composable
+private fun HideAdaptiveStatusBar() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val statusBars = AndroidWindowInsets.Type.statusBars()
+        var restore: (() -> Unit)? = null
+        fun hideStatusBar() {
+            val controller = view.windowInsetsController ?: return
+            if (view.rootWindowInsets?.isVisible(statusBars) != true) return
+            val previousBehavior = controller.systemBarsBehavior
+            controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(statusBars)
+            restore = {
+                controller.show(statusBars)
+                controller.systemBarsBehavior = previousBehavior
+            }
+        }
+
+        // A new window may compose before it receives its first insets.
+        val pending = if (view.rootWindowInsets == null) {
+            view.doOnPreDraw { hideStatusBar() }
+        } else {
+            hideStatusBar()
+            null
+        }
+        onDispose {
+            pending?.removeListener()
+            restore?.invoke()
         }
     }
 }

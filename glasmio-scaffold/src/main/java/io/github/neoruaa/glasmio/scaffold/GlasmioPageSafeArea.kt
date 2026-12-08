@@ -1,9 +1,12 @@
 package io.github.neoruaa.glasmio.scaffold
 
 import android.os.Build
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.areStatusBarsVisible
 import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
@@ -27,10 +30,22 @@ import io.github.neoruaa.glasmio.core.LocalGlasmioHorizontalSafeAreaEnabled
  */
 val LocalGlasmioHorizontalSafeAreaMinWidth = compositionLocalOf { 280.dp }
 
+internal val LocalGlasmioHideStatusBar = compositionLocalOf { false }
+
+private val HiddenStatusBarToolbarTopMargin = 12.dp
+
 /** Inset shared by page headers and the scroll edge in fullscreen and freeform windows. */
+@OptIn(ExperimentalLayoutApi::class)
 internal val WindowInsets.Companion.glasmioPageHeaderInsets: WindowInsets
     @Composable
-    get() = statusBars.union(captionBar.only(WindowInsetsSides.Top))
+    get() {
+        val insets = statusBars.union(captionBar.only(WindowInsetsSides.Top))
+        // The inset can reach zero before Android reports the bar hidden.
+        return if (usesHorizontalNavigationBar() && (LocalGlasmioHideStatusBar.current || !areStatusBarsVisible)) {
+            insets.union(displayCutout.only(WindowInsetsSides.Top))
+                .union(WindowInsets(top = HiddenStatusBarToolbarTopMargin))
+        } else insets
+    }
 
 /** Total body insets; parents that reserve the sidebar have already consumed that space. */
 internal val WindowInsets.Companion.glasmioPageSafeDrawing: WindowInsets

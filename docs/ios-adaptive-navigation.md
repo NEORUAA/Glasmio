@@ -16,6 +16,14 @@ edge and the main capsule at the leading edge. Use
 align the two capsules with the header actions. The sample applies hardware
 insets only to the bottom edge of the horizontal bottom bar.
 
+The scaffold hides the status bar by default while using the horizontal bottom
+bar. Swiping down from the top temporarily reveals it, and leaving the layout
+restores its prior visibility. Pass `hideStatusBarInHorizontalLayout = false`
+on the scaffold to opt out. With the status bar hidden, the toolbar starts at
+least 12 dp below the window's top edge, with larger hardware and caption
+insets taking precedence. The scaffold reserves this minimum as soon as it
+selects the horizontal layout and requests that the status bar hide.
+
 Place the existing navigation scaffold, floating search and application overlays in
 the adaptive scaffold's content. Share one `contentBackdrop` between the adaptive
 and navigation scaffolds when enabling content extension. The navigation scaffold

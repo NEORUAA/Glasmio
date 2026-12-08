@@ -13,6 +13,7 @@ import android.view.SurfaceControl
 import android.view.View
 import android.window.SurfaceSyncGroup
 import androidx.annotation.RequiresApi
+import androidx.annotation.RestrictTo
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -132,6 +133,10 @@ import kotlin.coroutines.resume
 
 
 internal val LocalMenuItemColumns = staticCompositionLocalOf<MenuItemColumns?> { null }
+
+/** Aligns toolbar menus to the outside edge of the trigger on either side. */
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+val LocalGlasmioAlignMenusToToolbarEdge = staticCompositionLocalOf { false }
 
 internal val MenuItemHorizontalInset = 16.dp
 internal val MenuItemIconSize = 20.dp
@@ -313,6 +318,7 @@ internal class IosPopupPositionProvider(
     initialOpensAbove: Boolean? = null,
     private val topBarSide: Alignment.Horizontal? = null,
     private val topBarExtraInsetPx: Int = 0,
+    private val alignToToolbarEdge: Boolean = false,
     private val onAnchorOriginResolved: (Float) -> Unit,
     private val onDirectionResolved: (opensAbove: Boolean) -> Unit,
 ) : PopupPositionProvider {
@@ -340,8 +346,11 @@ internal class IosPopupPositionProvider(
         val inset = horizontalInsetPx.coerceAtMost(
             ((viewport.width - targetMenuWidthPx) / 2).coerceAtLeast(0),
         )
+        val toolbarOnLeft = topBarSide?.let { it.align(0, viewport.width, layoutDirection) == 0 }
         val requestedLeft = if (centerHorizontally) {
             (viewportCenterXPx ?: windowSize.width / 2) - targetMenuWidthPx / 2
+        } else if (alignToToolbarEdge && toolbarOnLeft != null) {
+            if (toolbarOnLeft) anchorBounds.left else anchorBounds.right - targetMenuWidthPx
         } else if (alignToAnchorStart) {
             if (layoutDirection == LayoutDirection.Rtl) anchorBounds.right - targetMenuWidthPx else anchorBounds.left
         } else {
@@ -350,9 +359,8 @@ internal class IosPopupPositionProvider(
         val minLeft = viewport.left + inset
         val maxLeft = (viewport.right - targetMenuWidthPx - inset).coerceAtLeast(minLeft)
         val anchoredLeft = requestedLeft.coerceIn(minLeft, maxLeft)
-        val menuLeft = if (topBarSide != null && !centerHorizontally) {
-            val fromLeft = topBarSide.align(0, viewport.width, layoutDirection) == 0
-            val inwardOffset = if (fromLeft) topBarExtraInsetPx else -topBarExtraInsetPx
+        val menuLeft = if (toolbarOnLeft != null && !centerHorizontally) {
+            val inwardOffset = if (toolbarOnLeft) topBarExtraInsetPx else -topBarExtraInsetPx
             (anchoredLeft + inwardOffset).coerceIn(minLeft, maxLeft)
         } else anchoredLeft
         val anchorX = anchorBounds.left + anchorAlignment.align(0, anchorBounds.width, layoutDirection)
@@ -744,6 +752,7 @@ fun GlasmioMenu(
     val localMenuAnchor = rememberGlasmioMenuAnchorState()
     val sourceAnchor = menuAnchorState ?: localMenuAnchor
     val localTopBarSide = LocalGlasmioTopBarAnchorSide.current
+    val alignToToolbarEdge = LocalGlasmioAlignMenusToToolbarEdge.current
     val ownsLocalAnchor = menuAnchorState == null && externalAnchorBounds == null
     val usesLayoutAnchor = menuAnchorState != null && externalAnchorBounds == null
     val toolbarGroup = LocalIosToolbarActionGroup.current
@@ -1003,6 +1012,7 @@ fun GlasmioMenu(
                 targetMenuWidthPx,
                 horizontalInsetPx,
                 positionTopBarSide,
+                alignToToolbarEdge,
                 topBarExtraInsetPx,
                 viewport,
                 forceBelowAnchor,
@@ -1033,6 +1043,7 @@ fun GlasmioMenu(
                     initialOpensAbove = opensAbove.takeIf { surfaceReady },
                     topBarSide = positionTopBarSide,
                     topBarExtraInsetPx = topBarExtraInsetPx,
+                    alignToToolbarEdge = alignToToolbarEdge,
                     onAnchorOriginResolved = { anchorFractionX = it },
                 ) { resolved ->
                     opensAbove = resolved
