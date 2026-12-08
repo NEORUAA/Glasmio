@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -32,6 +33,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
+import kotlin.math.roundToInt
 
 /** Code points are resolved by the SF Symbols CLI using exact-name matching. */
 @Immutable
@@ -113,6 +115,10 @@ private fun rememberSfGlyphCoverage(typeface: Typeface?): SfGlyphCoverage? = rem
 }
 
 val LocalSfToolbarSymbols = staticCompositionLocalOf { false }
+
+/** Inherits an animated weight for symbols without an explicit weight. */
+@get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+val LocalSfIconVariableWeight = compositionLocalOf<Float?> { null }
 
 /**
  * Renders an SF symbol with [size] as its layout slot and [fontSize] as its typographic size.
@@ -214,7 +220,9 @@ private fun SfIconContent(
 ) {
     val toolbar = LocalSfToolbarSymbols.current
     val mirrorInLayout = mirrored && LocalLayoutDirection.current == LayoutDirection.Rtl
-    val iconWeight = weight ?: if (toolbar) FontWeight.Medium else FontWeight.Normal
+    val variableWeight = if (weight == null) LocalSfIconVariableWeight.current else null
+    val iconWeight = weight ?: variableWeight?.let { FontWeight(it.roundToInt()) }
+        ?: if (toolbar) FontWeight.Medium else FontWeight.Normal
     val density = LocalDensity.current
     val requestedSize = with(density) { resolveSymbolFontSize(size, fontSize, toolbar).toPx() }
     val slotSize = with(density) { size.toPx() }
@@ -225,7 +233,9 @@ private fun SfIconContent(
     val nativeGlyph = if (baseTypeface != null && codePoint != null && coverage?.hasGlyph(codePoint) == true) {
         rememberSfFontGlyph(
             baseTypeface, codePoint, iconWeight, requestedSize, slotSize, requestedInkHeight,
-            features, fitToSlot, useWeightAxis = systemName == "progress.indicator", measureInk = alignInkToStart,
+            features, fitToSlot,
+            weightAxis = variableWeight ?: iconWeight.weight.toFloat().takeIf { systemName == "progress.indicator" },
+            measureInk = alignInkToStart,
         )
     } else null
     if (nativeGlyph == null) {
@@ -237,7 +247,9 @@ private fun SfIconContent(
             }
         }
     }
-    val vector = rememberSfComposeGlyph(systemName, iconWeight, features)
+    // Keep the font as the renderer throughout a weight animation when it covers the symbol.
+    val vector = if (variableWeight != null && nativeGlyph != null) null
+    else rememberSfComposeGlyph(systemName, iconWeight, features, keepPreviousWeight = variableWeight != null)
     if (vector == null && nativeGlyph == null) {
         GlasmioResolvedIcon(MaterialGlasmioIconResolver.resolve(systemName), contentDescription, modifier,
             tint, size, mirrorInLayout, alignInkToStart)
@@ -276,23 +288,18 @@ private fun rememberSfFontGlyph(
     requestedInkHeight: Float?,
     features: String,
     fitToSlot: Boolean,
-    useWeightAxis: Boolean,
+    weightAxis: Float?,
     measureInk: Boolean,
 ): SfGlyphDrawCache {
-    val typeface = remember(baseTypeface, weight) {
-        Typeface.create(baseTypeface, weight.weight, false)
-    }
     val glyph = remember(codePoint) { String(Character.toChars(codePoint)) }
     return remember(
-        baseTypeface, typeface, weight, glyph, requestedSize, iconSize, fitToSlot,
-        features, requestedInkHeight, useWeightAxis, measureInk,
+        baseTypeface, weight, glyph, requestedSize, iconSize, fitToSlot,
+        features, requestedInkHeight, weightAxis, measureInk,
     ) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            this.typeface = typeface
-            if (useWeightAxis) {
-                // Use the actual variable outline for the refresh indicator on single-face providers.
-                this.typeface = baseTypeface
-                if (!setFontVariationSettings("'wght' ${weight.weight}")) this.typeface = typeface
+            typeface = baseTypeface
+            if (weightAxis == null || !setFontVariationSettings("'wght' $weightAxis")) {
+                typeface = Typeface.create(baseTypeface, weight.weight, false)
             }
             textSize = requestedSize
             textAlign = Paint.Align.LEFT

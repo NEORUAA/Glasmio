@@ -9,7 +9,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
@@ -27,6 +29,8 @@ import com.nevoit.sfcompose.symbols.rememberSymbolResourceConfiguration
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 
 private data class SymbolRequest(
@@ -49,7 +53,12 @@ internal data class SfComposeGlyph(
 private val recentGlyphs = LruCache<SymbolRequest, WeakReference<SfComposeGlyph>>(96)
 
 @Composable
-internal fun rememberSfComposeGlyph(name: String, weight: FontWeight, features: String): SfComposeGlyph? {
+internal fun rememberSfComposeGlyph(
+    name: String,
+    weight: FontWeight,
+    features: String,
+    keepPreviousWeight: Boolean = false,
+): SfComposeGlyph? {
     val scale = when (features) {
         "'ss16' 1" -> SymbolScale.Large
         "'ss15' 1" -> SymbolScale.Small
@@ -59,22 +68,31 @@ internal fun rememberSfComposeGlyph(name: String, weight: FontWeight, features: 
     val context = LocalContext.current
     val assets = remember(context.assets) { GlasmioSfComposeAssets.get(context) }
     val configuration = rememberSymbolResourceConfiguration()
-    val request = remember(assets, name, weight, scale, configuration) {
+    val requestWeight = if (keepPreviousWeight) FontWeight.Normal else weight
+    val request = remember(assets, name, requestWeight, scale, configuration) {
         // SfIcon mirrors only when its caller requests it. Keep that transform outside the painter.
-        SymbolRequest(assets, name, weight.weight, scale, configuration.copy(rightToLeft = false))
+        SymbolRequest(assets, name, requestWeight.weight, scale, configuration.copy(rightToLeft = false))
     }
     var glyph by remember(request) { mutableStateOf(recentGlyphs.get(request)?.get()) }
-    LaunchedEffect(request) {
-        if (glyph == null) {
-            glyph = try {
-                withContext(Dispatchers.Default) { loadGlyph(request) }
+    val currentWeight = rememberUpdatedState(weight.weight)
+    LaunchedEffect(request, keepPreviousWeight) {
+        // Keep the last drawable outline while a newer weight loads, skipping stale requests.
+        val weights = if (keepPreviousWeight) snapshotFlow { currentWeight.value }.conflate()
+        else flowOf(request.weight)
+        weights.collect { requestedWeight ->
+            val weightedRequest = request.copy(weight = requestedWeight)
+            val loaded = recentGlyphs.get(weightedRequest)?.get() ?: try {
+                withContext(Dispatchers.Default) { loadGlyph(weightedRequest) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 // An unavailable or unreadable asset keeps the font or resolver in place.
                 null
             }
-            glyph?.let { recentGlyphs.put(request, WeakReference(it)) }
+            if (loaded != null) {
+                glyph = loaded
+                recentGlyphs.put(weightedRequest, WeakReference(loaded))
+            }
         }
     }
     return glyph

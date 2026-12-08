@@ -617,6 +617,7 @@ private fun CascadingMenuRow(row: CascadingRow) {
     CompositionLocalProvider(
         LocalMenuItemTitleStyle provides row.titleStyle,
         LocalMenuItemLongPressEnabled provides (row.disclosureDescription != null),
+        LocalSfIconVariableWeight provides row.disclosureDescription?.let { submenuWeight(row.progress) },
     ) {
         GlasmioMenuItem(
             title = row.item.title,
@@ -635,6 +636,9 @@ private fun CascadingMenuRow(row: CascadingRow) {
         )
     }
 }
+
+private fun submenuWeight(progress: Float): Float =
+    lerp(FontWeight.Normal.weight.toFloat(), SubmenuExpandedLabelWeight, progress)
 
 @Composable
 private fun rememberMenuLabelWeight(title: String, style: TextStyle): MenuVariableWeight? {
@@ -663,7 +667,7 @@ private fun menuLabelStyle(style: TextStyle, variation: MenuVariableWeight?, pro
         MenuLabelStyle(style.copy(fontFamily = family))
     } else {
         // Keep the regular glyphs and their layout on devices with discrete font weights.
-        val weightChange = (SubmenuExpandedLabelWeight - FontWeight.Normal.weight) * progress
+        val weightChange = submenuWeight(progress) - FontWeight.Normal.weight
         MenuLabelStyle(style, strokeEm = 0.014f * (weightChange / 100f))
     }
 }
@@ -673,8 +677,7 @@ private class MenuVariableWeight(
     private val typefaceAt: (Float) -> Typeface?,
 ) {
     fun familyAt(progress: Float): FontFamily? = if (progress == 1f) expandedFamily else {
-        val weight = lerp(FontWeight.Normal.weight.toFloat(), SubmenuExpandedLabelWeight, progress)
-        typefaceAt(weight)?.let { FontFamily(it) }
+        typefaceAt(submenuWeight(progress))?.let { FontFamily(it) }
     }
 }
 
