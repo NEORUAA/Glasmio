@@ -1,6 +1,7 @@
 package io.github.neoruaa.glasmio.sample
 
 import android.content.res.Configuration
+import android.view.WindowInsets as AndroidWindowInsets
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
@@ -22,8 +23,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.view.WindowCompat
 import androidx.navigation3.runtime.NavEntry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.neoruaa.glasmio.core.*
@@ -68,6 +71,124 @@ class NavigationClockTest {
             val title = rule.onNodeWithText("Page Title").fetchSemanticsNode().boundsInRoot
             assertEquals(with(rule.density) { margin.roundToPx().toFloat() }, title.left - viewport.left, 1f)
         }
+    }
+
+    @Test fun adaptiveSystemBarVisibilityControlsTheNavigationMargins() {
+        val decorView = rule.runOnUiThread { rule.activity.window.decorView }
+        val statusBars = AndroidWindowInsets.Type.statusBars()
+        val navigationBars = AndroidWindowInsets.Type.navigationBars()
+        val displayCutout = AndroidWindowInsets.Type.displayCutout()
+        var heightDp by mutableIntStateOf(960)
+        var hideStatusBar by mutableStateOf(true)
+        val horizontalToolbarTops = mutableListOf<Dp>()
+        var bottomMargin = Dp.Unspecified
+        var bottomPadding = Dp.Unspecified
+
+        fun awaitBarVisibility(type: Int, visible: Boolean) {
+            rule.waitUntil(5_000) {
+                rule.runOnUiThread { decorView.rootWindowInsets?.isVisible(type) == visible }
+            }
+        }
+
+        rule.runOnUiThread {
+            WindowCompat.setDecorFitsSystemWindows(rule.activity.window, false)
+            decorView.windowInsetsController?.show(statusBars or navigationBars)
+        }
+        rule.setContent {
+            val configuration = Configuration(LocalConfiguration.current).apply {
+                screenWidthDp = 915
+                screenHeightDp = heightDp
+            }
+            CompositionLocalProvider(LocalConfiguration provides configuration) {
+                GlasmioTheme(appearance = GlassAppearance(reduceTransparency = true)) {
+                    GlasmioAdaptiveNavigationScaffold(
+                        state = rememberGlasmioAdaptiveNavigationState(),
+                        sidebar = {},
+                        hideStatusBarInHorizontalLayout = hideStatusBar,
+                    ) {
+                        val bottomInsets = WindowInsets.navigationBars
+                            .union(WindowInsets.displayCutout.only(WindowInsetsSides.Bottom))
+                        val margin = glasmioNavigationBarBottomMargin(bottomInsets)
+                        val total = margin + bottomInsets.asPaddingValues().calculateBottomPadding()
+                        GlasmioNavigationScaffold(
+                            motion = remember { GlasmioNavHeaderMotion("root") },
+                            header = {
+                                GlasmioHeaderSpec(
+                                    "Page Title",
+                                    leading = listOf(GlasmioHeaderGroup("leading", listOf(
+                                        GlasmioHeaderAction("leading", "leading", "Leading action", {}) { Text("L") },
+                                    ))),
+                                    trailing = listOf(GlasmioHeaderGroup("trailing", listOf(
+                                        GlasmioHeaderAction("trailing", "trailing", "Trailing action", {}) { Text("R") },
+                                    ))),
+                                )
+                            },
+                        ) { padding ->
+                            val recordToolbarTop = heightDp == 599 && hideStatusBar
+                            SideEffect {
+                                if (recordToolbarTop) horizontalToolbarTops += padding.calculateTopPadding() - 72.dp
+                                bottomMargin = margin
+                                bottomPadding = total
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val density = rule.density
+        val minimumToolbarTop = with(density) { 12.dp.roundToPx() }
+        val minimumBarBottom = with(density) { 20.dp.roundToPx() }
+        awaitBarVisibility(statusBars, true)
+        awaitBarVisibility(navigationBars, true)
+        rule.runOnIdle { assertEquals(8.dp, bottomMargin) }
+
+        rule.runOnIdle { heightDp = 599 }
+        awaitBarVisibility(statusBars, false)
+        rule.runOnIdle {
+            val insets = requireNotNull(decorView.rootWindowInsets)
+            assertTrue(insets.isVisible(navigationBars))
+            assertTrue("The horizontal header should be laid out during the transition", horizontalToolbarTops.isNotEmpty())
+            assertTrue("The horizontal header must reserve its margin before the status bar is hidden",
+                horizontalToolbarTops.all { with(density) { it.roundToPx() } >= minimumToolbarTop })
+        }
+        rule.waitUntil(5_000) {
+            val expectedTop = rule.runOnUiThread {
+                val insets = requireNotNull(decorView.rootWindowInsets)
+                val hardwareTop = insets.getInsets(AndroidWindowInsets.Type.captionBar() or displayCutout).top
+                maxOf(minimumToolbarTop, hardwareTop) + with(density) { 9.dp.roundToPx() }
+            }
+            listOf("Leading action", "Trailing action").all { description ->
+                val button = rule.onAllNodesWithContentDescription(description)
+                    .fetchSemanticsNodes(atLeastOneRootRequired = false).singleOrNull()
+                button != null && kotlin.math.abs(button.boundsInRoot.top - expectedTop) <= 1f
+            }
+        }
+
+        rule.runOnIdle { hideStatusBar = false }
+        awaitBarVisibility(statusBars, true)
+        rule.runOnIdle { hideStatusBar = true }
+        awaitBarVisibility(statusBars, false)
+
+        rule.runOnUiThread { decorView.windowInsetsController?.hide(navigationBars) }
+        try {
+            awaitBarVisibility(navigationBars, false)
+            for (height in listOf(599, 960)) {
+                rule.runOnIdle { heightDp = height }
+                rule.waitUntil(5_000) {
+                    rule.runOnUiThread {
+                        val hardwareBottom = requireNotNull(decorView.rootWindowInsets).getInsets(displayCutout).bottom
+                        with(density) { bottomPadding.roundToPx() } == maxOf(minimumBarBottom, hardwareBottom)
+                    }
+                }
+            }
+            awaitBarVisibility(statusBars, true)
+        } finally {
+            rule.runOnUiThread { decorView.windowInsetsController?.show(navigationBars) }
+        }
+
+        rule.runOnIdle { heightDp = 600 }
+        awaitBarVisibility(statusBars, true)
     }
 
     @Test fun backClosesOnlyASidebarThatOverlaysTheMeasuredPage() {

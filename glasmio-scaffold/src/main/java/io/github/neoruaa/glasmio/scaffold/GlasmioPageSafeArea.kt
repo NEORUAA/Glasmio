@@ -4,9 +4,12 @@ import android.os.Build
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.areNavigationBarsVisible
 import androidx.compose.foundation.layout.areStatusBarsVisible
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
@@ -32,7 +35,19 @@ val LocalGlasmioHorizontalSafeAreaMinWidth = compositionLocalOf { 280.dp }
 
 internal val LocalGlasmioHideStatusBar = compositionLocalOf { false }
 
+private val HiddenNavigationBarBottomMargin = 20.dp
 private val HiddenStatusBarToolbarTopMargin = 12.dp
+
+/**
+ * Extra space below a portrait or horizontal bottom bar, beyond [insets].
+ * With the system navigation bar hidden, the combined bottom inset and margin are at least 20 dp.
+ * Pass the same insets used to place the bottom bar and reserve space for it in page content.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun glasmioNavigationBarBottomMargin(insets: WindowInsets = WindowInsets.navigationBars): Dp =
+    if (WindowInsets.areNavigationBarsVisible) 8.dp
+    else (HiddenNavigationBarBottomMargin - insets.asPaddingValues().calculateBottomPadding()).coerceAtLeast(0.dp)
 
 /** Inset shared by page headers and the scroll edge in fullscreen and freeform windows. */
 @OptIn(ExperimentalLayoutApi::class)

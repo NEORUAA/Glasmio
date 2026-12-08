@@ -489,13 +489,15 @@ private fun SampleNavigation(
     val topTabs = navigationLayout == GlasmioNavigationLayout.TopTabs
     val currentTopTabs by rememberUpdatedState(topTabs)
     val bottomBarStyle = glasmioNavigationBarStyle()
+    val bottomSafeInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Bottom))
     val bottomBarInsets = if (bottomBarStyle == GlasmioNavigationBarStyle.Horizontal) {
-        WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom)
-    } else WindowInsets.navigationBars
-    val bottomBarMargin = 8.dp
+        bottomSafeInsets.only(WindowInsetsSides.Bottom)
+    } else bottomSafeInsets
+    val bottomBarMargin = glasmioNavigationBarBottomMargin(bottomBarInsets)
     val bottomPadding by rememberUpdatedState(
-        bottomBarInsets.asPaddingValues().calculateBottomPadding() +
-            if (topTabs) 0.dp else bottomBarStyle.surfaceHeight + bottomBarMargin,
+        if (topTabs) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        else bottomBarInsets.asPaddingValues().calculateBottomPadding() +
+            bottomBarStyle.surfaceHeight + bottomBarMargin,
     )
     val tabItems = sampleTabItems(selectedRoot)
     val editingValue = rememberSaveable(stateSaver = TextFieldValue.Saver) {

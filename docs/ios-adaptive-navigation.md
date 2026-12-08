@@ -24,6 +24,11 @@ least 12 dp below the window's top edge, with larger hardware and caption
 insets taking precedence. The scaffold reserves this minimum as soon as it
 selects the horizontal layout and requests that the status bar hide.
 
+Use `glasmioNavigationBarBottomMargin(insets)` in the bottom bar placement and
+page content reservation. With the system navigation bar visible, it adds 8 dp
+beyond the supplied insets. With the system navigation bar hidden, the combined
+bottom inset and margin are at least 20 dp for both bottom bar styles.
+
 Place the existing navigation scaffold, floating search and application overlays in
 the adaptive scaffold's content. Share one `contentBackdrop` between the adaptive
 and navigation scaffolds when enabling content extension. The navigation scaffold
