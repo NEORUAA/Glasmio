@@ -3,6 +3,7 @@ package io.github.neoruaa.glasmio.glass
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.icons.*
 
+import androidx.annotation.RestrictTo
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -78,11 +79,23 @@ fun GlasmioToolbarContactRow(
     backdrop: Backdrop = LocalGlassBackdrop.current,
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
+) = GlasmioToolbarContactRow(modifier, backdrop, enabled, Arrangement.spacedBy(8.dp), content)
+
+/** Shares the toolbar contact material while preserving the caller's arrangement. */
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+@Composable
+fun GlasmioToolbarContactRow(
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop = LocalGlassBackdrop.current,
+    enabled: Boolean = true,
+    horizontalArrangement: Arrangement.Horizontal,
+    content: @Composable RowScope.() -> Unit,
 ) {
     val currentContent by rememberUpdatedState(content)
+    val currentArrangement by rememberUpdatedState(horizontalArrangement)
     val row = remember {
         movableContentOf<Modifier> { rowModifier ->
-            Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Row(rowModifier, horizontalArrangement = currentArrangement,
                 verticalAlignment = Alignment.CenterVertically, content = currentContent)
         }
     }

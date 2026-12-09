@@ -606,7 +606,8 @@ private fun SampleNavigation(
                                                             bottomPadding = bottomPadding,
                                                             wallpaper = source.takeIf { wallpaper },
                                                             topPaddingAdjustment = if (currentTopTabs && route.isSampleSearch())
-                                                                GlasmioAdaptiveNavigationDefaults.SearchTopPadding + 56.dp - 72.dp else 0.dp,
+                                                                GlasmioAdaptiveNavigationDefaults.SearchTopPadding +
+                                                                    LocalGlassDimensions.current.iconButtonSize + 8.dp - 72.dp else 0.dp,
                                                             backgroundColor = if (route == "Text Editing") {
                                                                 if (LocalGlassColors.current.isDark) Color.Black else Color.White
                                                             } else LocalGlassColors.current.groupedBackground,

@@ -213,11 +213,11 @@ fun GlasmioSidebarSearchField(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGlassColors.current
-    Row(modifier.fillMaxWidth().padding(bottom = 20.dp).heightIn(min = 44.dp)
-        .clip(Capsule()).background(colors.segmentedControlBackground).padding(11.dp),
+    Row(modifier.fillMaxWidth().padding(bottom = 20.dp).height(LocalGlassDimensions.current.iconButtonSize)
+        .clip(Capsule()).background(colors.segmentedControlBackground).padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SfIcon(SfSymbol.Search, null, size = 17.dp, tint = colors.secondaryContent)
+        SfIcon(SfSymbol.Search, null, size = 16.dp, tint = colors.secondaryContent)
         Spacer(Modifier.width(8.dp))
         BasicTextField(query, onQueryChange, Modifier.weight(1f),
             textStyle = IosTypography.body.copy(color = colors.content),

@@ -542,6 +542,9 @@ logical start and end of the available width, with RTL mirroring their positions
 
 `onItemBoundsChanged` reports the visible item's measured bounds in window pixels in either presentation. A host can pass a search item's rectangle to `GlasmioFloatingSearch(sourceBoundsInWindow = ...)` so its opening capsule starts at that actual item. The source is frozen for the open/close cycle, while routes, selection and the search query remain caller-owned.
 
+The bottom search field and its close button share a glass contact surface by default.
+Pass `glassFusion = false` to `GlasmioFloatingSearch` or a standalone `GlasmioSearchToolbar` for separate glass surfaces.
+
 `rememberGlasmioNavigationScrollState(listState)` supplies a non-consuming `nestedScrollConnection`,
 `compactProgress`, `scrollHintProgress`, and `expand()`. Attach the connection above the active list
 and pass the compact state and expand callback to the bar. User scrolling first drives an independent

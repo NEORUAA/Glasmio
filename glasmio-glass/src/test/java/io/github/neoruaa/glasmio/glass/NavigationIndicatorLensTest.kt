@@ -17,6 +17,7 @@ import kotlin.math.floor
 import kotlin.math.sqrt
 import kotlin.time.Duration.Companion.nanoseconds
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -200,6 +201,18 @@ class NavigationIndicatorLensTest {
         val pressedMore = more.translate(Offset(-6f, 1.5f))
         assertTrue(union(merged, pressedMore).isConnected)
         assertTrue(union(pressedMore, merged).isConnected)
+    }
+
+    @Test
+    fun searchFieldAndCloseButtonJoinAtNativePressSize() {
+        val fieldBounds = Rect(0f, 0f, 240f, 44f)
+        val closeBounds = Rect(248f, 0f, 292f, 44f)
+        val field = LiquidContactCapsule(fieldBounds.size, fieldBounds)
+        val close = LiquidContactCapsule(closeBounds.size, closeBounds)
+        val pressed = close.copy(bounds = Rect(240f, -8f, 300f, 52f))
+
+        assertFalse(requireNotNull(NavigationNativeUnion.create(field, close, 6f)).isConnected)
+        assertTrue(requireNotNull(NavigationNativeUnion.create(field, pressed, 6f)).isConnected)
     }
 
     @Test

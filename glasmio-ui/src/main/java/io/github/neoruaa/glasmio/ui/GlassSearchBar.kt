@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -69,8 +68,8 @@ fun GlasmioSearchBar(
     onSearch: (String) -> Unit = {},
     backdrop: Backdrop = LocalGlassBackdrop.current,
     style: GlassSurfaceStyle = GlassSurfaceStyle.Navigation,
-    controlHeight: Dp = LocalGlassDimensions.current.controlHeight,
-    searchIconSize: Dp = 22.dp,
+    controlHeight: Dp = LocalGlassDimensions.current.iconButtonSize,
+    searchIconSize: Dp = 16.dp,
     focusRequester: FocusRequester = remember { FocusRequester() },
     enabled: Boolean = true,
 ) {
@@ -128,7 +127,7 @@ fun GlasmioSearchBar(
                     size = searchIconSize,
                     tint = colors.content,
                     weight = FontWeight.Medium,
-                    modifier = Modifier.width(26.dp)
+                    modifier = Modifier.width(searchIconSize + 4.dp),
                 )
                 Spacer(Modifier.width(4.dp))
                 GlasmioEditableTextField(
@@ -188,7 +187,7 @@ fun GlasmioSearchBar(
                 Spacer(Modifier.width(12.dp))
                 GlasmioIconButton(
                     onClick = onClose,
-                    modifier = Modifier.size(controlHeight),
+                    size = controlHeight,
                     backdrop = backdrop,
                     style = style,
                 ) {

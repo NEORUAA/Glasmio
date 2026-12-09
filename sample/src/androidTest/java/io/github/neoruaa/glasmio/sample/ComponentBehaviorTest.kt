@@ -2391,6 +2391,7 @@ class ComponentBehaviorTest {
             GlasmioSearchBar(TextFieldValue(), {}, false, { disabledActivations++ }, {},
                 "Disabled search", "Close disabled search", Modifier.testTag("disabled-search"), enabled = false)
         }
+        rule.onNodeWithTag("search").assertHeightIsEqualTo(44.dp)
         val editable = SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)
         val input = rule.onNode(hasAnyAncestor(hasTestTag("search")) and editable)
         input.performTextInput("Liquid glass")
@@ -3011,6 +3012,8 @@ class SampleNavigationBehaviorTest {
         rule.onNodeWithContentDescription("Search").performClick()
         val editor = SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)
         val input = awaitDisplayed(editor)
+        rule.onNodeWithTag("GlasmioSearchFieldSurface", useUnmergedTree = true).assertHeightIsEqualTo(44.dp)
+        rule.onNodeWithTag("GlasmioSearchCancelSurface", useUnmergedTree = true).assertHeightIsEqualTo(44.dp)
         rule.onNode(hasContentDescription("Back") and hasClickAction()).assertDoesNotExist()
         val screen = rule.onRoot().fetchSemanticsNode().boundsInRoot
         val inputBounds = input.fetchSemanticsNode().boundsInRoot

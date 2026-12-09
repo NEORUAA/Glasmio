@@ -82,6 +82,7 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.core.LocalGlassAppearance
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.core.LocalGlassDimensions
 import io.github.neoruaa.glasmio.glass.GlassSurfaceStyle
 import io.github.neoruaa.glasmio.glass.BottomNavigationContact
 import io.github.neoruaa.glasmio.glass.LocalBottomControlContact
@@ -109,6 +110,7 @@ import kotlin.math.roundToInt
  * dispatcher handles Back; [handleBack] opts into dismissal only while the IME is absent.
  * Leaving an active search clears its input and restores the window's soft-input policy.
  * [sourceBoundsInWindow] optionally supplies the measured collapsed endpoint in window pixels.
+ * [glassFusion] lets the bottom search field and its close button share a contact surface.
  */
 @Composable
 fun GlasmioFloatingSearch(
@@ -123,14 +125,16 @@ fun GlasmioFloatingSearch(
     autoFocus: Boolean = true,
     backdrop: Backdrop = LocalGlassBackdrop.current,
     extraBottomSpacing: Dp = 0.dp,
-    resultsBottomSpacing: Dp = 56.dp,
+    resultsBottomSpacing: Dp = LocalGlassDimensions.current.iconButtonSize + 8.dp,
     handleBack: Boolean = false,
     transition: GlasmioSearchTransition? = null,
     sourceBoundsInWindow: Rect? = null,
     results: @Composable BoxScope.(PaddingValues) -> Unit = {},
+    glassFusion: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val density = LocalDensity.current
+    val searchHeight = LocalGlassDimensions.current.iconButtonSize
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val view = LocalView.current
@@ -192,9 +196,9 @@ fun GlasmioFloatingSearch(
     }
     val resultsHeaderInset = if (topTabs) topInsets.asPaddingValues(density).calculateTopPadding() +
         GlasmioAdaptiveNavigationDefaults.TopBarHeight else 0.dp
-    val resultsPadding = remember(topInsets, searchBottomInsets, resultsBottomSpacing, navigationInsets, imeInsets, horizontalInsets, density, topTabs) {
+    val resultsPadding = remember(topInsets, searchBottomInsets, resultsBottomSpacing, navigationInsets, imeInsets, horizontalInsets, density, topTabs, searchHeight) {
         if (topTabs) horizontalInsets.add(navigationInsets.union(imeInsets).only(WindowInsetsSides.Bottom))
-            .add(WindowInsets(top = GlasmioAdaptiveNavigationDefaults.SearchTopPadding + 56.dp - GlasmioAdaptiveNavigationDefaults.TopBarHeight))
+            .add(WindowInsets(top = GlasmioAdaptiveNavigationDefaults.SearchTopPadding + searchHeight + 8.dp - GlasmioAdaptiveNavigationDefaults.TopBarHeight))
             .asPaddingValues(density)
         else topInsets.add(searchBottomInsets).add(horizontalInsets)
             .add(WindowInsets(bottom = resultsBottomSpacing))
@@ -262,6 +266,7 @@ fun GlasmioFloatingSearch(
             autoFocus = active && autoFocus,
             sourceBoundsInWindow = openingSourceBounds,
             topAligned = topTabs,
+            glassFusion = glassFusion && !topTabs,
         )
     }
 }
@@ -285,10 +290,12 @@ private fun BoxScope.SearchBarLayer(
     autoFocus: Boolean,
     sourceBoundsInWindow: Rect?,
     topAligned: Boolean,
+    glassFusion: Boolean,
 ) {
     val value = progress.value
     if (!active && value <= 0f) return
     val direction = LocalLayoutDirection.current
+    val controlHeight = LocalGlassDimensions.current.iconButtonSize
     var toolbarOriginInWindow by remember { mutableStateOf<Offset?>(null) }
     val source = sourceBoundsInWindow?.takeIf {
         it.width > 0f && it.height > 0f &&
@@ -301,15 +308,15 @@ private fun BoxScope.SearchBarLayer(
                 .onGloballyPositioned { toolbarOriginInWindow = it.positionInWindow() }
                 .graphicsLayer { alpha = value.coerceIn(0f, 1f) }
                 .layout { measurable, constraints ->
-                    val collapsed = 48.dp.roundToPx()
+                    val targetHeight = controlHeight.roundToPx()
                     val maxWidth = constraints.maxWidth
-                    val startWidth = source?.width ?: collapsed.toFloat()
-                    val startHeight = source?.height ?: collapsed.toFloat()
+                    val startWidth = source?.width ?: targetHeight.toFloat()
+                    val startHeight = source?.height ?: targetHeight.toFloat()
                     val fraction = value.coerceIn(0f, 1f)
                     val width = (startWidth + (maxWidth - startWidth) * fraction)
                         .roundToInt().coerceIn(1, maxWidth.coerceAtLeast(1))
-                    val height = (startHeight + (collapsed - startHeight) * fraction).roundToInt().coerceAtLeast(1)
-                    val envelopeHeight = maxOf(collapsed, startHeight.roundToInt())
+                    val height = (startHeight + (targetHeight - startHeight) * fraction).roundToInt().coerceAtLeast(1)
+                    val envelopeHeight = maxOf(targetHeight, startHeight.roundToInt())
                     val origin = toolbarOriginInWindow
                     val startX = if (source != null && origin != null) source.left - origin.x
                     else if (direction == LayoutDirection.Ltr) maxWidth - startWidth else 0f
@@ -332,6 +339,7 @@ private fun BoxScope.SearchBarLayer(
                     autoFocus = autoFocus,
                     morphProgress = value,
                     modifier = Modifier.fillMaxSize(),
+                    glassFusion = glassFusion,
                 )
             }
         }

@@ -37,8 +37,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -411,7 +413,7 @@ fun GlasmioBottomToolbar(
     content: @Composable RowScope.() -> Unit,
 ) {
     GlassSurface(
-        modifier = modifier.height(if (style == GlasmioBottomToolbarStyle.Search) 64.dp else 56.dp),
+        modifier = modifier.height(if (style == GlasmioBottomToolbarStyle.Search) LocalGlassDimensions.current.iconButtonSize else 56.dp),
         backdrop = backdrop,
         shape = Capsule(),
     ) {
@@ -424,6 +426,7 @@ fun GlasmioBottomToolbar(
     }
 }
 
+/** The field and revealed close button share a glass contact surface when [glassFusion] is enabled. */
 @Composable
 fun GlasmioSearchToolbar(
     query: TextFieldValue,
@@ -439,69 +442,78 @@ fun GlasmioSearchToolbar(
     morphProgress: Float = 1f,
     collapsedContent: (@Composable BoxScope.() -> Unit)? = null,
     enabled: Boolean = true,
+    glassFusion: Boolean = true,
 ) {
     val colors = LocalGlassColors.current
     val backdrop = LocalGlassBackdrop.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val controlHeight = LocalGlassDimensions.current.iconButtonSize
     val progress = morphProgress.coerceIn(0f, 1f)
     val contentReveal = ((progress - 0.25f) / 0.45f).coerceIn(0f, 1f)
     val cancelReveal = ((progress - 0.35f) / 0.45f).coerceIn(0f, 1f)
-    Row(
-        modifier.height(48.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val fieldContent by rememberUpdatedState<@Composable BoxScope.() -> Unit> {
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 12.dp).graphicsLayer {
+                alpha = if (collapsedContent == null) 1f else ((progress - 0.1f) / 0.35f).coerceIn(0f, 1f)
+            },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SfIcon("magnifyingglass", null, size = 16.dp, tint = colors.secondaryContent)
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f).graphicsLayer { alpha = contentReveal }) {
+                GlasmioEditableTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    enabled = enabled,
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                    singleLine = true,
+                    textStyle = IosTypography.body.copy(color = colors.content),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSearch(query.text) }),
+                    decorationBox = { inner ->
+                        if (query.text.isEmpty()) {
+                            Text(placeholder, style = IosTypography.body, color = colors.tertiaryContent)
+                        }
+                        inner()
+                    },
+                )
+            }
+            if (query.text.isNotEmpty()) {
+                Box(
+                    Modifier.size(32.dp).graphicsLayer { alpha = contentReveal }
+                        .clickable(enabled = enabled) { onQueryChange(TextFieldValue()) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SfIcon("xmark.circle", null, size = 18.dp, tint = colors.secondaryContent)
+                }
+            }
+        }
+        if (collapsedContent != null && progress < 0.3f) {
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                alpha = (1f - progress / 0.3f).coerceIn(0f, 1f)
+            }.clearAndSetSemantics {}, content = collapsedContent)
+        }
+    }
+    // Material ownership can change without replacing the editor or its IME connection.
+    val field = remember { movableContentOf<BoxScope> { scope -> fieldContent(scope) } }
+    GlasmioToolbarContactRow(
+        modifier = modifier.height(controlHeight),
+        backdrop = backdrop,
+        enabled = glassFusion,
+        horizontalArrangement = Arrangement.Start,
     ) {
         GlassSurface(
-            modifier = Modifier.weight(1f).height(48.dp).testTag("GlasmioSearchFieldSurface"),
+            modifier = Modifier.weight(1f).height(controlHeight).testTag("GlasmioSearchFieldSurface"),
             backdrop = backdrop,
             shape = Capsule(),
             style = style,
         ) {
-            Row(
-                Modifier.fillMaxSize().padding(horizontal = 12.dp).graphicsLayer {
-                    alpha = if (collapsedContent == null) 1f else ((progress - 0.1f) / 0.35f).coerceIn(0f, 1f)
-                },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SfIcon("magnifyingglass", null, size = 21.dp, tint = colors.secondaryContent)
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.weight(1f).graphicsLayer { alpha = contentReveal }) {
-                    GlasmioEditableTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        enabled = enabled,
-                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                        singleLine = true,
-                        textStyle = IosTypography.body.copy(color = colors.content),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.accent),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { onSearch(query.text) }),
-                        decorationBox = { inner ->
-                            if (query.text.isEmpty()) {
-                                Text(placeholder, style = IosTypography.body, color = colors.tertiaryContent)
-                            }
-                            inner()
-                        },
-                    )
-                }
-                if (query.text.isNotEmpty()) {
-                    Box(
-                        Modifier.size(32.dp).graphicsLayer { alpha = contentReveal }
-                            .clickable(enabled = enabled) { onQueryChange(TextFieldValue()) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SfIcon("xmark.circle", null, size = 18.dp, tint = colors.secondaryContent)
-                    }
-                }
-            }
-            if (collapsedContent != null && progress < 0.3f) {
-                Box(Modifier.fillMaxSize().graphicsLayer {
-                    alpha = (1f - progress / 0.3f).coerceIn(0f, 1f)
-                }.clearAndSetSemantics {}, content = collapsedContent)
-            }
+            field(this)
         }
         Spacer(Modifier.width(8.dp * cancelReveal))
         Box(
-            Modifier.width(48.dp * cancelReveal).height(48.dp)
+            Modifier.width(controlHeight * cancelReveal).height(controlHeight)
                 .graphicsLayer {
                     alpha = cancelReveal
                     val scale = 0.85f + 0.15f * cancelReveal
@@ -510,14 +522,19 @@ fun GlasmioSearchToolbar(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            GlasmioIconButton(
-                onClick = onCancel,
-                backdrop = backdrop,
-                style = style,
-                modifier = Modifier.size(48.dp).testTag("GlasmioSearchCancelSurface"),
-                enabled = enabled && cancelReveal > 0.5f,
-            ) {
-                SfIcon("xmark", cancelLabel, size = 20.dp, tint = colors.content)
+            // Let the close button finish its own reveal before it joins the shared outline.
+            val contact = LocalBottomControlContact.current.takeIf { cancelReveal >= 1f }
+            CompositionLocalProvider(LocalBottomControlContact provides contact) {
+                GlasmioIconButton(
+                    onClick = onCancel,
+                    backdrop = backdrop,
+                    style = style,
+                    modifier = Modifier.testTag("GlasmioSearchCancelSurface"),
+                    size = controlHeight,
+                    enabled = enabled && cancelReveal > 0.5f,
+                ) {
+                    SfIcon("xmark", cancelLabel, size = 20.dp, tint = colors.content)
+                }
             }
         }
     }

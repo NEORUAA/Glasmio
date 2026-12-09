@@ -715,9 +715,10 @@ private fun GlasmioNavigationHeader(
         derivedStateOf { searchGroups.any { it.search!!.configuration.value.active || it.search.progress.value > 0f } }
     }
     val horizontalMargin = if (hasTopBar) IosPageHorizontalPadding else navigationHeaderHorizontalMargin()
+    val searchHeight = LocalGlassDimensions.current.iconButtonSize
     // Retained groups are disposed only after their own tracks settle, not when the body ends.
     CompositionLocalProvider(LocalContentColor provides LocalGlassColors.current.content) {
-        Box(modifier.height(if (searchVisible) GlasmioAdaptiveNavigationDefaults.SearchTopPadding + 48.dp else GlasmioToolbarDefaults.Height)
+        Box(modifier.height(if (searchVisible) GlasmioAdaptiveNavigationDefaults.SearchTopPadding + searchHeight else GlasmioToolbarDefaults.Height)
             .padding(horizontal = horizontalMargin)
             .onGloballyPositioned { searchOrigin = it.positionInWindow() }) {
             Box(Modifier.fillMaxWidth().height(GlasmioToolbarDefaults.Height)) {
