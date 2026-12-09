@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.absoluteOffset
@@ -93,6 +94,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
@@ -1462,19 +1464,17 @@ fun GlasmioMenuItem(
             click.semantics { onLongClick { longClick(); true } }.menuLongPressTarget(highlight, longClick)
         }
     } else Modifier
-    Row(
-        modifier
-            .fillMaxWidth()
-            .height(rowHeight ?: menuItemHeight(DefaultMenuItemHeight, title, subtitle))
+    MenuItemRow(
+        modifier = modifier,
+        height = rowHeight ?: menuItemHeight(DefaultMenuItemHeight, title, subtitle),
+        behavior = Modifier
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .semantics(mergeDescendants = true) {
                 if (!enabled) disabled()
                 if (checked != null) selected = checked
             }
             .menuDragTarget(interactive && enabled, onClick, Capsule()) { highlight.pressProgress }
-            .then(clickModifier)
-            .padding(horizontal = MenuItemHorizontalInset),
-        verticalAlignment = Alignment.CenterVertically,
+            .then(clickModifier),
     ) {
         val columns = LocalMenuItemColumns.current
         if (checked != null || columns?.checks == true) {
@@ -1496,28 +1496,78 @@ fun GlasmioMenuItem(
             }
             Spacer(Modifier.width(12.dp))
         }
-        Column(Modifier.weight(1f)) {
-            val titleStyle = LocalMenuItemTitleStyle.current
-            val titleColor = if (destructive) LocalGlassColors.current.destructive else LocalGlassColors.current.content
-            val maxLines = if ('\n' in title) 2 else 1
-            if (titleStyle == null) {
-                Text(title, style = IosTypography.body, fontWeight = fontWeight, maxLines = maxLines,
-                    overflow = TextOverflow.Ellipsis, color = titleColor)
-            } else {
-                val labelStyle = if (fontWeight == null) titleStyle else {
-                    titleStyle.copy(textStyle = titleStyle.textStyle.copy(fontWeight = fontWeight))
-                }
-                MenuLabel(title, labelStyle, titleColor, maxLines)
-            }
-            subtitle?.let {
-                Text(
-                    it, style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = LocalGlassColors.current.secondaryContent,
-                )
-            }
-        }
+        MenuItemLabels(title, Modifier.weight(1f), subtitle, fontWeight, destructive)
         trailing?.invoke()
+    }
+}
+
+/** A menu row with a trailing switch. The switch owns input and keeps the menu open. */
+@Composable
+fun GlasmioMenuSwitchItem(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    MenuItemRow(
+        modifier = modifier,
+        height = menuItemHeight(DefaultMenuItemHeight, title, subtitle = null),
+        behavior = Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.45f },
+    ) {
+        MenuItemLabels(title, Modifier.weight(1f))
+        GlasmioSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.semantics { contentDescription = title },
+            enabled = enabled && LocalIosPopupMenuInteractive.current,
+        )
+    }
+}
+
+@Composable
+private fun MenuItemRow(
+    modifier: Modifier,
+    height: Dp,
+    behavior: Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier.fillMaxWidth().height(height).then(behavior).padding(horizontal = MenuItemHorizontalInset),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+@Composable
+private fun MenuItemLabels(
+    title: String,
+    modifier: Modifier,
+    subtitle: String? = null,
+    fontWeight: FontWeight? = null,
+    destructive: Boolean = false,
+) {
+    val colors = LocalGlassColors.current
+    Column(modifier) {
+        val titleStyle = LocalMenuItemTitleStyle.current
+        val titleColor = if (destructive) colors.destructive else colors.content
+        val maxLines = if ('\n' in title) 2 else 1
+        if (titleStyle == null) {
+            Text(title, style = IosTypography.body, fontWeight = fontWeight, maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis, color = titleColor)
+        } else {
+            val labelStyle = if (fontWeight == null) titleStyle else {
+                titleStyle.copy(textStyle = titleStyle.textStyle.copy(fontWeight = fontWeight))
+            }
+            MenuLabel(title, labelStyle, titleColor, maxLines)
+        }
+        subtitle?.let {
+            Text(
+                it, style = MaterialTheme.typography.bodySmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = colors.secondaryContent,
+            )
+        }
     }
 }
 

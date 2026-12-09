@@ -3350,6 +3350,11 @@ class SampleNavigationBehaviorTest {
         openCatalogEntry("Menus")
         awaitDisplayed(hasText("Popover") and hasClickAction()).performTouchInput { click() }
         val label = awaitDisplayed(hasText("Dark Mode"))
+        val row = rule.onNodeWithTag("popover-dark-mode").assertHeightIsEqualTo(44.dp)
+        val rowLeft = row.fetchSemanticsNode().boundsInRoot.left
+        val labelLeft = label.fetchSemanticsNode().boundsInRoot.left
+        val menuInset = with(rule.density) { 16.dp.roundToPx().toFloat() }
+        assertEquals(menuInset, labelLeft - rowLeft, 1f)
         val darkMode = awaitDisplayed(hasContentDescription("Dark Mode") and
             SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
         fun switchState() = darkMode.fetchSemanticsNode().config[SemanticsProperties.ToggleableState]

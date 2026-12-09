@@ -1915,12 +1915,11 @@ private fun MenusDemo(bottomPadding: Dp, dark: Boolean, onDark: (Boolean) -> Uni
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             style = IosTypography.headline,
                         )
-                        GlasmioSwitchPreference(
-                            title = { Text("Dark Mode") },
+                        GlasmioMenuSwitchItem(
+                            title = "Dark Mode",
                             checked = dark,
                             onCheckedChange = onDark,
-                            showTopSeparator = false,
-                            switchContentDescription = "Dark Mode",
+                            modifier = Modifier.testTag("popover-dark-mode"),
                         )
                     }
                 }
