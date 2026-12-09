@@ -503,9 +503,15 @@ fun GlasmioCard(
                         )
                     }
                 } else {
-                    Modifier
-                        .clip(ContinuousRoundedRectangle(LocalGlassDimensions.current.regularCornerRadius))
-                        .background(colors.elevatedBackground)
+                    val shape = ContinuousRoundedRectangle(LocalGlassDimensions.current.regularCornerRadius)
+                    val sheetMaterial = LocalIosSheetMaterialContext.current
+                    Modifier.clip(shape).then(
+                        if (sheetMaterial != null) {
+                            Modifier.sheetCellBackground(sheetMaterial, LocalIosSheetBackdrop.current, shape)
+                        } else {
+                            Modifier.background(colors.elevatedBackground)
+                        },
+                    )
                 },
             )
             .then(

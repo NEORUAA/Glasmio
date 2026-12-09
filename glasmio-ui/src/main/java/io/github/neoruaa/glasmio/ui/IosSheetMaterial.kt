@@ -80,7 +80,6 @@ internal fun Modifier.sheetCellBackground(
     val vibrant = context.vibrancy.coerceIn(0f, 1f)
     if (context.groupedListStyle == GlasmioSheetGroupedListStyle.ToolbarTint) {
         // Paint once over the existing backplate, exactly like GlasmioSheetToolbarButton.
-        // The opaque large carrier and its native dismissal transition remain unchanged.
         val tint = context.cellColor.copy(alpha = 1f - vibrant * (1f - SheetGroupedListBackgroundAlpha))
         return drawBehind { drawRect(tint) }
     }

@@ -2684,6 +2684,7 @@ class ComponentBehaviorTest {
         var visible by mutableStateOf(false)
         var dark by mutableStateOf(false)
         var table by mutableStateOf(false)
+        var tableAlpha = 0f
         var density = 1f
         rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
         rule.runOnUiThread { rule.activity.enableEdgeToEdge() }
@@ -2706,11 +2707,17 @@ class ComponentBehaviorTest {
                             contentWindowInsets = { WindowInsets(top = 50.dp) },
                             contentNavigationBarInsets = { WindowInsets(bottom = 34.dp) },
                         ) {
+                            val groupedBackground = LocalGlassColors.current.groupedBackground
+                            SideEffect { tableAlpha = groupedBackground.alpha }
                             Column(Modifier.fillMaxSize().then(
-                                if (table) Modifier.background(LocalGlassColors.current.groupedBackground) else Modifier,
+                                if (table) Modifier.background(groupedBackground) else Modifier,
                             )) {
                                 Text("Native material reference", Modifier.fillMaxWidth().height(80.dp).padding(24.dp))
                                 if (table) {
+                                    GlasmioCard(
+                                        Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(40.dp)
+                                            .testTag("material-reference-card"),
+                                    ) { }
                                     GlasmioGroupedList(Modifier.padding(horizontal = 16.dp).testTag("material-reference-rows")) {
                                         repeat(6) { index -> GlasmioListRow("Item ${index + 1}",
                                             subtitle = "UIKit native sheet", showTopSeparator = index > 0) }
@@ -2732,15 +2739,19 @@ class ComponentBehaviorTest {
             val row = rule.onNodeWithTag("material-reference-rows").fetchSemanticsNode().boundsInRoot
             return Offset(row.right - 12f * density, row.top + 40f * density)
         }
+        fun cardSample(): Offset =
+            rule.onNodeWithTag("material-reference-card").fetchSemanticsNode().boundsInRoot.center
         fun sample(pixels: androidx.compose.ui.graphics.PixelMap, point: Offset): Color =
             pixels[point.x.toInt().coerceIn(0, pixels.width - 1), point.y.toInt().coerceIn(0, pixels.height - 1)]
         fun assertBias(bare: androidx.compose.ui.graphics.PixelMap, bias: Int) {
-            val point = rowSample()
-            val original = sample(bare, point)
-            val transformed = sample(rule.onNode(isDialog()).captureToImage().toPixelMap(), point)
-            listOf(transformed.red - original.red, transformed.green - original.green, transformed.blue - original.blue).forEach {
-                // Golden CAColorMatrix bias observed on the physical iPhone, in 8-bit sRGB.
-                assertEquals(bias.toFloat(), it * 255f, 3f)
+            val drawn = rule.onNode(isDialog()).captureToImage().toPixelMap()
+            for (point in listOf(rowSample(), cardSample())) {
+                val original = sample(bare, point)
+                val transformed = sample(drawn, point)
+                listOf(transformed.red - original.red, transformed.green - original.green, transformed.blue - original.blue).forEach {
+                    // Golden CAColorMatrix bias observed on the physical iPhone, in 8-bit sRGB.
+                    assertEquals(bias.toFloat(), it * 255f, 3f)
+                }
             }
         }
         fun assertOpaqueTable(cell: Color, canvas: Color) {
@@ -2749,7 +2760,8 @@ class ComponentBehaviorTest {
             val actualCell = sample(pixels, point)
             val row = rule.onNodeWithTag("material-reference-rows").fetchSemanticsNode().boundsInRoot
             val actualCanvas = sample(pixels, Offset(point.x, row.bottom + 20f * density))
-            listOf(actualCell to cell, actualCanvas to canvas).forEach { (actual, expected) ->
+            val actualCard = sample(pixels, cardSample())
+            listOf(actualCell to cell, actualCard to cell, actualCanvas to canvas).forEach { (actual, expected) ->
                 assertEquals(expected.red * 255f, actual.red * 255f, 1f)
                 assertEquals(expected.green * 255f, actual.green * 255f, 1f)
                 assertEquals(expected.blue * 255f, actual.blue * 255f, 1f)
@@ -2776,12 +2788,16 @@ class ComponentBehaviorTest {
         try {
             rule.runOnIdle { scope.launch { sheet.expand() } }
             rule.mainClock.advanceTimeUntil(1_000) { sheet.expansionProgress > 0.5f }
-            rule.mainClock.advanceTimeByFrame()
-            val carrier = sample(rule.onNode(isDialog()).captureToImage().toPixelMap(), rowSample())
-            // UIKit replaces the vibrant carrier at the role edge, before detent settling.
-            assertEquals(255f, carrier.red * 255f, 1f)
-            assertEquals(255f, carrier.green * 255f, 1f)
-            assertEquals(255f, carrier.blue * 255f, 1f)
+            rule.mainClock.advanceTimeBy(64)
+            rule.runOnIdle {
+                assertTrue("Expected the grouped background to fade in, alpha was $tableAlpha", tableAlpha in 0.01f..0.99f)
+            }
+            val pixels = rule.onNode(isDialog()).captureToImage().toPixelMap()
+            for (point in listOf(rowSample(), cardSample())) {
+                val carrier = sample(pixels, point)
+                assertTrue("The cell background must still be blending, color was $carrier",
+                    minOf(carrier.red, carrier.green, carrier.blue) < 0.98f)
+            }
         } finally {
             rule.mainClock.autoAdvance = true
         }

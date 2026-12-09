@@ -297,8 +297,7 @@ private class SheetTextMaterialNode(
             }
         }
         if (vibrant > 0f) {
-            // Keep the two carriers separate during a controller dismissal. The
-            // backdrop matrix is constant; only the new white carrier's mask grows.
+            // Blend the semantic and vibrant carriers with the sheet material progress.
             vibrantPaint.alpha = vibrant
             canvas.saveLayer(bounds, vibrantPaint)
             try {
