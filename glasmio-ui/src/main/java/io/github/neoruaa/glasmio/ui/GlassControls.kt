@@ -4,8 +4,10 @@ import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.*
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -32,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
@@ -538,7 +542,7 @@ fun GlasmioCard(
  *
  * A null or unmatched [selected] leaves every item unselected. With [deferSelection], a drag submits
  * [onSelected] and returns to the confirmed [selected] until the caller updates it. Custom content
- * is composed in the visible track, exported optical source, and fading resting-surface overlay.
+ * is composed in the visible track and in the indicator's optical source.
  */
 @Composable
 fun <T> GlasmioSegmentedControl(
@@ -575,7 +579,6 @@ fun <T> GlasmioSegmentedControl(
     val indicatorHeight = height - 4.dp
     val indicatorColor = if (isLight) Color.White else Color(0xFF636366)
 
-    // The native background and lifted label planes have independent recordings.
     val dragCoordinateSpace = remember { mutableStateOf<LayoutCoordinates?>(null) }
     BoxWithConstraints(
         modifier.swipeBackExcluded(enabled).height(height).selectableGroup().alpha(if (enabled) 1f else 0.45f)
@@ -584,179 +587,154 @@ fun <T> GlasmioSegmentedControl(
         val density = LocalDensity.current
         val contentWidthPx = constraints.maxWidth.coerceAtLeast(items.size).toFloat()
         val tabWidthPx = contentWidthPx / items.size
-        val indicatorWidthPx = (tabWidthPx - with(density) { 4.dp.toPx() }).coerceAtLeast(1f)
-        val currentTabWidthPx by rememberUpdatedState(tabWidthPx)
-        val trackPaddingPx = with(density) { 2.dp.toPx() }
-        val animation = remember(scope, items.size, isLtr, positionAnimation) {
-            DampedDragAnimation(
+        val insetPx = with(density) { 2.dp.toPx() }
+        val indicatorWidthPx = (tabWidthPx - 2f * insetPx).coerceAtLeast(1f)
+        val indicatorHeightPx = with(density) { indicatorHeight.toPx() }
+        fun positionOf(index: Int): Float = index.coerceAtLeast(0) * tabWidthPx
+        fun logicalX(position: Offset): Float = if (isLtr) position.x else contentWidthPx - position.x
+        fun indexAt(x: Float): Int = (x / tabWidthPx).toInt().coerceIn(0, items.lastIndex)
+
+        val motion = remember(scope, tabWidthPx, indicatorWidthPx, indicatorHeightPx, density, items.size, isLtr, positionAnimation) {
+            var touchAnchor = 0f
+            NavigationTabMotion(
                 animationScope = scope,
-                initialValue = selectedIndex.coerceAtLeast(0).toFloat(),
-                valueRange = 0f..items.lastIndex.coerceAtLeast(1).toFloat(),
-                visibilityThreshold = 0.001f,
-                initialScale = 1f,
-                pressedScale = SegmentedIndicatorPressedScale,
+                isTopBar = false,
+                density = density.density,
+                initialCenterPx = positionAnimation?.value?.times(tabWidthPx) ?: positionOf(selectedIndex),
+                initialWidthPx = indicatorWidthPx,
+                heightPx = indicatorHeightPx,
                 dragCoordinateSpace = { dragCoordinateSpace.value },
-                sharedValueAnimation = positionAnimation,
-                consumeGestures = true,
-                horizontalDragOnly = true,
-                onDragStarted = {},
-                onDragStopped = {
-                    val target = targetValue.fastRoundToInt().fastCoerceIn(0, currentItems.lastIndex)
+                onDragStarted = { position ->
+                    val x = logicalX(position)
+                    touchAnchor = (x - centerPx - tabWidthPx / 2f).coerceIn(-indicatorWidthPx / 2f, indicatorWidthPx / 2f)
+                },
+                onDragStopped = { position, isTap ->
+                    val target = indexAt(logicalX(position))
+                    val restingIndex = if (currentDeferSelection || isTap) currentSelectedIndex else target
+                    moveTo(positionOf(if (restingIndex >= 0) restingIndex else target), indicatorWidthPx)
                     if (currentEnabled) currentOnSelected(currentItems[target].first)
-                    val restingIndex = if (currentEnabled && !currentDeferSelection) target else currentSelectedIndex
-                    if (restingIndex >= 0) animateToValue(restingIndex.toFloat())
                 },
                 onDragCancelled = {
-                    if (currentSelectedIndex >= 0) {
-                        animateToValue(currentSelectedIndex.toFloat(), animatePress = false)
-                    }
+                    moveTo(positionOf(currentSelectedIndex), indicatorWidthPx)
                 },
-                onDrag = { _, dragAmount ->
-                    if (!currentEnabled) return@DampedDragAnimation
-                    updateValue(
-                        (targetValue + dragAmount.x / currentTabWidthPx * if (isLtr) 1f else -1f)
-                            .fastCoerceIn(0f, currentItems.lastIndex.toFloat()),
-                    )
+                onDrag = { position, _ ->
+                    val center = (logicalX(position) - tabWidthPx / 2f - touchAnchor)
+                        .coerceIn(0f, positionOf(items.lastIndex))
+                    moveTo(center, indicatorWidthPx, tracking = true)
                 },
-                lensStyle = NativeControlLensStyle.SegmentedIndicator,
+                sharedPositionAnimation = positionAnimation,
+                positionStepPx = tabWidthPx,
             )
         }
-        LaunchedEffect(selectedIndex, enabled, animation) {
-            if (selectedIndex >= 0) animation.animateToValue(selectedIndex.toFloat(), animatePress = false)
+        var pressedIndex by remember(motion) { mutableIntStateOf(-1) }
+        LaunchedEffect(selectedIndex, enabled, motion) {
+            if (!enabled) motion.cancelPress()
+            if (selectedIndex >= 0 && !motion.isDragging) motion.moveTo(positionOf(selectedIndex), indicatorWidthPx)
         }
-        val onUserSelected: (T) -> Unit = remember(animation) {
+        val onUserSelected: (T) -> Unit = remember(motion) {
             { value ->
                 if (currentEnabled) {
-                    animation.press()
+                    motion.press()
                     currentOnSelected(value)
-                    animation.release()
+                    motion.release()
                 }
             }
         }
-        val isLifted by remember(animation) { derivedStateOf { animation.pressProgress > 0.0001f } }
-        val indicatorGlassModifier = remember(indicatorBackdrop, tabsBackdrop, animation, appearance, isLight, indicatorColor) {
-            if (!appearance.usesRefraction) Modifier else Modifier.drawPlainBackdrop(
-                backdrop = indicatorBackdrop,
-                shape = { Capsule() },
-                effects = {
-                    nativeControlLens(
-                        style = NativeControlLensStyle.SegmentedIndicator,
-                        liftProgress = animation.pressProgress,
-                        isDark = !isLight,
-                        liftedContent = tabsBackdrop,
-                        restingColor = indicatorColor,
-                    )
-                },
-                layerBlock = {
-                    val velocity = animation.velocity / 10f
-                    scaleX = 1f / (1f - (velocity * .75f).fastCoerceIn(-.18f, .18f))
-                    scaleY = 1f - (velocity * .25f).fastCoerceIn(-.14f, .14f)
-                },
-            )
-        }
+        val isLifted by remember(motion) { derivedStateOf { motion.pressProgress > 0f } }
+        val useGlass = appearance.usesRefraction && isLifted
+        // Hand off the original resting fill early in the lens's lift spring.
+        val glassOpacity = { (motion.pressProgress / 0.15f).coerceIn(0f, 1f) }
 
-        // 1. Record the actual track independently from both label planes while lifted.
         Box(
             Modifier.fillMaxSize()
-                .then(if (appearance.usesRefraction && isLifted) Modifier.layerBackdrop(trackBackdrop, reuseContent = true) else Modifier)
+                .then(if (useGlass) Modifier.layerBackdrop(trackBackdrop, reuseContent = true) else Modifier)
                 .clip(Capsule())
                 .background(trackColor),
         )
-        // Resting indicator shares the exact solid capsule behind Layer 1 labels without
-        // capturing the page backdrop or compiling the control-lens shader until lifted.
-        if (selectedIndex >= 0 && (!appearance.usesRefraction || !isLifted)) {
-            Box(
-                Modifier
-                    .align(AbsoluteAlignment.TopLeft)
-                    .graphicsLayer {
-                        val visualIndex = if (isLtr) animation.value else items.lastIndex - animation.value
-                        translationX = trackPaddingPx + visualIndex * tabWidthPx
-                        translationY = trackPaddingPx
-                        val velocity = animation.velocity / 10f
-                        scaleX = 1f / (1f - (velocity * .75f).fastCoerceIn(-.18f, .18f))
-                        scaleY = 1f - (velocity * .25f).fastCoerceIn(-.14f, .14f)
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin.Center
-                    }
-                    .height(indicatorHeight)
-                    .layout { measurable, constraints ->
-                        val width = indicatorWidthPx.fastRoundToInt()
-                        val placeable = measurable.measure(
-                            constraints.copy(minWidth = width, maxWidth = width),
-                        )
-                        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                    }
-                    .background(indicatorColor, Capsule()),
-            )
+        val indicatorPosition = Modifier
+            .align(AbsoluteAlignment.TopLeft)
+            .graphicsLayer {
+                val center = tabWidthPx / 2f + motion.centerPx
+                val physicalCenter = if (isLtr) center else contentWidthPx - center
+                translationX = physicalCenter - size.width / 2f
+                translationY = insetPx
+            }
+            .height(indicatorHeight)
+            .layout { measurable, constraints ->
+                val width = indicatorWidthPx.fastRoundToInt()
+                val child = measurable.measure(Constraints.fixed(width, constraints.maxHeight))
+                layout(width, child.height) { child.place(0, 0) }
+            }
+        if (selectedIndex >= 0) {
+            Box(indicatorPosition.graphicsLayer {
+                if (appearance.usesRefraction) alpha = 1f - glassOpacity()
+                scaleX = motion.scaleX
+                scaleY = motion.scaleY
+                translationX = if (isLtr) motion.flexOffsetPx else -motion.flexOffsetPx
+            }.background(indicatorColor, Capsule()))
         }
         Row(
-            Modifier
-                .fillMaxSize()
-                .clip(Capsule())
-                .padding(vertical = 2.dp),
+            Modifier.fillMaxSize().clip(Capsule()).padding(vertical = 2.dp),
         ) {
-            SegmentedTabContent(
-                items = items,
-                selectedIndex = selectedIndex,
-                onSelected = onUserSelected,
-                enabled = enabled,
-                itemContent = itemContent,
-            )
+            SegmentedTabContent(items, selectedIndex, pressedIndex, onUserSelected, enabled, itemContent)
         }
-
-        // 2. Keep the original labels in a separate, unfiltered portal recording only while lifted.
-        if (appearance.usesRefraction && isLifted) Row(
-            Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .height(height)
-                .clearAndSetSemantics { }
-                .alpha(0f)
-                .layerBackdrop(tabsBackdrop)
-                .padding(vertical = 2.dp),
-        ) {
-            SegmentedTabContent(
-                items = items,
-                selectedIndex = selectedIndex,
-                onSelected = onUserSelected,
-                enabled = false,
-                itemContent = itemContent,
-                interactive = false,
-            )
+        if (useGlass) {
+            Row(
+                Modifier.fillMaxSize()
+                    .clearAndSetSemantics { }
+                    .alpha(0f)
+                    .layerBackdrop(tabsBackdrop)
+                    .drawWithContent {
+                        if (drawContext.graphicsLayer === tabsBackdrop.graphicsLayer) drawContent()
+                    }
+                    .padding(vertical = 2.dp),
+            ) {
+                SegmentedTabContent(
+                    items, selectedIndex, pressedIndex, onUserSelected, enabled = false, itemContent,
+                    interactive = false,
+                )
+            }
+            Box(indicatorPosition.clearAndSetSemantics { }) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .nativeControlLensGeometry(NativeControlLensStyle.TabBarIndicator, { motion.pressProgress })
+                        .drawPlainBackdrop(
+                            backdrop = indicatorBackdrop,
+                            shape = { Capsule() },
+                            effects = {
+                                nativeControlLens(
+                                    style = NativeControlLensStyle.TabBarIndicator,
+                                    liftProgress = motion.pressProgress,
+                                    isDark = !isLight,
+                                    liftedContent = tabsBackdrop,
+                                )
+                            },
+                            layerBlock = {
+                                alpha = glassOpacity()
+                                scaleX = motion.scaleX
+                                scaleY = motion.scaleY
+                                translationX = if (isLtr) motion.flexOffsetPx else -motion.flexOffsetPx
+                            },
+                        ),
+                )
+            }
         }
-
-        // 3. The only drag surface. It sits over the selected cell, samples layer 2 and
-        // becomes larger only while pressed; unselected cells remain tappable through layer 2.
-        if (selectedIndex >= 0) Box(
-            Modifier
-                .align(AbsoluteAlignment.TopLeft)
-                .graphicsLayer {
-                    val visualIndex = if (isLtr) animation.value else items.lastIndex - animation.value
-                    translationX = 2.dp.toPx() + visualIndex * tabWidthPx
-                    translationY = 2.dp.toPx()
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin.Center
+        if (appearance.usesRefraction && enabled) NavigationIndicatorLensWarmup(isDark = !isLight)
+        if (enabled) {
+            // Input stays stationary while the selection previews, stretches and settles.
+            val canTrackFrom: (Offset) -> Boolean = remember(motion) {
+                { indexAt(logicalX(it)) == currentSelectedIndex }
+            }
+            val onPressChange: (Offset?) -> Unit = remember(motion) {
+                { position ->
+                    pressedIndex = position?.let { indexAt(logicalX(it)) }
+                        ?.takeUnless { it == currentSelectedIndex } ?: -1
                 }
-                .then(if (enabled) animation.modifier else Modifier)
-                .height(indicatorHeight)
-                .clearAndSetSemantics { }
-                .layout { measurable, constraints ->
-                    val width = indicatorWidthPx.fastRoundToInt()
-                    val placeable = measurable.measure(
-                        constraints.copy(minWidth = width, maxWidth = width),
-                    )
-                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                },
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .nativeControlLensGeometry(
-                        NativeControlLensStyle.SegmentedIndicator,
-                        horizontalProgress = {
-                            if (appearance.usesRefraction) animation.pressProgress else 0f
-                        },
-                    )
-                    .then(if (appearance.usesRefraction && isLifted) indicatorGlassModifier else Modifier),
-            )
+            }
+            Box(Modifier.fillMaxSize().then(motion.gestureModifier(
+                canTrackFrom = canTrackFrom,
+                onPressChange = onPressChange,
+            )))
         }
     }
 }
@@ -765,6 +743,7 @@ fun <T> GlasmioSegmentedControl(
 private fun <T> androidx.compose.foundation.layout.RowScope.SegmentedTabContent(
     items: List<Pair<T, String>>,
     selectedIndex: Int,
+    pressedIndex: Int,
     onSelected: (T) -> Unit,
     enabled: Boolean,
     itemContent: (@Composable BoxScope.(value: T, selected: Boolean) -> Unit)?,
@@ -773,6 +752,12 @@ private fun <T> androidx.compose.foundation.layout.RowScope.SegmentedTabContent(
     val colors = LocalGlassColors.current
     items.forEachIndexed { index, (key, label) ->
         val isSelected = index == selectedIndex
+        val pressed = index == pressedIndex
+        val contentColor by animateColorAsState(
+            targetValue = if (pressed) colors.secondaryContent else colors.content,
+            animationSpec = tween(if (pressed) 60 else 140),
+            label = "Segment press color",
+        )
         Box(
             Modifier
                 .weight(1f)
@@ -792,12 +777,12 @@ private fun <T> androidx.compose.foundation.layout.RowScope.SegmentedTabContent(
             if (itemContent == null) Text(
                 label,
                 style = IosTypography.caption.copy(fontSize = 13.sp, lineHeight = 15.513672.sp),
-                color = colors.content,
+                color = contentColor,
                 fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
                 maxLines = 1,
             ) else CompositionLocalProvider(
-                LocalContentColor provides colors.content,
-                LocalGlassContentColor provides colors.content,
+                LocalContentColor provides contentColor,
+                LocalGlassContentColor provides contentColor,
             ) {
                 Box(Modifier.clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
                     itemContent(key, isSelected)

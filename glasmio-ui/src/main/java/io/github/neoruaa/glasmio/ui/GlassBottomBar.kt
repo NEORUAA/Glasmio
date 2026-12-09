@@ -1203,32 +1203,13 @@ fun <T> GlasmioNavigationBar(
             )
         }
         if (hasSelection && appearance.usesRefraction && isRuntimeShaderSupported()) {
+            NavigationIndicatorLensWarmup(isDark = !isLight)
             var warmed by remember { mutableStateOf(false) }
             if (!warmed) {
                 LaunchedEffect(Unit) {
                     withFrameNanos { }
                     withFrameNanos { warmed = true }
                 }
-                // Compile the lifted TabBarIndicator Vulkan pipelines during initial mount so the
-                // first cold tap or drag does not stall on shader compilation.
-                Box(
-                    Modifier
-                        .size(8.dp, 8.dp)
-                        .clearAndSetSemantics { }
-                        .graphicsLayer { alpha = 0.004f }
-                        .drawPlainBackdrop(
-                            backdrop = emptyBackdrop(),
-                            shape = { Capsule() },
-                            effects = {
-                                nativeControlLens(
-                                    style = NativeControlLensStyle.TabBarIndicator,
-                                    liftProgress = 0.5f,
-                                    isDark = !isLight,
-                                    liftedContent = emptyBackdrop(),
-                                )
-                            },
-                        ),
-                )
                 Box(
                     Modifier
                         .size(24.dp, 24.dp)
@@ -1246,6 +1227,36 @@ fun <T> GlasmioNavigationBar(
 
     }
     }
+}
+
+@Composable
+internal fun NavigationIndicatorLensWarmup(isDark: Boolean) {
+    var warmed by remember { mutableStateOf(false) }
+    if (warmed) return
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        withFrameNanos { warmed = true }
+    }
+    // Compile the lifted TabBarIndicator Vulkan pipelines during initial mount so the
+    // first cold tap or drag does not stall on shader compilation.
+    Box(
+        Modifier
+            .size(8.dp, 8.dp)
+            .clearAndSetSemantics { }
+            .graphicsLayer { alpha = 0.004f }
+            .drawPlainBackdrop(
+                backdrop = emptyBackdrop(),
+                shape = { Capsule() },
+                effects = {
+                    nativeControlLens(
+                        style = NativeControlLensStyle.TabBarIndicator,
+                        liftProgress = 0.5f,
+                        isDark = isDark,
+                        liftedContent = emptyBackdrop(),
+                    )
+                },
+            ),
+    )
 }
 
 @Composable

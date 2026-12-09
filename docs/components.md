@@ -161,7 +161,8 @@ Supply localized descriptions for icon-only actions and Stepper controls. Use `e
 
 `GlasmioSegmentedControl` keeps its 32 dp text layout by default. Set `height` and `itemContent`
 for taller icon segments; each pair's label remains its accessibility name. The content slot is
-rendered in both the optical source and the resting surface, so icons refract with the lens.
+rendered in both the optical source and the visible row, so icons refract with the lens. The
+indicator uses the bottom bar's glass and motion. Tapping another segment moves the lens on release.
 `selected = null` (or a value absent from `items`) shows no selected surface. Use
 `deferSelection = true` when a device must confirm a request: releasing a drag calls `onSelected`
 and returns the lens to the last external selection until `selected` changes.

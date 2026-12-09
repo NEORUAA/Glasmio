@@ -137,6 +137,7 @@ import io.github.neoruaa.glasmio.core.GlassColors
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.core.LocalGlassContentColor
 import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -4131,9 +4132,17 @@ half4 main(half4 src, half4 dst) {
         val direction = mutableStateOf(LayoutDirection.Ltr)
         val position = Animatable(0f)
         val requests = mutableListOf<Int>()
+        val labelColors = mutableMapOf<Int, Color>()
+        var normalColor = Color.Unspecified
+        var pressedColor = Color.Unspecified
         val items = listOf(0 to "Quiet", 1 to "Balanced", 2 to "Open")
         compose.setContent {
             GlasmioTheme {
+                val colors = LocalGlassColors.current
+                SideEffect {
+                    normalColor = colors.content
+                    pressedColor = colors.secondaryContent
+                }
                 GlasmioBackdropProvider(emptyBackdrop()) {
                     CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
                         GlasmioSegmentedControl(
@@ -4145,8 +4154,10 @@ half4 main(half4 src, half4 dst) {
                             height = 50.dp,
                             enabled = enabled.value,
                             deferSelection = true,
-                            itemContent = if (icons.value) { { _, _ ->
-                                Canvas(Modifier.size(25.dp)) { drawCircle(Color.Black) }
+                            itemContent = if (icons.value) { { index, _ ->
+                                val color = requireNotNull(LocalGlassContentColor.current)
+                                SideEffect { labelColors[index] = color }
+                                Canvas(Modifier.size(25.dp)) { drawCircle(color) }
                             } } else null,
                         )
                     }
@@ -4163,8 +4174,19 @@ half4 main(half4 src, half4 dst) {
         compose.runOnIdle { selected.value = 0 }
         compose.onNodeWithContentDescription("Quiet").assertIsSelected()
         // Exercise the real pointer route with its transparent optical label recording present.
-        group.performTouchInput { click(Offset(width / 2f, height / 2f)) }
-        compose.runOnIdle { assertEquals(listOf(1, 1), requests) }
+        group.performTouchInput { down(Offset(width / 2f, height / 2f)) }
+        compose.mainClock.advanceTimeBy(350)
+        compose.runOnIdle {
+            assertEquals(listOf(1), requests)
+            assertEquals(0f, position.value, 0.001f)
+            assertEquals(normalColor, labelColors[0])
+            assertEquals(pressedColor, labelColors[1])
+        }
+        group.performTouchInput { up() }
+        compose.runOnIdle {
+            assertEquals(listOf(1, 1), requests)
+            assertEquals(normalColor, labelColors[1])
+        }
         compose.onNodeWithContentDescription("Quiet").assertIsSelected()
         group.performTouchInput {
             swipe(Offset(width / 6f, height / 2f), Offset(width * 5f / 6f, height / 2f))
