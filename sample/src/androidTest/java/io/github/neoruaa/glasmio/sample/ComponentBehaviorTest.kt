@@ -37,11 +37,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.testTag
@@ -73,12 +76,14 @@ import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.core.supportsLiquidGlassShaders
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import io.github.neoruaa.glasmio.glass.GlasmioMenuAnchorState
 import io.github.neoruaa.glasmio.glass.GlassSurface
 import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
+import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarWithTrailingItem
 import io.github.neoruaa.glasmio.scaffold.GlasmioVerticalScrollBar
@@ -1040,6 +1045,56 @@ class ComponentBehaviorTest {
         rule.onNodeWithTag("disabled-slider").assertIsNotEnabled()
             .performSemanticsAction(SemanticsActions.SetProgress) { it(0.9f) }
         rule.runOnIdle { assertEquals(0, disabledCalls) }
+    }
+
+    @Test fun liftedSliderSamplesBothEndpointsInLtrAndRtl() {
+        assumeTrue(supportsLiquidGlassShaders())
+        var value by mutableFloatStateOf(0.5f)
+        var direction by mutableStateOf(LayoutDirection.Ltr)
+        var sampledCenter = Float.NaN
+        var sampledWidth = 0
+        val scene = object : Backdrop {
+            override val isCoordinatesDependent = true
+
+            override fun DrawScope.drawBackdrop(
+                density: Density,
+                coordinates: LayoutCoordinates?,
+                layerBlock: (GraphicsLayerScope.() -> Unit)?,
+            ) {
+                if (coordinates != null && coordinates.isAttached) {
+                    sampledWidth = coordinates.size.width
+                    sampledCenter = coordinates.localToRoot(Offset(sampledWidth / 2f, 0f)).x
+                }
+                drawRect(Color.Gray)
+            }
+        }
+        rule.setContent {
+            GlasmioTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    Box(Modifier.padding(horizontal = 16.dp)) {
+                        GlasmioSlider(value, { value = it }, Modifier.width(200.dp).testTag("sampling-slider"), backdrop = scene)
+                    }
+                }
+            }
+        }
+        val slider = rule.onNodeWithTag("sampling-slider")
+        val thumbWidth = with(rule.density) { 37.dp.roundToPx() }
+        for (layout in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            rule.runOnIdle { direction = layout; value = 0.5f }
+            val bounds = slider.fetchSemanticsNode().boundsInRoot
+            slider.performTouchInput { down(center); moveTo(Offset(1f, centerY)) }
+            rule.runOnIdle {
+                assertEquals(if (layout == LayoutDirection.Ltr) 0f else 1f, value, 0f)
+                assertTrue(sampledWidth > thumbWidth)
+                assertEquals(bounds.left + thumbWidth / 2f, sampledCenter, 1f)
+            }
+            slider.performTouchInput { moveTo(Offset(width - 1f, centerY)) }
+            rule.runOnIdle {
+                assertEquals(if (layout == LayoutDirection.Ltr) 1f else 0f, value, 0f)
+                assertEquals(bounds.right - thumbWidth / 2f, sampledCenter, 1f)
+            }
+            slider.performTouchInput { up() }
+        }
     }
 
     @Test fun stepperStopsAtRangeAndIntegerLimits() {

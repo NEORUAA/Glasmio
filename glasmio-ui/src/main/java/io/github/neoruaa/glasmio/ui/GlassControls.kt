@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.progressSemantics
@@ -74,6 +75,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -355,7 +357,7 @@ fun GlasmioSlider(
         contentAlignment = Alignment.CenterStart,
     ) {
         val trackWidth = constraints.maxWidth
-        val thumbWidthPx = with(LocalDensity.current) { 37.dp.toPx() }
+        val thumbWidthPx = with(LocalDensity.current) { 37.dp.roundToPx() }.coerceAtMost(trackWidth)
         val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val currentTrackWidth by rememberUpdatedState(trackWidth)
         val currentThumbWidth by rememberUpdatedState(thumbWidthPx)
@@ -377,7 +379,7 @@ fun GlasmioSlider(
         }
         val updateFromPosition by rememberUpdatedState<(Float) -> Unit> { x ->
             val fraction = ((x - currentThumbWidth / 2f) /
-                (currentTrackWidth - currentThumbWidth).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                (currentTrackWidth - currentThumbWidth).coerceAtLeast(1)).coerceIn(0f, 1f)
             updateValue(
                 if (currentLtr) lerp(valueRange.start, valueRange.endInclusive, fraction)
                 else lerp(valueRange.endInclusive, valueRange.start, fraction),
@@ -440,11 +442,11 @@ fun GlasmioSlider(
         }
         Box(
             Modifier
-                .graphicsLayer {
-                    // Position follows the pointer directly; springs only deform the glass.
-                    translationX = (trackWidth - size.width).coerceAtLeast(0f) * progress() * if (ltr) 1f else -1f
-                    alpha = if (enabled) 1f else 0.45f
+                .offset {
+                    // Place the lens before it records the backdrop for this position.
+                    IntOffset(((trackWidth - thumbWidthPx) * progress()).fastRoundToInt(), 0)
                 }
+                .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
                 .size(width = 37.dp, height = 24.dp)
                 .nativeControlLensGeometry(
                     NativeControlLensStyle.SliderThumb,
