@@ -149,7 +149,7 @@ val LocalGlassColors = compositionLocalOf {
         container = Color.White,
         prominentContainer = Color(0xFFFF3B30).copy(alpha = 0.82f),
         subtleStroke = Color.White.copy(alpha = 0.55f),
-        groupedBackground = Color(0xFFF2F2F7),
+        groupedBackground = Color(0xFFF2F2F6),
         elevatedBackground = Color.White,
         separator = Color(0xFFE6E6E6),
         tertiaryContent = Color(0x4D3C3C43),
@@ -191,7 +191,7 @@ fun defaultGlassColors(
         } else {
             Color.White.copy(alpha = 0.64f)
         },
-        groupedBackground = if (isDark) Color.Black else Color(0xFFF2F2F7),
+        groupedBackground = if (isDark) Color.Black else Color(0xFFF2F2F6),
         elevatedBackground = if (isDark) Color(0xFF1C1C1E) else Color.White,
         separator = if (isDark) Color(0x2BFFFFFF) else Color(0xFFE6E6E6),
         tertiaryContent = if (isDark) Color(0x4DEBEBF5) else Color(0x4D3C3C43),

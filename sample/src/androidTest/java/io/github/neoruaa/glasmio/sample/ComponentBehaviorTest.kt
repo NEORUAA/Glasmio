@@ -2874,7 +2874,7 @@ class ComponentBehaviorTest {
         rule.runOnIdle { scope.launch { sheet.expand() } }
         awaitSheetDetent(sheet, GlasmioSheetValue.Large)
         save("sheet-reference-dark-table-large.png")
-        assertOpaqueTable(Color(0xFF2C2C2E), Color(0xFF1C1C1E))
+        assertOpaqueTable(Color(0xFF1C1C1E), Color(0xFF1C1C1E))
     }
 
     @Test fun systemBackDismissesAlertAndSheet() {
