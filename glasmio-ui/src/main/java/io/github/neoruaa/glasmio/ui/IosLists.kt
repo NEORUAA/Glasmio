@@ -493,7 +493,7 @@ fun GlasmioListValuePill(
     }
 }
 
-/** Reveals independent actions beside the row, on the system secondary background. */
+/** Reveals independent actions beside an elevated row, over the surrounding surface. */
 @Composable
 fun GlasmioListSwipeActions(
     revealed: Boolean,
@@ -524,10 +524,8 @@ fun GlasmioListSwipeActions(
             if (towardRight) distance else 0f,
         )
     }
-    val colors = LocalGlassColors.current
-    val background = if (colors.isDark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
-    val rowBackground = if (colors.isDark) Color.Black else Color.White
-    Layout(modifier = modifier.swipeBackExcluded().fillMaxWidth().clipToBounds().background(background), content = {
+    val rowBackground = LocalGlassColors.current.elevatedBackground
+    Layout(modifier = modifier.swipeBackExcluded().fillMaxWidth().clipToBounds(), content = {
         Row(
             Modifier.onSizeChanged { actionWidth = it.width }
                 .padding(start = if (actionsAtStart) 16.dp else 0.dp, end = if (actionsAtStart) 0.dp else 16.dp)

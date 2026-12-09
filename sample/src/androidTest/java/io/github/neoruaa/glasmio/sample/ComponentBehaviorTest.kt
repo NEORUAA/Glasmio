@@ -1613,6 +1613,22 @@ class ComponentBehaviorTest {
         }
     }
 
+    @Test fun darkSwipeRowUsesCardColorAndLeavesItsCornersTransparent() {
+        val pageColor = 0xFF141824.toInt()
+        content {
+            GlasmioTheme(isDark = true) {
+                Box(Modifier.width(220.dp).background(Color(pageColor)).testTag("swipe-page")) {
+                    GlasmioListSwipeActions(false, {}, actions = {}) {
+                        Spacer(Modifier.height(52.dp))
+                    }
+                }
+            }
+        }
+        val bitmap = rule.onNodeWithTag("swipe-page").captureToImage().asAndroidBitmap()
+        assertEquals(0xFF1C1C1E.toInt(), bitmap.getPixel(bitmap.width / 2, bitmap.height / 2))
+        assertEquals(pageColor, bitmap.getPixel(1, 1))
+    }
+
     @Test fun disclosureRowWrapsItsWholeSubtitleAndKeepsCompactRowsAtTheirUsualHeight() {
         val description = "重启系统设置、系统界面、小米蓝牙和设备互联，需要 Root 权限"
         var clicks = 0
