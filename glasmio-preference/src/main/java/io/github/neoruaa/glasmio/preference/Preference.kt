@@ -3,14 +3,9 @@ package io.github.neoruaa.glasmio.preference
 import io.github.neoruaa.glasmio.ui.*
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
@@ -27,9 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.icons.SfIcon
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -47,57 +40,38 @@ fun GlasmioPreferenceEntry(
 ) {
     val colors = LocalGlassColors.current
     val minimumHeight = if (description != null || content != null) 68.dp else 52.dp
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    GlasmioOptionRow(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (onClick == null) Modifier else Modifier.clickable(enabled = isEnabled, onClick = onClick))
-            .padding(horizontal = 16.dp)
-    ) {
-        if (icon != null) {
-            Box(
-                modifier = Modifier.alpha(if (isEnabled) 1f else 0.5f).padding(horizontal = 4.dp)
-            ) {
-                icon()
+            .then(if (onClick == null) Modifier else Modifier.clickable(enabled = isEnabled, onClick = onClick)),
+        sheetEndPadding = 16.dp,
+        bodySizing = Modifier.heightIn(min = minimumHeight),
+        contentAlpha = if (isEnabled) 1f else 0.5f,
+        showTopSeparator = showTopSeparator,
+        icon = icon,
+        bodyVerticalPadding = 12.dp,
+        labels = {
+            ProvideTextStyle(IosTypography.body) {
+                title()
             }
 
-            Spacer(Modifier.width(12.dp))
-        }
-
-        Row(
-            modifier = Modifier.weight(1f)
-                .heightIn(min = minimumHeight)
-                .glasmioGroupedListSeparator(colors.separator, visible = showTopSeparator)
-                .alpha(if (isEnabled) 1f else 0.5f)
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier.weight(1f),
-            ) {
-                ProvideTextStyle(IosTypography.body) {
-                    title()
-                }
-
-                if (description != null) {
-                    Text(
-                        text = description,
-                        style = IosTypography.subheadline,
-                        color = colors.secondaryContent
-                    )
-                }
-
-                content?.invoke()
+            if (description != null) {
+                Text(
+                    text = description,
+                    style = IosTypography.subheadline,
+                    color = colors.secondaryContent,
+                )
             }
 
+            content?.invoke()
+        },
+        trailing = {
             if (trailingContent != null) {
                 Spacer(Modifier.width(12.dp))
-
                 trailingContent()
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable

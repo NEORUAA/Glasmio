@@ -1554,6 +1554,65 @@ class ComponentBehaviorTest {
         }
     }
 
+    @Test fun listAndPreferenceTitlesShareInsetsAcrossOptionFrames() {
+        var frame by mutableStateOf("bare")
+        var preference by mutableStateOf(false)
+        var withIcon by mutableStateOf(false)
+        content {
+            val row: @Composable () -> Unit = {
+                val title: @Composable () -> Unit = { Text("Option", Modifier.testTag("option-title")) }
+                val modifier = Modifier.testTag("option-row")
+                if (preference) {
+                    GlasmioPreferenceEntry(
+                        modifier = modifier,
+                        title = title,
+                        icon = if (withIcon) { { SfIcon("gearshape", null) } } else null,
+                        showTopSeparator = false,
+                    )
+                } else {
+                    GlasmioListRow(
+                        modifier = modifier,
+                        titleContent = title,
+                        systemName = if (withIcon) "gearshape" else null,
+                        showTopSeparator = false,
+                    )
+                }
+            }
+            Box(Modifier.width(220.dp)) {
+                when (frame) {
+                    "grouped" -> GlasmioGroupedList(content = { row() })
+                    "external" -> Box(Modifier.glasmioGroupedListBackground()) {
+                        GlasmioGroupedList(framed = false) { row() }
+                    }
+                    "card" -> GlasmioCard { row() }
+                    "swipe" -> GlasmioListSwipeActions(false, {}, actions = {}, content = row)
+                    "sheet", "sheet-grouped" -> GlasmioBottomSheet(onDismissRequest = {}, fitContent = true) {
+                        if (frame == "sheet-grouped") GlasmioGroupedList { row() } else row()
+                    }
+                    else -> row()
+                }
+            }
+        }
+        for (host in listOf("bare", "grouped", "external", "card", "swipe", "sheet", "sheet-grouped")) {
+            for (isPreference in listOf(false, true)) {
+                for (hasIcon in listOf(false, true)) {
+                    rule.runOnIdle {
+                        frame = host
+                        preference = isPreference
+                        withIcon = hasIcon
+                    }
+                    val rowLeft = rule.onNodeWithTag("option-row").fetchSemanticsNode().boundsInRoot.left
+                    val titleLeft = rule.onNodeWithTag("option-title").fetchSemanticsNode().boundsInRoot.left
+                    val inset = with(rule.density) {
+                        (if (host == "bare") 0.dp else 16.dp).roundToPx() +
+                            if (hasIcon) 30.dp.roundToPx() + 12.dp.roundToPx() else 0
+                    }
+                    assertEquals("host=$host preference=$isPreference icon=$hasIcon", inset.toFloat(), titleLeft - rowLeft, 1f)
+                }
+            }
+        }
+    }
+
     @Test fun disclosureRowWrapsItsWholeSubtitleAndKeepsCompactRowsAtTheirUsualHeight() {
         val description = "重启系统设置、系统界面、小米蓝牙和设备互联，需要 Root 权限"
         var clicks = 0

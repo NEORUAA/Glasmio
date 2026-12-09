@@ -1605,9 +1605,14 @@ private fun ListDemo(bottomPadding: Dp) {
                                 detail = "Detail",
                                 leading = {
                                     Box(
-                                        Modifier.size(30.dp).clip(ContinuousRoundedRectangle(7.dp)).background(colors.accent),
+                                        Modifier
+                                            // The row adds an 8 dp gap after custom leading content.
+                                            .padding(start = 3.dp, end = 7.dp)
+                                            .size(24.dp)
+                                            .clip(ContinuousRoundedRectangle(7.dp))
+                                            .background(colors.accent),
                                         contentAlignment = Alignment.Center,
-                                    ) { SfIcon("house.fill", null, size = 17.dp, tint = Color.White) }
+                                    ) { SfIcon("house.fill", null, size = 16.dp, tint = Color.White) }
                                 },
                                 trailing = {
                                     Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {

@@ -4,6 +4,7 @@ import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.*
 
+import androidx.annotation.RestrictTo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -63,6 +64,64 @@ private val GroupedListRadius = 26.dp
 private val RegularListRowHeight = 52.dp
 private val GroupedListShape = ContinuousRoundedRectangle(GroupedListRadius)
 private val LocalGroupedListCoordinates = staticCompositionLocalOf<State<LayoutCoordinates?>?> { null }
+
+private val OptionRowIconSize = 24.dp
+private val OptionRowIconPadding = 3.dp
+internal val LocalFramedOptionRows = staticCompositionLocalOf { false }
+
+/** Shared leading, label and trailing layout for list and preference rows. */
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+@Composable
+fun GlasmioOptionRow(
+    modifier: Modifier,
+    sheetEndPadding: Dp,
+    bodySizing: Modifier,
+    contentAlpha: Float,
+    showTopSeparator: Boolean,
+    leading: (@Composable () -> Unit)? = null,
+    icon: (@Composable () -> Unit)? = null,
+    bodyVerticalPadding: Dp = 0.dp,
+    labelVerticalPadding: Dp = 0.dp,
+    labels: @Composable () -> Unit,
+    trailing: @Composable RowScope.() -> Unit,
+) {
+    val inSheet = LocalIosSheetMaterialContext.current != null
+    val startPadding = if (inSheet || LocalFramedOptionRows.current) 16.dp else 0.dp
+    Row(
+        modifier.padding(start = startPadding, end = if (inSheet) sheetEndPadding else 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            Box(Modifier.alpha(contentAlpha)) { leading() }
+            Spacer(Modifier.width(8.dp))
+        }
+        if (icon != null) {
+            Box(
+                Modifier.alpha(contentAlpha)
+                    .width(OptionRowIconSize + OptionRowIconPadding * 2)
+                    .padding(horizontal = OptionRowIconPadding),
+                contentAlignment = Alignment.Center,
+            ) { icon() }
+            Spacer(Modifier.width(12.dp))
+        }
+        Row(
+            Modifier.weight(1f)
+                .then(bodySizing)
+                .glasmioGroupedListSeparator(LocalGlassColors.current.separator, visible = showTopSeparator)
+                .alpha(contentAlpha)
+                .padding(vertical = bodyVerticalPadding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                Modifier.weight(1f).padding(vertical = labelVerticalPadding),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                labels()
+            }
+            trailing()
+        }
+    }
+}
 
 /** Clips the group's measured bounds once. Paint its children with the no-argument row background. */
 fun Modifier.glasmioGroupedListClip(): Modifier = clip(GroupedListShape)
@@ -220,6 +279,7 @@ fun GlasmioGroupedList(
         CompositionLocalProvider(
             LocalGroupedListCoordinates provides if (framed) groupCoordinates else null,
             LocalMergedGlassCards provides true,
+            LocalFramedOptionRows provides true,
             LocalGroupedListIconColor provides colors.accent,
             LocalContentColor provides colors.content,
         ) { content() }
@@ -326,34 +386,26 @@ fun GlasmioListRow(
     showDisclosure: Boolean = onClick != null && trailing == null,
 ) {
     val colors = LocalGlassColors.current
-    val inSheet = LocalIosSheetMaterialContext.current != null
-    Row(
-        modifier
+    val icon: (@Composable () -> Unit)? = systemName?.let { name ->
+        { SfIcon(name, contentDescription = null, size = OptionRowIconSize, tint = colors.accent) }
+    }
+    GlasmioOptionRow(
+        modifier = modifier
             .fillMaxWidth()
             .then(if (subtitleContent == null) Modifier.height(RegularListRowHeight) else Modifier)
-            .then(if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = if (inSheet) 20.dp else 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        leading?.let {
-            Box(Modifier.alpha(if (enabled) 1f else 0.4f)) { it() }
-            Spacer(Modifier.width(8.dp))
-        }
-        systemName?.let {
-            SfIcon(it, null, modifier = Modifier.alpha(if (enabled) 1f else 0.4f), size = 23.dp, tint = colors.accent)
-            Spacer(Modifier.width(12.dp))
-        }
-        Row(
-            Modifier.weight(1f)
-                .then(if (subtitleContent == null) Modifier.fillMaxHeight() else Modifier.heightIn(min = 68.dp))
-                .glasmioGroupedListSeparator(colors.separator, visible = showTopSeparator)
-                .alpha(if (enabled) 1f else 0.4f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f).padding(vertical = if (subtitleContent == null) 0.dp else 12.dp)) {
-                titleContent()
-                subtitleContent?.invoke()
-            }
+            .then(if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier),
+        sheetEndPadding = 20.dp,
+        bodySizing = if (subtitleContent == null) Modifier.fillMaxHeight() else Modifier.heightIn(min = 68.dp),
+        contentAlpha = if (enabled) 1f else 0.4f,
+        showTopSeparator = showTopSeparator,
+        leading = leading,
+        icon = icon,
+        labelVerticalPadding = if (subtitleContent == null) 0.dp else 12.dp,
+        labels = {
+            titleContent()
+            subtitleContent?.invoke()
+        },
+        trailing = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -374,8 +426,8 @@ fun GlasmioListRow(
                     }
                 }
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable
@@ -498,7 +550,11 @@ fun GlasmioListSwipeActions(
                     },
                 ),
             propagateMinConstraints = true,
-        ) { content() }
+        ) {
+            CompositionLocalProvider(LocalFramedOptionRows provides true) {
+                content()
+            }
+        }
     }) { measurables, constraints ->
         val actionPlaceable = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
         val rowPlaceable = measurables[1].measure(
