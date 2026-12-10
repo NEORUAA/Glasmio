@@ -292,8 +292,10 @@ private fun BoxScope.SearchBarLayer(
     topAligned: Boolean,
     glassFusion: Boolean,
 ) {
-    val value = progress.value
-    if (!active && value <= 0f) return
+    val isCollapsed by remember(progress) { derivedStateOf { progress.value <= 0f } }
+    if (!active && isCollapsed) {
+        return
+    }
     val direction = LocalLayoutDirection.current
     val controlHeight = LocalGlassDimensions.current.iconButtonSize
     var toolbarOriginInWindow by remember { mutableStateOf<Offset?>(null) }
@@ -301,18 +303,24 @@ private fun BoxScope.SearchBarLayer(
         it.width > 0f && it.height > 0f &&
             it.left.isFinite() && it.top.isFinite() && it.right.isFinite() && it.bottom.isFinite()
     }
-    Box(Modifier.align(if (topAligned) Alignment.TopCenter else Alignment.BottomCenter).fillMaxWidth()
-        .padding(glasmioHorizontalContentPadding(PaddingValues(horizontal = 8.dp))).padding(toolbarPadding)) {
+    Box(
+        modifier = Modifier
+            .align(if (topAligned) Alignment.TopCenter else Alignment.BottomCenter)
+            .fillMaxWidth()
+            .padding(glasmioHorizontalContentPadding(PaddingValues(horizontal = 8.dp)))
+            .padding(toolbarPadding),
+    ) {
         Box(
-            Modifier.align(Alignment.BottomEnd)
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
                 .onGloballyPositioned { toolbarOriginInWindow = it.positionInWindow() }
-                .graphicsLayer { alpha = value.coerceIn(0f, 1f) }
+                .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
                 .layout { measurable, constraints ->
                     val targetHeight = controlHeight.roundToPx()
                     val maxWidth = constraints.maxWidth
                     val startWidth = source?.width ?: targetHeight.toFloat()
                     val startHeight = source?.height ?: targetHeight.toFloat()
-                    val fraction = value.coerceIn(0f, 1f)
+                    val fraction = progress.value.coerceIn(0f, 1f)
                     val width = (startWidth + (maxWidth - startWidth) * fraction)
                         .roundToInt().coerceIn(1, maxWidth.coerceAtLeast(1))
                     val height = (startHeight + (targetHeight - startHeight) * fraction).roundToInt().coerceAtLeast(1)
@@ -337,7 +345,7 @@ private fun BoxScope.SearchBarLayer(
                     cancelLabel = cancelLabel,
                     placeholder = placeholder,
                     autoFocus = autoFocus,
-                    morphProgress = value,
+                    morphProgress = progress.value,
                     modifier = Modifier.fillMaxSize(),
                     glassFusion = glassFusion,
                 )

@@ -595,7 +595,7 @@ fun GlasmioPageBody(
     val headerTop = WindowInsets.glasmioPageHeaderInsets.asPaddingValues().calculateTopPadding()
     val headerHeight = headerTop + 62.dp
     val blurActive by remember(topBarBlurProgress) {
-        derivedStateOf { topBarBlurProgress().coerceIn(0f, 1f) > 0f }
+        derivedStateOf { topBarBlurProgress() > 0f }
     }
     val pageBackdrop = backdrop ?: rememberLayerBackdrop()
     // Only the page-owned capture is private to the scroll-edge blur; cap its height to the blur band + support.
@@ -710,9 +710,10 @@ private fun GlasmioNavigationHeader(
     val displayTargetTrailing = overflowSourceGroups(target.trailing, "trailing", trailingOverflow, overflowEnabled)
     val density = LocalDensity.current
     val searchGroups = (owner.leading + owner.trailing).filter { it.search != null }
+    val searchStates = searchGroups.mapNotNull { it.search }
     var searchOrigin by remember { mutableStateOf<Offset?>(null) }
-    val searchVisible by remember(searchGroups.map { it.search }) {
-        derivedStateOf { searchGroups.any { it.search!!.configuration.value.active || it.search.progress.value > 0f } }
+    val searchVisible by remember(searchStates) {
+        derivedStateOf { searchStates.any { it.configuration.value.active || it.progress.value > 0f } }
     }
     val horizontalMargin = if (hasTopBar) IosPageHorizontalPadding else navigationHeaderHorizontalMargin()
     val searchHeight = LocalGlassDimensions.current.iconButtonSize

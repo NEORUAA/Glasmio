@@ -54,6 +54,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.runtime.*
 import com.kyant.shapes.Capsule
 import com.kyant.capsule.ContinuousRoundedRectangle
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -511,7 +512,8 @@ fun GlasmioListSwipeActions(
         animationSpec = if (dragging) snap() else spring(stiffness = Spring.StiffnessMediumLow),
         label = "ListSwipeActions",
     )
-    val visible = revealed || dragging || kotlin.math.abs(offset) > 0.5f
+    val hasVisibleOffset by remember { derivedStateOf { abs(offset) > 0.5f } }
+    val visible = revealed || dragging || hasVisibleOffset
     val dragState = rememberDraggableState { delta ->
         dragOffset = (dragOffset + delta).coerceIn(
             if (towardRight) 0f else -distance,
@@ -519,31 +521,50 @@ fun GlasmioListSwipeActions(
         )
     }
     val rowBackground = LocalGlassColors.current.elevatedBackground
-    Layout(modifier = modifier.swipeBackExcluded().fillMaxWidth().clipToBounds(), content = {
-        Row(
-            Modifier.onSizeChanged { actionWidth = it.width }
-                .padding(start = if (actionsAtStart) 16.dp else 0.dp, end = if (actionsAtStart) 0.dp else 16.dp)
-                .alpha(if (visible) 1f else 0f)
-                .then(if (visible) Modifier else Modifier.clearAndSetSemantics {}),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = actions,
-        )
-        Box(
-            Modifier.fillMaxWidth().absoluteOffset { IntOffset(offset.roundToInt(), 0) }
-                .clip(Capsule()).background(rowBackground)
-                .draggable(
-                    state = dragState,
-                    orientation = Orientation.Horizontal,
-                    onDragStarted = { dragOffset = offset; dragging = true },
-                    onDragStopped = {
-                        onRevealedChange(kotlin.math.abs(dragOffset) >= distance / 2f)
-                        dragging = false
-                    },
-                ),
-            propagateMinConstraints = true,
-        ) { content() }
-    }) { measurables, constraints ->
+    Layout(
+        modifier = modifier
+            .swipeBackExcluded()
+            .fillMaxWidth()
+            .clipToBounds(),
+        content = {
+            Row(
+                modifier = Modifier
+                    .onSizeChanged { actionWidth = it.width }
+                    .padding(
+                        start = if (actionsAtStart) 16.dp else 0.dp,
+                        end = if (actionsAtStart) 0.dp else 16.dp,
+                    )
+                    .alpha(if (visible) 1f else 0f)
+                    .then(if (visible) Modifier else Modifier.clearAndSetSemantics {}),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = actions,
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .absoluteOffset { IntOffset(offset.roundToInt(), 0) }
+                    .clip(Capsule())
+                    .background(rowBackground)
+                    .draggable(
+                        state = dragState,
+                        orientation = Orientation.Horizontal,
+                        onDragStarted = {
+                            dragOffset = offset
+                            dragging = true
+                        },
+                        onDragStopped = {
+                            onRevealedChange(abs(dragOffset) >= distance / 2f)
+                            dragging = false
+                        },
+                    ),
+                propagateMinConstraints = true,
+            ) {
+                content()
+            }
+        },
+    ) { measurables, constraints ->
         val actionPlaceable = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
         val rowPlaceable = measurables[1].measure(
             constraints.copy(minHeight = maxOf(constraints.minHeight, actionPlaceable.height)),
