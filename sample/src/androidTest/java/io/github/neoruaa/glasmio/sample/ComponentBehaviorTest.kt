@@ -1554,19 +1554,21 @@ class ComponentBehaviorTest {
         }
     }
 
-    @Test fun listAndPreferenceTitlesShareInsetsAcrossOptionFrames() {
+    @Test fun listAndPreferenceRowsUseInsetsForTheirHost() {
         var frame by mutableStateOf("bare")
         var preference by mutableStateOf(false)
         var withIcon by mutableStateOf(false)
         content {
             val row: @Composable () -> Unit = {
                 val title: @Composable () -> Unit = { Text("Option", Modifier.testTag("option-title")) }
+                val trailing: @Composable () -> Unit = { Box(Modifier.size(12.dp).testTag("option-trailing")) }
                 val modifier = Modifier.testTag("option-row")
                 if (preference) {
                     GlasmioPreferenceEntry(
                         modifier = modifier,
                         title = title,
                         icon = if (withIcon) { { SfIcon("gearshape", null) } } else null,
+                        trailingContent = trailing,
                         showTopSeparator = false,
                     )
                 } else {
@@ -1574,11 +1576,12 @@ class ComponentBehaviorTest {
                         modifier = modifier,
                         titleContent = title,
                         systemName = if (withIcon) "gearshape" else null,
+                        trailing = trailing,
                         showTopSeparator = false,
                     )
                 }
             }
-            Box(Modifier.width(220.dp)) {
+            Box(Modifier.width(220.dp).testTag("option-host")) {
                 when (frame) {
                     "grouped" -> GlasmioGroupedList(content = { row() })
                     "external" -> Box(Modifier.glasmioGroupedListBackground()) {
@@ -1601,13 +1604,22 @@ class ComponentBehaviorTest {
                         preference = isPreference
                         withIcon = hasIcon
                     }
-                    val rowLeft = rule.onNodeWithTag("option-row").fetchSemanticsNode().boundsInRoot.left
+                    val rowBounds = rule.onNodeWithTag("option-row").fetchSemanticsNode().boundsInRoot
                     val titleLeft = rule.onNodeWithTag("option-title").fetchSemanticsNode().boundsInRoot.left
+                    val trailingRight = rule.onNodeWithTag("option-trailing").fetchSemanticsNode().boundsInRoot.right
                     val inset = with(rule.density) {
-                        (if (host == "bare") 0.dp else 16.dp).roundToPx() +
+                        16.dp.roundToPx() +
                             if (hasIcon) 30.dp.roundToPx() + 12.dp.roundToPx() else 0
                     }
-                    assertEquals("host=$host preference=$isPreference icon=$hasIcon", inset.toFloat(), titleLeft - rowLeft, 1f)
+                    val endInset = with(rule.density) { 16.dp.roundToPx() }
+                    val case = "host=$host preference=$isPreference icon=$hasIcon"
+                    assertEquals(case, inset.toFloat(), titleLeft - rowBounds.left, 1f)
+                    assertEquals(case, endInset.toFloat(), rowBounds.right - trailingRight, 1f)
+                    if (host == "bare") {
+                        val hostBounds = rule.onNodeWithTag("option-host").fetchSemanticsNode().boundsInRoot
+                        assertEquals(hostBounds.left, rowBounds.left, 1f)
+                        assertEquals(hostBounds.right, rowBounds.right, 1f)
+                    }
                 }
             }
         }

@@ -1141,24 +1141,28 @@ private fun MaterialsDemo(layout: SamplePageLayout, onOpen: (String) -> Unit) {
             }
         }
         item {
-            val switchBackdrop = rememberLayerBackdrop()
-            val switchMaterialBackdrop = rememberCombinedBackdrop(LocalGlassBackdrop.current, switchBackdrop)
+            val separateActionsBackdrop = rememberLayerBackdrop()
+            val glassFusionBackdrop = rememberLayerBackdrop()
+            val switchBackdrop = rememberCombinedBackdrop(
+                LocalGlassBackdrop.current, separateActionsBackdrop, glassFusionBackdrop,
+            )
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Box(Modifier.fillMaxWidth()) {
-                    // Sample the cell material without recording the switch into its own lens.
-                    Box(
-                        Modifier.matchParentSize()
-                            .glassBackdropSource(switchBackdrop)
-                            .glasmioGroupedListBackground(),
+                GlasmioGroupedList(modifier = Modifier.glasmioGroupedListClip(), framed = false) {
+                    MaterialsSwitchRow(
+                        title = "Separate Actions",
+                        checked = separated,
+                        onCheckedChange = { separated = it },
+                        rowBackdrop = separateActionsBackdrop,
+                        switchBackdrop = switchBackdrop,
+                        showTopSeparator = false,
                     )
-                    GlasmioGroupedList(framed = false) {
-                        GlasmioListRow("Separate Actions", showTopSeparator = false, trailing = {
-                            GlasmioSwitch(separated, { separated = it }, backdrop = switchMaterialBackdrop)
-                        })
-                        GlasmioListRow("Glass Fusion", trailing = {
-                            GlasmioSwitch(glassFusion, { glassFusion = it }, backdrop = switchMaterialBackdrop)
-                        })
-                    }
+                    MaterialsSwitchRow(
+                        title = "Glass Fusion",
+                        checked = glassFusion,
+                        onCheckedChange = { glassFusion = it },
+                        rowBackdrop = glassFusionBackdrop,
+                        switchBackdrop = switchBackdrop,
+                    )
                 }
                 GlasmioToolbarContactRow(enabled = glassFusion) {
                     GlasmioToolbarActionGroup(style = if (separated) GlasmioToolbarActionStyle.Separated else GlasmioToolbarActionStyle.Merged) {
@@ -1283,6 +1287,24 @@ private fun AdaptiveGlassDemo(bottomPadding: Dp) {
             material = NavigationGlassMaterial.RegularMedium,
         ) {}
         }
+    }
+}
+
+@Composable
+private fun MaterialsSwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    rowBackdrop: LayerBackdrop,
+    switchBackdrop: Backdrop,
+    showTopSeparator: Boolean = true,
+) {
+    Box {
+        // Capture the row background separately from the switch that samples it.
+        Box(Modifier.matchParentSize().glassBackdropSource(rowBackdrop).glasmioGroupedListRowBackground())
+        GlasmioListRow(title, showTopSeparator = showTopSeparator, trailing = {
+            GlasmioSwitch(checked, onCheckedChange, backdrop = switchBackdrop)
+        })
     }
 }
 

@@ -44,7 +44,6 @@ fun GlasmioPreferenceEntry(
         modifier = modifier
             .fillMaxWidth()
             .then(if (onClick == null) Modifier else Modifier.clickable(enabled = isEnabled, onClick = onClick)),
-        sheetEndPadding = 16.dp,
         bodySizing = Modifier.heightIn(min = minimumHeight),
         contentAlpha = if (isEnabled) 1f else 0.5f,
         showTopSeparator = showTopSeparator,

@@ -67,14 +67,12 @@ private val LocalGroupedListCoordinates = staticCompositionLocalOf<State<LayoutC
 
 private val OptionRowIconSize = 24.dp
 private val OptionRowIconPadding = 3.dp
-internal val LocalFramedOptionRows = staticCompositionLocalOf { false }
 
 /** Shared leading, label and trailing layout for list and preference rows. */
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
 @Composable
 fun GlasmioOptionRow(
     modifier: Modifier,
-    sheetEndPadding: Dp,
     bodySizing: Modifier,
     contentAlpha: Float,
     showTopSeparator: Boolean,
@@ -85,10 +83,8 @@ fun GlasmioOptionRow(
     labels: @Composable () -> Unit,
     trailing: @Composable RowScope.() -> Unit,
 ) {
-    val inSheet = LocalIosSheetMaterialContext.current != null
-    val startPadding = if (inSheet || LocalFramedOptionRows.current) 16.dp else 0.dp
     Row(
-        modifier.padding(start = startPadding, end = if (inSheet) sheetEndPadding else 16.dp),
+        modifier.padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -253,7 +249,7 @@ private fun Modifier.groupedListMaterial(shape: Shape): Modifier {
 @Composable
 fun GlasmioGroupedList(
     modifier: Modifier = Modifier,
-    // Disable the frame only when the parent already owns the grouped-cell material.
+    // Disable the frame when the parent or rows provide the grouped-cell background.
     framed: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -279,7 +275,6 @@ fun GlasmioGroupedList(
         CompositionLocalProvider(
             LocalGroupedListCoordinates provides if (framed) groupCoordinates else null,
             LocalMergedGlassCards provides true,
-            LocalFramedOptionRows provides true,
             LocalGroupedListIconColor provides colors.accent,
             LocalContentColor provides colors.content,
         ) { content() }
@@ -394,7 +389,6 @@ fun GlasmioListRow(
             .fillMaxWidth()
             .then(if (subtitleContent == null) Modifier.height(RegularListRowHeight) else Modifier)
             .then(if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier),
-        sheetEndPadding = 20.dp,
         bodySizing = if (subtitleContent == null) Modifier.fillMaxHeight() else Modifier.heightIn(min = 68.dp),
         contentAlpha = if (enabled) 1f else 0.4f,
         showTopSeparator = showTopSeparator,
@@ -548,11 +542,7 @@ fun GlasmioListSwipeActions(
                     },
                 ),
             propagateMinConstraints = true,
-        ) {
-            CompositionLocalProvider(LocalFramedOptionRows provides true) {
-                content()
-            }
-        }
+        ) { content() }
     }) { measurables, constraints ->
         val actionPlaceable = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
         val rowPlaceable = measurables[1].measure(

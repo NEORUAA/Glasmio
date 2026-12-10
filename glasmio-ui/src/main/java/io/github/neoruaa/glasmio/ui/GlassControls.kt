@@ -532,7 +532,6 @@ fun GlasmioCard(
             CompositionLocalProvider(
                 LocalContentColor provides colors.content,
                 LocalGlassContentColor provides colors.content,
-                LocalFramedOptionRows provides true,
             ) {
                 content()
             }
