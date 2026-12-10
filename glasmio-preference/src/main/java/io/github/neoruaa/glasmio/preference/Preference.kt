@@ -26,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import kotlin.enums.enumEntries
+
 @Composable
 fun GlasmioPreferenceEntry(
     modifier: Modifier = Modifier,
@@ -145,7 +147,7 @@ inline fun <reified T : Enum<T>> GlasmioEnumListPreference(
         title = title,
         icon = icon,
         selectedValue = selectedValue,
-        values = enumValues<T>().toList(),
+        values = enumEntries<T>(),
         valueText = valueText,
         onValueSelected = onValueSelected,
         isEnabled = isEnabled,
