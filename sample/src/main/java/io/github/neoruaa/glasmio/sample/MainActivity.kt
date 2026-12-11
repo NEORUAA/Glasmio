@@ -2031,6 +2031,7 @@ private fun SheetsDemo(layout: SamplePageLayout) {
     var sheet by rememberSaveable { mutableStateOf(false) }
     var actionSheet by rememberSaveable { mutableStateOf(false) }
     var checked by rememberSaveable { mutableStateOf(true) }
+    var sheetText by rememberSaveable { mutableStateOf("") }
     val sheetListState = rememberLazyListState()
     val sheetEdgeProgress = rememberGlasmioHeaderScrollEdge(sheetListState)
     DemoList(layout) {
@@ -2045,7 +2046,6 @@ private fun SheetsDemo(layout: SamplePageLayout) {
         visible = sheet,
         skipPartiallyExpanded = false,
         onDismissRequest = { sheet = false },
-        prefersScrollingExpandsWhenScrolledToEdge = false,
         topBarBlurProgress = sheetEdgeProgress,
         topBar = {
             GlasmioSheetTopToolbar("Sheet", actions = {
@@ -2070,7 +2070,21 @@ private fun SheetsDemo(layout: SamplePageLayout) {
             ) {
                 item {
                     GlasmioGroupedList {
-                        GlasmioListRow("Notifications", showTopSeparator = false, trailing = { GlasmioSwitch(checked, { checked = it }) })
+                        GlasmioTextField(
+                            value = sheetText,
+                            onValueChange = { sheetText = it },
+                            placeholder = "Enter text",
+                        )
+                    }
+                }
+                item {
+                    GlasmioGroupedList {
+                        GlasmioSwitchPreference(
+                            title = { GlasmioListRowText("Notifications", modifier = Modifier.fillMaxWidth()) },
+                            checked = checked,
+                            onCheckedChange = { checked = it },
+                            showTopSeparator = false,
+                        )
                         GlasmioListRow("Privacy", systemName = "lock", onClick = {})
                         GlasmioListRow("Appearance", systemName = "circle.lefthalf.filled", onClick = {})
                     }

@@ -76,6 +76,9 @@ class GlasmioSheetState(
     private var settledDetent by mutableStateOf(GlasmioSheetValue.Hidden)
     internal var requestedDetent by mutableStateOf(GlasmioSheetValue.Hidden)
         private set
+    private var expandedForKeyboard = false
+    internal val savedDetent: GlasmioSheetValue
+        get() = if (expandedForKeyboard) GlasmioSheetValue.Medium else requestedDetent
     private var controllerDetent by mutableStateOf<GlasmioSheetValue?>(null)
 
     val currentValue: GlasmioSheetValue get() = availableDetent(settledDetent)
@@ -103,6 +106,8 @@ class GlasmioSheetState(
     private var rawOffset = 0f
     private var dragOrigin = GlasmioSheetValue.Large
     private var dragDismissible = true
+    internal var rubberBandsAtRestingDetent by mutableStateOf(false)
+        private set
     private var controllerClosing = false
     private var controllerDimmingActive by mutableStateOf(false)
     private var controllerDimming by mutableFloatStateOf(0f)
@@ -174,6 +179,18 @@ class GlasmioSheetState(
         animateTo(GlasmioSheetValue.Medium)
     }
 
+    internal suspend fun expandForKeyboard() {
+        if (!hasMediumDetent || isDragging || requestedDetent != GlasmioSheetValue.Medium) return
+        animateRequested(GlasmioSheetValue.Large, velocity, presentationMotion = false, keyboardExpansion = true)
+    }
+
+    internal suspend fun restoreAfterKeyboard() {
+        if (expandedForKeyboard && isDragging) snapshotFlow { isDragging }.first { !it }
+        if (!expandedForKeyboard) return
+        expandedForKeyboard = false
+        partialExpand()
+    }
+
     /** Programmatic retargeting starts with the current presentation velocity by default. */
     suspend fun animateTo(value: GlasmioSheetValue, initialVelocity: Float = velocity) =
         animateRequested(value, initialVelocity, presentationMotion = false)
@@ -183,6 +200,7 @@ class GlasmioSheetState(
         initialVelocity: Float,
         presentationMotion: Boolean,
         restingDetent: GlasmioSheetValue? = null,
+        keyboardExpansion: Boolean = false,
     ) {
         if (anchors == null) snapshotFlow { anchors }.filterNotNull().first()
         val requested = if (skipPartiallyExpanded && value == GlasmioSheetValue.Medium) GlasmioSheetValue.Large else value
@@ -191,6 +209,7 @@ class GlasmioSheetState(
             requested, initialVelocity.takeIf { it.isFinite() } ?: 0f,
             presentationMotion = presentationMotion,
             restingDetent = restingDetent,
+            keyboardExpansion = keyboardExpansion,
         )
     }
 
@@ -210,6 +229,7 @@ class GlasmioSheetState(
         controllerDimmingActive = false
         controllerClosing = false
         controllerDimmingVelocity = 0f
+        rubberBandsAtRestingDetent = false
         rawOffset = unconstrainedOffset(geometry)
         velocity = 0f
     }
@@ -218,11 +238,16 @@ class GlasmioSheetState(
      * Apply a downward-positive finger delta. Scroll arbitration can disable [allowOverdrag] so
      * remaining upward movement passes directly into the child when the large detent is reached.
      */
-    fun dragBy(deltaPx: Float, allowOverdrag: Boolean = true): Float {
+    fun dragBy(deltaPx: Float, allowOverdrag: Boolean = true): Float =
+        dragBy(deltaPx, allowOverdrag, rubberBandAtRestingDetent = false)
+
+    internal fun dragBy(deltaPx: Float, allowOverdrag: Boolean, rubberBandAtRestingDetent: Boolean): Float {
         if (!deltaPx.isFinite() || deltaPx == 0f) return 0f
         if (!isDragging) beginDrag()
         if (!isDragging) return 0f
-        val geometry = anchors ?: return 0f
+        if (rubberBandAtRestingDetent) rubberBandsAtRestingDetent = true
+        val fullGeometry = anchors ?: return 0f
+        val geometry = dragAnchors(fullGeometry)
         val previousOffset = offset
         val lower = if (dragDismissible) geometry.hidden else geometry.medium ?: geometry.large
         rawOffset += deltaPx
@@ -235,7 +260,7 @@ class GlasmioSheetState(
                 IosSheetMotion.upperRubberBandExtent(geometry, safeAreaTop, density),
             )
             rawOffset > lower -> lower + IosSheetMotion.rubberBand(
-                rawOffset - lower, IosSheetMotion.lowerRubberBandExtent(geometry, density),
+                rawOffset - lower, IosSheetMotion.lowerRubberBandExtent(fullGeometry, density),
             )
             else -> rawOffset
         }
@@ -244,26 +269,33 @@ class GlasmioSheetState(
 
     suspend fun endDrag(velocityPxPerSecond: Float) {
         if (!isDragging) return
-        val geometry = anchors ?: return
+        val fullGeometry = anchors ?: return
+        val geometry = dragAnchors(fullGeometry)
         val releaseVelocity = velocityPxPerSecond.takeIf { it.isFinite() } ?: 0f
-        val candidate = IosSheetMotion.closestValue(rawOffset, releaseVelocity, geometry, dragDismissible, density)
+        val dragTarget = IosSheetMotion.closestValue(rawOffset, releaseVelocity, geometry, dragDismissible, density)
+        val candidate = if (dragTarget == GlasmioSheetValue.Large && geometry !== fullGeometry) GlasmioSheetValue.Medium else dragTarget
         val destination = if (confirmValueChange(candidate)) candidate else dragOrigin
         val lower = if (dragDismissible) geometry.hidden else geometry.medium ?: geometry.large
         val constrainedVelocity = IosSheetMotion.constrainedReleaseVelocity(
             releaseVelocity, rawOffset, geometry.large, lower,
             IosSheetMotion.upperRubberBandExtent(geometry, safeAreaTop, density),
-            IosSheetMotion.lowerRubberBandExtent(geometry, density), density,
+            IosSheetMotion.lowerRubberBandExtent(fullGeometry, density), density,
         )
         animateConfirmed(
             destination, constrainedVelocity,
             highSpeed = abs(releaseVelocity) >= IosSheetMotion.HighSpeedThreshold * density,
             releaseNudge = true,
+            preserveRestingDetentRubberBand = rubberBandsAtRestingDetent,
         )
     }
 
     suspend fun cancelDrag() {
         if (!isDragging) return
-        animateConfirmed(dragOrigin, 0f)
+        animateConfirmed(
+            dragOrigin, 0f,
+            preserveRestingDetentRubberBand = rubberBandsAtRestingDetent,
+            keyboardExpansion = expandedForKeyboard,
+        )
     }
 
     private fun availableDetent(value: GlasmioSheetValue): GlasmioSheetValue =
@@ -284,7 +316,13 @@ class GlasmioSheetState(
         } else 0f
     }
 
-    private fun unconstrainedOffset(geometry: GlasmioSheetAnchors): Float {
+    private fun dragAnchors(geometry: GlasmioSheetAnchors): GlasmioSheetAnchors {
+        val medium = geometry.medium ?: return geometry
+        return if (rubberBandsAtRestingDetent) geometry.copy(large = medium, medium = null) else geometry
+    }
+
+    private fun unconstrainedOffset(anchors: GlasmioSheetAnchors): Float {
+        val geometry = dragAnchors(anchors)
         val lower = if (dragDismissible) geometry.hidden else geometry.medium ?: geometry.large
         return when {
             offset < geometry.large -> geometry.large + IosSheetMotion.unconstrainedExcess(
@@ -292,7 +330,7 @@ class GlasmioSheetState(
                 IosSheetMotion.upperRubberBandExtent(geometry, safeAreaTop, density),
             )
             offset > lower -> lower + IosSheetMotion.unconstrainedExcess(
-                offset - lower, IosSheetMotion.lowerRubberBandExtent(geometry, density),
+                offset - lower, IosSheetMotion.lowerRubberBandExtent(anchors, density),
             )
             else -> offset
         }
@@ -305,6 +343,8 @@ class GlasmioSheetState(
         presentationMotion: Boolean = false,
         restingDetent: GlasmioSheetValue? = null,
         releaseNudge: Boolean = false,
+        preserveRestingDetentRubberBand: Boolean = false,
+        keyboardExpansion: Boolean = false,
     ) = coroutineScope {
         val initialDimming = presentationProgress
         val initialDimmingVelocity = presentationVelocity()
@@ -312,8 +352,11 @@ class GlasmioSheetState(
         animationJob?.cancel()
         animationJob = coroutineContext.job
         isDragging = false
+        rubberBandsAtRestingDetent = preserveRestingDetentRubberBand &&
+            (value != GlasmioSheetValue.Large || anchors?.medium == null)
         isAnimationRunning = true
         requestedDetent = value
+        expandedForKeyboard = keyboardExpansion
         velocity = initialVelocity
         if (releaseNudge && velocity != 0f && offset == requireNotNull(anchors).offsetOf(value)) {
             // HyperAnimator disambiguates a zero-distance release by one millisecond of motion.
@@ -381,6 +424,7 @@ class GlasmioSheetState(
         } finally {
             if (token == generation) {
                 isAnimationRunning = false
+                rubberBandsAtRestingDetent = false
                 animationJob = null
             }
         }
@@ -399,7 +443,7 @@ fun rememberGlasmioSheetState(
         skipPartiallyExpanded, initialValue,
         saver = Saver(
             save = { state: GlasmioSheetState ->
-                (if (state.requestedDetent == GlasmioSheetValue.Hidden) initialValue else state.requestedDetent).name
+                state.savedDetent.takeUnless { it == GlasmioSheetValue.Hidden }?.name ?: initialValue.name
             },
             restore = { saved: String ->
                 GlasmioSheetState(skipPartiallyExpanded, GlasmioSheetValue.valueOf(saved)) { confirm(it) }

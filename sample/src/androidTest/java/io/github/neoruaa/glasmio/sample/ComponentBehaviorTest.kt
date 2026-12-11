@@ -46,8 +46,11 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -2638,9 +2641,47 @@ class ComponentBehaviorTest {
             assertTrue(list.firstVisibleItemIndex < 12)
             assertTrue(list.firstVisibleItemIndex > 0)
         }
-        rule.runOnIdle { scope.launch { list.scrollToItem(0) } }
-        rule.waitUntil(10_000) { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 }
-        rule.onNodeWithTag("sheet").performSemanticsAction(SemanticsActions.Collapse) { it() }
+        val nearTop = with(rule.density) { 24.dp.roundToPx() }
+        rule.runOnIdle { scope.launch { list.scrollToItem(0, nearTop) } }
+        rule.waitUntil(10_000) { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == nearTop }
+        val largeOffset = rule.runOnIdle { sheet.offset }
+        val headerTravel = Offset(0f, detentTravel * 0.8f)
+        val sheetList = rule.onNodeWithTag("sheet-list")
+        sheetList.performTouchInput {
+            down(Offset(centerX, height * 0.2f))
+            moveBy(headerTravel, 800)
+        }
+        rule.runOnIdle {
+            assertFalse(list.canScrollBackward)
+            assertEquals(largeOffset, sheet.offset, 0.5f)
+            assertFalse(sheet.isDragging)
+        }
+        val topRow = rule.onNodeWithText("Row 0")
+        val settleGap = with(rule.density) { 2.dp.toPx() }
+        rule.mainClock.autoAdvance = false
+        try {
+            sheetList.performTouchInput { up() }
+            rule.mainClock.advanceTimeBy(48)
+            val heldRowTop = topRow.fetchSemanticsNode().boundsInRoot.top
+            val expandedHeader = rule.onNodeWithText("Sheet header")
+            assertTrue(heldRowTop > expandedHeader.fetchSemanticsNode().boundsInRoot.bottom + settleGap)
+            sheetList.performTouchInput {
+                down(Offset(centerX, height * 0.45f))
+                moveBy(Offset(0f, 2f), 16)
+            }
+            rule.mainClock.advanceTimeBy(48)
+            assertEquals(heldRowTop, topRow.fetchSemanticsNode().boundsInRoot.top, settleGap)
+            assertTrue(expandedHeader.fetchSemanticsNode().boundsInRoot.top > largeTop)
+            rule.mainClock.advanceTimeBy(500)
+            assertEquals(
+                expandedHeader.fetchSemanticsNode().boundsInRoot.bottom,
+                topRow.fetchSemanticsNode().boundsInRoot.top,
+                settleGap,
+            )
+            sheetList.performTouchInput { moveBy(headerTravel, 800); up() }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
         awaitSheetDetent(sheet, GlasmioSheetValue.Medium)
         rule.onNodeWithText("Sheet footer").assertIsDisplayed()
         rule.runOnIdle { scrollingExpands = false }
@@ -2652,7 +2693,6 @@ class ComponentBehaviorTest {
             assertTrue(list.firstVisibleItemIndex > 0)
         }
         val header = rule.onNodeWithText("Sheet header")
-        val headerTravel = Offset(0f, detentTravel * 0.8f)
         header.performTouchInput { swipe(center, center - headerTravel, 800) }
         awaitSheetDetent(sheet, GlasmioSheetValue.Large)
         rule.runOnIdle { assertTrue(list.firstVisibleItemIndex > 0) }
@@ -2670,7 +2710,7 @@ class ComponentBehaviorTest {
         awaitSheetDetent(sheet, GlasmioSheetValue.Medium)
 
         val mediumOffset = rule.runOnIdle { sheet.offset }
-        val sheetList = rule.onNodeWithTag("sheet-list")
+        val mediumViewportHeight = rule.runOnIdle { list.layoutInfo.viewportSize.height }
         val pull = sheetList.fetchSemanticsNode().boundsInRoot.height * 0.2f
         sheetList.performTouchInput {
             down(center)
@@ -2685,8 +2725,9 @@ class ComponentBehaviorTest {
             moveBy(Offset(0f, -pull), 480)
         }
         rule.runOnIdle {
-            assertEquals(mediumOffset, sheet.offset, 1f)
-            assertTrue(list.canScrollBackward)
+            assertTrue(sheet.offset < mediumOffset)
+            assertFalse(list.canScrollBackward)
+            assertEquals(mediumViewportHeight, list.layoutInfo.viewportSize.height)
         }
         sheetList.performTouchInput { up() }
         awaitSheetDetent(sheet, GlasmioSheetValue.Medium)
@@ -2698,6 +2739,118 @@ class ComponentBehaviorTest {
         }
         rule.waitUntil(10_000) { !sheet.isAnimationRunning && !sheet.isDragging }
         rule.runOnIdle { assertEquals(GlasmioSheetValue.Medium, sheet.currentValue) }
+    }
+
+    @Test fun sheetBodyOnlySpacesAdjacentCardGroups() {
+        lateinit var sheet: GlasmioSheetState
+        var withToolbar by mutableStateOf(false)
+        content {
+            sheet = rememberGlasmioSheetState()
+            GlasmioBottomSheet(
+                onDismissRequest = {},
+                sheetState = sheet,
+                contentNavigationBarInsets = { WindowInsets(0, 0, 0, 0) },
+                topBar = if (withToolbar) ({ Text("Sheet toolbar") }) else null,
+            ) {
+                Spacer(Modifier.fillMaxWidth().height(80.dp).testTag("group-start"))
+                GlasmioCard(Modifier.fillMaxWidth().height(32.dp).testTag("group-card")) { }
+                GlasmioGroupedList(Modifier.testTag("group-list")) {
+                    GlasmioListRow("List row", showTopSeparator = false)
+                }
+                Spacer(Modifier.height(12.dp).testTag("group-separator"))
+                GlasmioCard(Modifier.fillMaxWidth().height(32.dp).testTag("group-last")) { }
+                Box(Modifier.width(72.dp).weight(1f).align(Alignment.End).testTag("group-footer"))
+            }
+        }
+        awaitSheetDetent(sheet, GlasmioSheetValue.Large)
+        fun bounds(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        fun assertSpacing() {
+            val start = bounds("group-start")
+            val card = bounds("group-card")
+            val list = bounds("group-list")
+            val separator = bounds("group-separator")
+            val last = bounds("group-last")
+            val footer = bounds("group-footer")
+            assertEquals(start.bottom, card.top, 0.5f)
+            assertEquals(with(rule.density) { 20.dp.roundToPx().toFloat() }, list.top - card.bottom, 0.5f)
+            assertEquals(list.bottom, separator.top, 0.5f)
+            assertEquals(separator.bottom, last.top, 0.5f)
+            assertEquals(last.bottom, footer.top, 0.5f)
+            assertEquals(last.right, footer.right, 0.5f)
+            assertTrue(footer.height > 0f)
+        }
+        assertSpacing()
+        rule.runOnIdle { withToolbar = true }
+        assertSpacing()
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
+    @Test fun expandableSheetFollowsKeyboardDetentsWithoutDismissing() {
+        lateinit var sheet: GlasmioSheetState
+        lateinit var scope: CoroutineScope
+        lateinit var hideKeyboard: () -> Unit
+        var keyboardVisible by mutableStateOf(false)
+        var avoidKeyboard by mutableStateOf(true)
+        var detentWhenInputStarted: GlasmioSheetValue? = null
+        var dismissCount = 0
+        content {
+            sheet = rememberGlasmioSheetState(skipPartiallyExpanded = false)
+            scope = rememberCoroutineScope()
+            val observeInputStart = remember(sheet) {
+                PlatformTextInputInterceptor { request, nextHandler ->
+                    if (detentWhenInputStarted == null) detentWhenInputStarted = sheet.targetValue
+                    nextHandler.startInputMethod(request)
+                }
+            }
+            InterceptPlatformTextInput(observeInputStart) {
+                GlasmioBottomSheet(
+                    onDismissRequest = { dismissCount++ },
+                    avoidKeyboard = avoidKeyboard,
+                    modifier = Modifier.testTag("ime-sheet"),
+                    sheetState = sheet,
+                ) {
+                    val keyboard = requireNotNull(LocalSoftwareKeyboardController.current)
+                    val imeVisible = WindowInsets.isImeVisible
+                    SideEffect {
+                        keyboardVisible = imeVisible
+                        hideKeyboard = keyboard::hide
+                    }
+                    var value by remember { mutableStateOf(TextFieldValue("Draft")) }
+                    GlasmioEditableText(value, { value = it }, Modifier.fillMaxWidth().testTag("sheet-editor"))
+                    Spacer(Modifier.weight(1f))
+                    Box(Modifier.fillMaxWidth().height(8.dp).testTag("ime-sheet-footer"))
+                }
+            }
+        }
+
+        awaitSheetDetent(sheet, GlasmioSheetValue.Medium)
+        rule.runOnIdle { scope.launch { sheet.expand() } }
+        awaitSheetDetent(sheet, GlasmioSheetValue.Large)
+        val sheetNode = rule.onNodeWithTag("ime-sheet")
+        val footer = rule.onNodeWithTag("ime-sheet-footer")
+        val bottomWithoutKeyboard = sheetNode.fetchSemanticsNode().boundsInRoot.bottom
+        val footerWithoutKeyboard = footer.fetchSemanticsNode().boundsInRoot.bottom
+        rule.runOnIdle { scope.launch { sheet.partialExpand() } }
+        awaitSheetDetent(sheet, GlasmioSheetValue.Medium)
+        val editor = rule.onNodeWithTag("sheet-editor").assertIsNotFocused()
+        rule.runOnIdle { assertFalse(keyboardVisible) }
+        editor.performTouchInput { click() }
+        rule.waitUntil(10_000) { keyboardVisible }
+        awaitSheetDetent(sheet, GlasmioSheetValue.Large)
+        rule.runOnIdle { assertEquals(GlasmioSheetValue.Large, detentWhenInputStarted) }
+        assertEquals(bottomWithoutKeyboard, sheetNode.fetchSemanticsNode().boundsInRoot.bottom, 1f)
+        editor.assertIsFocused()
+        editor.performTextInput(" text")
+        rule.waitUntil(10_000) { footer.fetchSemanticsNode().boundsInRoot.bottom < footerWithoutKeyboard - 1f }
+        rule.runOnIdle { avoidKeyboard = false }
+        assertEquals(footerWithoutKeyboard, footer.fetchSemanticsNode().boundsInRoot.bottom, 1f)
+        assertEquals(bottomWithoutKeyboard, sheetNode.fetchSemanticsNode().boundsInRoot.bottom, 1f)
+
+        rule.runOnIdle { hideKeyboard() }
+        rule.waitUntil(10_000) { !keyboardVisible }
+        awaitSheetDetent(sheet, GlasmioSheetValue.Medium)
+        editor.assertIsDisplayed().assertTextContains(" text", substring = true)
+        rule.runOnIdle { assertEquals(0, dismissCount) }
     }
 
     @Test fun sheetWindowOverlayAcceptsInputWithoutResizingFitContent() {
@@ -3096,6 +3249,11 @@ class ComponentBehaviorTest {
             val point = rowSample()
             val actualCell = sample(pixels, point)
             val card = rule.onNodeWithTag("material-reference-card").fetchSemanticsNode().boundsInRoot
+            val rows = rule.onNodeWithTag("material-reference-rows").fetchSemanticsNode().boundsInRoot
+            val groups = rule.onNodeWithTag("material-reference-card-groups").fetchSemanticsNode().boundsInRoot
+            assertEquals(groups.top, card.top, 0.5f)
+            assertEquals(20f * density, rows.top - card.bottom, 0.5f)
+            assertEquals(groups.bottom, rows.bottom, 0.5f)
             val actualCanvas = sample(pixels, Offset(card.center.x, card.top - 32f * density))
             val actualCard = sample(pixels, cardSample())
             listOf(actualCell to cell, actualCard to cell, actualCanvas to canvas).forEach { (actual, expected) ->
@@ -3246,11 +3404,6 @@ class SampleNavigationBehaviorTest {
         awaitSampleHome()
         rule.onNode(tab and hasContentDescription("Materials")).performClick()
         awaitDisplayed(hasText("Regular Small"))
-            val rows = rule.onNodeWithTag("material-reference-rows").fetchSemanticsNode().boundsInRoot
-            val groups = rule.onNodeWithTag("material-reference-card-groups").fetchSemanticsNode().boundsInRoot
-            assertEquals(groups.top, card.top, 0.5f)
-            assertEquals(20f * density, rows.top - card.bottom, 0.5f)
-            assertEquals(groups.bottom, rows.bottom, 0.5f)
         val anchor = hasContentDescription("Example menu") and hasClickAction()
         rule.onNode(hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
             .performScrollToNode(anchor)

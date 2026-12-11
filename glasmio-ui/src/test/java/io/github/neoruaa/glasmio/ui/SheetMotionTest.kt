@@ -1,10 +1,12 @@
 package io.github.neoruaa.glasmio.ui
 
 import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.ui.unit.Density
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -13,8 +15,6 @@ import org.junit.Test
 class SheetMotionTest {
     private val anchors = GlasmioSheetAnchors(hidden = 800f, large = 60f, medium = 400f)
 
-    @Test fun projectionUsesNativeMinimumSpeedAndPointUnits() {
-        assertEquals(420f, IosSheetMotion.projectedOffset(420f, 249f), 0f)
     @Test fun sheetCardArrangementOnlySpacesAdjacentGroups() {
         val arrangement = SheetCardGroupArrangement
         val density = Density(1.25f)
@@ -29,6 +29,8 @@ class SheetMotionTest {
         }
     }
 
+    @Test fun projectionUsesNativeMinimumSpeedAndPointUnits() {
+        assertEquals(420f, IosSheetMotion.projectedOffset(420f, 249f), 0f)
         assertEquals(444.75f, IosSheetMotion.projectedOffset(420f, 250f), 0.0001f)
         assertEquals(321f, IosSheetMotion.projectedOffset(420f, -1000f), 0.0001f)
         assertEquals(840f, IosSheetMotion.projectedOffset(840f, 499f, density = 2f), 0f)
@@ -214,6 +216,20 @@ class SheetMotionTest {
         assertEquals(47f, attached.naturalLeft, 0f)
     }
 
+    @Test fun expandableSheetKeepsBothDetentsAnchoredWhenKeyboardInsetsChange() {
+        for (width in listOf(400f, 960f)) {
+            fun layout(keyboardBottom: Float) = IosSheetLayout.page(
+                width = width, height = 820f, safeTop = 48f, safeLeft = 0f, safeBottom = 24f,
+                safeRight = 0f, keyboardBottom = keyboardBottom, density = 1f,
+                hasMultipleDetents = true, edgeAttachedInCompactHeight = false,
+            )
+            val keyboardHidden = layout(0f)
+            val keyboardShown = layout(320f)
+            assertEquals(keyboardHidden, keyboardShown)
+            assertEquals(keyboardHidden.anchors(false), keyboardShown.anchors(false))
+        }
+    }
+
     @Test fun fittedTabletSheetStaysCenteredWithAsymmetricInsetsAndLiftsAboveKeyboard() {
         val density = 2.625f
         val windowWidth = 2520f
@@ -313,6 +329,30 @@ class SheetMotionTest {
         assertEquals(60f, state.offset, 0f)
     }
 
+    @Test fun reversingBelowMediumUsesTheSameResistanceAsAFittedSheet() = runBlocking(SheetFrameClock()) {
+        val state = GlasmioSheetState(skipPartiallyExpanded = false)
+        val medium = requireNotNull(anchors.medium)
+        val actionSheet = GlasmioSheetState()
+        state.updateAnchors(anchors, safeAreaTop = 50f)
+        actionSheet.updateAnchors(anchors.copy(large = medium, medium = null), safeAreaTop = 50f)
+        state.show()
+        actionSheet.show()
+
+        state.dragBy(70f)
+        state.dragBy(-130f, allowOverdrag = true, rubberBandAtRestingDetent = true)
+        actionSheet.dragBy(-60f)
+        assertEquals(actionSheet.offset, state.offset, 0f)
+        assertTrue(state.offset < medium)
+
+        state.endDrag(-1600f)
+        assertEquals(GlasmioSheetValue.Medium, state.currentValue)
+        assertEquals(medium, state.offset, 0f)
+        state.dragBy(-500f, allowOverdrag = false)
+        assertEquals(anchors.large, state.offset, 0f)
+        state.endDrag(0f)
+        assertEquals(GlasmioSheetValue.Large, state.currentValue)
+    }
+
     @Test fun releaseAtItsDestinationKeepsTheNativeOneMillisecondVelocityNudge() = runBlocking(SheetFrameClock()) {
         val state = GlasmioSheetState()
         state.updateAnchors(anchors, safeAreaTop = 50f)
@@ -337,6 +377,40 @@ class SheetMotionTest {
         state.hide()
         assertTrue(state.isVisible)
         assertEquals(GlasmioSheetValue.Medium, state.currentValue)
+    }
+
+    @Test fun keyboardDismissalRestoresOnlyItsOwnExpansion() = runBlocking(SheetFrameClock()) {
+        val state = GlasmioSheetState(skipPartiallyExpanded = false)
+        state.updateAnchors(anchors)
+        state.show()
+
+        state.expandForKeyboard()
+        assertEquals(GlasmioSheetValue.Large, state.currentValue)
+        assertEquals(GlasmioSheetValue.Medium, state.savedDetent)
+        state.beginDrag()
+        state.cancelDrag()
+        state.restoreAfterKeyboard()
+        assertEquals(GlasmioSheetValue.Medium, state.currentValue)
+
+        state.dragBy(-500f, allowOverdrag = false)
+        state.endDrag(0f)
+        state.expandForKeyboard()
+        state.restoreAfterKeyboard()
+        assertEquals(GlasmioSheetValue.Large, state.currentValue)
+        assertEquals(GlasmioSheetValue.Large, state.savedDetent)
+    }
+
+    @Test fun manualExpansionTakesOverAnInFlightKeyboardExpansion() = runBlocking(SheetFrameClock()) {
+        val state = GlasmioSheetState(skipPartiallyExpanded = false)
+        state.updateAnchors(anchors)
+        state.show()
+        val keyboardExpansion = launch(start = CoroutineStart.UNDISPATCHED) { state.expandForKeyboard() }
+        assertEquals(GlasmioSheetValue.Large, state.targetValue)
+
+        state.expand()
+        keyboardExpansion.join()
+        state.restoreAfterKeyboard()
+        assertEquals(GlasmioSheetValue.Large, state.currentValue)
     }
 
     @Test fun resizingReanchorsSettledAndAnimatingSheets() = runBlocking(SheetFrameClock()) {

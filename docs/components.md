@@ -390,7 +390,9 @@ material observations. The touch tooltip is specific to Glasmio.
 
 `GlasmioAlertButtonSpec` carries the action, role, and enabled state. Keep alerts and sheets in composition and drive their `visible` state so the window and its backdrop remain mounted through dismissal.
 
-`GlasmioBottomSheet` owns its modal window, native-style detents, drag resistance, projected release and scroll handoff. Its `GlasmioSheetState` is independent of Material3. Enable medium and large with `skipPartiallyExpanded = false`; the default has only large. Medium is resolved from available height and safe areas, then the entire platter and its content are uniformly inset. Upward scrolling expands the sheet before scrolling its content. At large, content scrolling and its fling take over; dragging down at the content's top returns control to the sheet. Set `prefersScrollingExpandsWhenScrolledToEdge = false` to scroll the content at either detent. With a pinned `topBar`, drag the header or grabber to expand or collapse directly. A downward drag at the start of the content still hands off to the sheet. Reversing that drag returns the sheet to its lowest visible detent before content scrolling resumes.
+`GlasmioBottomSheet` owns its modal window, native-style detents, drag resistance, projected release and scroll handoff. Its `GlasmioSheetState` is independent of Material3. Enable medium and large with `skipPartiallyExpanded = false`; the default has only large. Medium is resolved from available height and safe areas, then the entire platter and its content are uniformly inset. By default, upward scrolling expands the sheet before scrolling its content. Set `prefersScrollingExpandsWhenScrolledToEdge = false` to scroll the content at either detent. With a pinned `topBar`, drag the header or grabber to expand or collapse directly. When a drag scrolls the content back to its start, remaining travel goes to the content's overscroll. A new downward drag from that edge hands off to the sheet. If that drag goes below the lowest visible detent, reversing through it moves the entire window with Action Sheet resistance until release.
+
+When a new downward drag starts during the top rebound, the content holds its current position while the sheet closes the visible gap. The drag then moves the sheet and content together.
 
 The medium background is glass; the large background uses the system background color. Crossing the native full-height threshold retargets a separate background spring. `fitContent = true` presents a short action panel with floating insets. Vertical spacing includes the IME by default and can be overridden through `contentWindowInsets` and `contentNavigationBarInsets`. See the [native sheet reference](ios-sheet-motion.md) for the recovered implementation and device measurements.
 
@@ -420,6 +422,8 @@ behind the handle, header and system navigation bar. Read `LocalGlasmioSheetCont
 apply its top value to the list's **content padding**, and its bottom value inside the footer's
 background. Padding the whole list would prevent rows from scrolling beneath the header.
 Without `topBar`, the existing automatic handle/navigation insets remain unchanged.
+Sheets avoid the keyboard by default. Pass `avoidKeyboard = false` to let it cover the content.
+Closing the keyboard returns an automatically expanded sheet to medium. A manually expanded sheet stays at large.
 Header material starts clear by default. Supply the actual scroll edge through
 `topBarBlurProgress = rememberGlasmioHeaderScrollEdge(listState)`; compact titles
 do not imply an already visible blur. The same scroll-edge default applies to page

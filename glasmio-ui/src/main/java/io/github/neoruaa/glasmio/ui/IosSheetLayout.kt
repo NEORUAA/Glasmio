@@ -136,7 +136,9 @@ internal data class IosSheetLayout(
                 else -> width
             }
             val floatingSafeBottom = if (hasMultipleDetents) safeBottom else max(safeTop, safeBottom)
-            val availableBottom = (height - if (floating) max(floatingSafeBottom, keyboardBottom) else keyboardBottom)
+            // An expandable sheet keeps its platter anchored while its content avoids the IME.
+            val bottomObstruction = if (hasMultipleDetents && !compactHeight) 0f else keyboardBottom
+            val availableBottom = (height - if (floating) max(floatingSafeBottom, bottomObstruction) else bottomObstruction)
                 .coerceAtLeast(1f)
             val floatingTop = (if (hasMultipleDetents) safeTop else max(safeTop, safeBottom)) + 44f * density
             val minimumTop = floatingTop.coerceAtMost(availableBottom - 1f)
