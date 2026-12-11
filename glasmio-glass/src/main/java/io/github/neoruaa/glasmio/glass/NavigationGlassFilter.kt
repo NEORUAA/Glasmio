@@ -450,7 +450,8 @@ private fun BackdropEffectScope.nativeAtlasNavigationFilter(
         storage.materializeNativeGlassAtlas(atlas)
         storage.effectTextureSize = packedSize
         storage.materializedOpticalStage = stage
-        configureNativeGlassCompletion(stageBShader, resolvedCompletion, storage, origin - opticalOrigin)
+        configureNativeGlassCompletion(stageBShader, resolvedCompletion, storage, origin - opticalOrigin,
+            reuseAppearanceEndpoints = field == null)
         renderEffect = RenderEffect.createRuntimeShaderEffect(stageBShader, "content").asComposeRenderEffect()
         return true
     }
@@ -502,7 +503,8 @@ private fun BackdropEffectScope.nativeAtlasNavigationFilter(
         fillWeights.lighten, fillWeights.normal)
     shader.setFloatUniform("nativeAtlasOuterOpacity", outerOpacity)
     storage.materializeNativeGlassAtlas(atlas)
-    if (completion != null) configureNativeGlassCompletion(shader, completion, storage, origin)
+    if (completion != null) configureNativeGlassCompletion(shader, completion, storage, origin,
+        reuseAppearanceEndpoints = field == null)
     else if (shareOptics) shader.setFloatUniform("nativeOutputScale", -1f)
     renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
     return true

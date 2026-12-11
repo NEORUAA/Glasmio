@@ -6,6 +6,7 @@ import io.github.neoruaa.glasmio.glass.render.GlassMaterialContext
 import io.github.neoruaa.glasmio.glass.render.resolveBackdropSamplingScale
 import io.github.neoruaa.glasmio.core.defaultGlassColors
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -287,6 +288,37 @@ class NavigationIndicatorLensTest {
     }
 
     @Test
+    fun adaptiveCompletionReuploadsOnlyChangedOrResetEndpointUniforms() {
+        val uniforms = NativeAppearanceUniforms()
+        val shader = Any()
+        val retained = mutableMapOf<String, List<Int>>()
+        val liveNames = setOf("materialOpacity", "materialAppearanceMix", "appearance_materialOpacity")
+        fun verify(recipe: NavigationMaterialRecipe, opacity: Float, revision: Int, reuseEndpoints: Boolean) {
+            val expected = buildMap {
+                updateNavigationMaterialUniforms(recipe, opacity) { name, value -> put(name, value.map(Float::toRawBits)) }
+            }
+            val writes = mutableSetOf<String>()
+            uniforms.update(shader, revision, recipe, requireNotNull(recipe.appearanceAlternate), opacity,
+                set = { name, value -> writes += name; retained[name] = value.map(Float::toRawBits) },
+                setScalar = { name, value -> writes += name; retained[name] = listOf(value.toRawBits()) },
+            )
+            assertEquals(expected, retained)
+            assertEquals(if (reuseEndpoints) liveNames else expected.keys, writes)
+        }
+        val first = NavigationMaterialRecipe.resolve(.25f, NavigationGlassMaterial.RegularMedium)
+        val reversed = first.copy(darkFraction = .75f)
+        verify(first, 1f, revision = 0, reuseEndpoints = false)
+        verify(reversed, .5f, revision = 0, reuseEndpoints = true)
+        val alternate = requireNotNull(first.appearanceAlternate)
+        val changed = first.copy(appearanceAlternate = alternate.copy(luminanceRollOff = 0f))
+        verify(changed, .6f, revision = 0, reuseEndpoints = false)
+        val signedZero = changed.copy(appearanceAlternate = alternate.copy(luminanceRollOff = -0f))
+        verify(signedZero, .6f, revision = 0, reuseEndpoints = false)
+        retained.clear()
+        verify(signedZero, .6f, revision = 1, reuseEndpoints = false)
+    }
+
+    @Test
     fun adaptiveGlassUsesEnvironmentRangesAndRetainsItsPreviousAppearance() {
         assertEquals(1f, resolveBackdropSamplingScale(Float.NaN), 0f)
         assertEquals(1f, resolveBackdropSamplingScale(Float.POSITIVE_INFINITY), 0f)
@@ -309,6 +341,12 @@ class NavigationIndicatorLensTest {
         assertTrue(!dark.resolve(.55f, false))
         assertTrue(!dark.resolve(null, false))
         assertTrue(dark.resolve(.5f, true, enabled = false))
+
+        val demoRange = 0.2f..0.5f
+        assertTrue(dark.resolve(.5f, true, range = demoRange))
+        assertFalse(dark.resolve(.501f, true, range = demoRange))
+        assertFalse(dark.resolve(.2f, true, range = demoRange))
+        assertTrue(dark.resolve(.199f, true, range = demoRange))
     }
 
     @Test
@@ -341,11 +379,11 @@ class NavigationIndicatorLensTest {
         val light = defaultGlassColors(false, Color.Blue)
         val dark = defaultGlassColors(true, light.accent)
         val halfway = adaptiveGlassContentColors(light, true, true, .5f)
-        assertTrue(!halfway.isDark)
-        assertTrue(halfway.content != light.content && halfway.content != dark.content)
-        assertTrue(halfway.secondaryContent != light.secondaryContent && halfway.secondaryContent != dark.secondaryContent)
-        assertEquals(light.accent, halfway.accent)
-        assertEquals(light.container, halfway.container)
+        assertEquals(light.copy(
+            content = lerp(light.content, dark.content, .5f),
+            secondaryContent = lerp(light.secondaryContent, dark.secondaryContent, .5f),
+            tertiaryContent = lerp(light.tertiaryContent, dark.tertiaryContent, .5f),
+        ), halfway)
         assertEquals(light.content, adaptiveGlassContentColors(light, true, true, 0f).content)
         assertEquals(dark.content, adaptiveGlassContentColors(light, false, true, 1f).content)
         assertEquals(light, adaptiveGlassContentColors(light, true, false, .5f))
@@ -359,6 +397,7 @@ class NavigationIndicatorLensTest {
         val child = GlassMaterialContext(false, false, childColors, light, probe, true, false, .25f)
         assertEquals(childColors.content, child.foreground(halfway.content, parent))
         assertEquals(childColors.secondaryContent, child.foreground(halfway.secondaryContent, parent))
+        assertEquals(childColors.tertiaryContent, child.foreground(dark.tertiaryContent))
         assertEquals(Color.Magenta, child.foreground(Color.Magenta, parent))
         val unsampled = GlassMaterialContext(false, false, light, light, probe, false, false)
         assertEquals(light.content, unsampled.foreground(halfway.content, parent))

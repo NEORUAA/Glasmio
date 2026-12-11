@@ -319,8 +319,9 @@ fun GlasmioAdaptiveNavigationScaffold(
     val backdrop = contentBackdrop ?: rememberLayerBackdrop()
     val placement = remember { SidebarPlacement() }
     val consumed = remember(progress, coordinator) { SidebarConsumedInsets {
+        if (placement.overlays) return@SidebarConsumedInsets 0
         val p = if (coordinator.usesTabMorph) native.contentInsetProgress else progress.value.coerceIn(0f, 1f)
-        if (placement.overlays) 0 else (placement.width * p).roundToInt()
+        (placement.width * p).roundToInt()
     } }
     val contentBoundsInWindow = {
         val origin = coordinator.hostOrigin

@@ -207,7 +207,7 @@ private class LayerBackdropNode(
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
         if (coordinates.isAttached) {
             backdrop.layerCoordinates = coordinates
-            backdrop.notifySourceRecorded()
+            backdrop.notifySourcePositionChanged()
         }
     }
 
@@ -222,7 +222,7 @@ private class LayerBackdropNode(
 }
 
 /** A plain display-list boundary neither isolates blending nor clips overflow. */
-private fun GraphicsLayer.preservesContent(): Boolean =
+internal fun GraphicsLayer.preservesContent(): Boolean =
     compositingStrategy == CompositingStrategy.Auto && !clip &&
         renderEffect == null && colorFilter == null && blendMode == BlendMode.SrcOver &&
         alpha == 1f && shadowElevation == 0f && topLeft == IntOffset.Zero &&

@@ -83,11 +83,16 @@ internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeSh
     }
 
     private val runtimeShaderCache = RuntimeShaderCacheImpl()
+    internal val runtimeShaderRevision: Int get() = runtimeShaderCache.revision
     private val resources = mutableMapOf<String, Any>()
 
     @Suppress("UNCHECKED_CAST")
     internal fun <T : Any> cachedResource(key: String, create: () -> T): T =
         resources.getOrPut(key, create) as T
+
+    internal fun removeCachedResource(key: String) {
+        resources.remove(key)
+    }
 
     override fun obtainRuntimeShader(key: String, string: String): RuntimeShader {
         return runtimeShaderCache.obtainRuntimeShader(key, string)

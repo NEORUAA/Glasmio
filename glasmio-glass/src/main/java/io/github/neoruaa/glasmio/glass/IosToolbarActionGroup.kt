@@ -905,6 +905,7 @@ class ToolbarActionGroup(
     private val foregroundOcclusion = Path()
 
     private val layoutRuns = derivedStateOf(structuralEqualityPolicy()) { calculateRuns() }
+    private val fullySeparated = derivedStateOf(structuralEqualityPolicy()) { separationProgress.value == 1f }
     private val connectedRuns = derivedStateOf(structuralEqualityPolicy()) {
         runs().flatMap { run ->
             val result = mutableListOf<MutableList<ToolbarActionMember>>()
@@ -954,7 +955,7 @@ class ToolbarActionGroup(
         if (leftSeparation == 0f && rightSeparation == 0f) {
             // The shared CASDF field can contain several disconnected skins. Retain its
             // owner throughout the spring, then restore independent controls at rest.
-            return if (separationProgress.value == 1f) 0f else 1f
+            return if (fullySeparated.value) 0f else 1f
         }
         return 1f - neckProgress(maxOf(separationProgress.value, leftSeparation, rightSeparation))
     }

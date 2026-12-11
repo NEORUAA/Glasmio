@@ -64,6 +64,7 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.hasBuiltInCoordinateIndependentSource
 import io.github.neoruaa.glasmio.glass.render.backdrops.hasBuiltInLayerBlockIndependentSource
 import io.github.neoruaa.glasmio.glass.render.backdrops.recordingSignature
+import io.github.neoruaa.glasmio.glass.render.backdrops.preservesContent
 import io.github.neoruaa.glasmio.glass.render.highlight.Highlight
 import io.github.neoruaa.glasmio.glass.render.highlight.HighlightElement
 import io.github.neoruaa.glasmio.glass.render.internal.ShapeProvider
@@ -468,15 +469,14 @@ private class DrawBackdropNode(
     private var luminanceSampleSourceColorFilter: Any? = null
     private var luminanceSampleSourceBlendMode: Any? = null
     private val onBackdropSourceChanged: () -> Unit = {
-        if (isAttached) {
-            // A source signature describes geometry. Its pixels may change while its bounds stay fixed.
+        if (isAttached && !keepsStaticSourceRecording()) {
             recordedSourceSignature = null
             invalidateDraw()
-        }
-        if (isAttached && luminanceState != null) {
-            luminanceRevision++
-            luminanceSourceDirty = true
-            luminanceProbeLayer?.let { probe -> luminanceState?.let { captureLuminance(it, probe) } }
+            luminanceState?.let { state ->
+                luminanceRevision++
+                luminanceSourceDirty = true
+                luminanceProbeLayer?.let { captureLuminance(state, it) }
+            }
         }
     }
     private val foregroundClipPath = Path()
@@ -505,6 +505,22 @@ private class DrawBackdropNode(
 
     // What the current source recordings contain relative to this consumer; see recordingSignature.
     private var recordedSourceSignature: Any? = null
+    private var recordedStaticSourceRevision: Long? = null
+
+    private fun keepsStaticSourceRecording(): Boolean {
+        val source = backdrop as? LayerBackdrop ?: return false
+        val signature = recordedSourceSignature ?: return false
+        if (!source.staticContent || recordedStaticSourceRevision != source.recordingRevision ||
+            !source.graphicsLayer.preservesContent()
+        ) return false
+
+        // A page slide moves the source and consumer together. Reuse only if the recorded
+        // source and their exact relative transform still describe the same pixels.
+        return androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            val coordinates = source.layerCoordinates?.takeIf { it.isAttached } ?: return@withoutReadObservation false
+            coordinates.size == source.graphicsLayer.size && sourceSignature(layoutCoordinates) == signature
+        }
+    }
 
     private var padding by mutableFloatStateOf(0f)
 
@@ -769,6 +785,7 @@ private class DrawBackdropNode(
             layer.topLeft = IntOffset.Zero
             drawRecordedBackdrop()
             recordedSourceSignature = sourceSignature(layoutCoordinates)
+            recordedStaticSourceRevision = (backdrop as? LayerBackdrop)?.takeIf { it.staticContent }?.recordingRevision
         } else recordedSourceSignature = null
     }
 
@@ -913,6 +930,7 @@ private class DrawBackdropNode(
 
     fun updateBackdrop(value: Backdrop) {
         if (backdrop === value) return
+        recordedSourceSignature = null
         // An old source's in-flight snapshot must not publish into the replacement.
         luminanceGeneration++
         luminanceJob?.cancel()

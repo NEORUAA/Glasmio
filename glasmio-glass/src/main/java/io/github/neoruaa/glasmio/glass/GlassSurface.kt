@@ -132,6 +132,10 @@ enum class GlassSurfaceStyle {
 val LocalGlassSurfaceStyle = staticCompositionLocalOf { GlassSurfaceStyle.Navigation }
 val LocalGlassSurfaceBrightness = staticCompositionLocalOf { 0f }
 
+// The standard foreground roles depend on appearance, independent of the accent.
+internal val LightGlassForegroundPalette = defaultGlassColors(isDark = false)
+internal val DarkGlassForegroundPalette = defaultGlassColors(isDark = true)
+
 /** Adapt semantic foreground roles without changing the environment used by hysteresis. */
 internal fun adaptiveGlassContentColors(
     colors: GlassColors,
@@ -140,10 +144,8 @@ internal fun adaptiveGlassContentColors(
     darkFraction: Float = if (materialDark) 1f else 0f,
 ): GlassColors {
     if (!enabled) return colors
-    val environment = defaultGlassColors(colors.isDark, colors.accent)
-    val opposite = defaultGlassColors(!colors.isDark, colors.accent)
-    val light = defaultGlassColors(false, colors.accent)
-    val dark = defaultGlassColors(true, colors.accent)
+    val light = LightGlassForegroundPalette
+    val dark = DarkGlassForegroundPalette
     val fraction = (darkFraction.takeIf { it.isFinite() } ?: if (materialDark) 1f else 0f).coerceIn(0f, 1f)
     val resolved = when (fraction) {
         0f -> light
@@ -155,11 +157,11 @@ internal fun adaptiveGlassContentColors(
         )
     }
     return colors.copy(
-        content = if (colors.content == environment.content || colors.content == opposite.content)
+        content = if (colors.content == light.content || colors.content == dark.content)
             resolved.content else colors.content,
-        secondaryContent = if (colors.secondaryContent == environment.secondaryContent || colors.secondaryContent == opposite.secondaryContent)
+        secondaryContent = if (colors.secondaryContent == light.secondaryContent || colors.secondaryContent == dark.secondaryContent)
             resolved.secondaryContent else colors.secondaryContent,
-        tertiaryContent = if (colors.tertiaryContent == environment.tertiaryContent || colors.tertiaryContent == opposite.tertiaryContent)
+        tertiaryContent = if (colors.tertiaryContent == light.tertiaryContent || colors.tertiaryContent == dark.tertiaryContent)
             resolved.tertiaryContent else colors.tertiaryContent,
     )
 }

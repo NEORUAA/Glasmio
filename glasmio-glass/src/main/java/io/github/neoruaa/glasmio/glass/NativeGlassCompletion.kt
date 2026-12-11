@@ -93,6 +93,8 @@ internal data class NativeGlassSourceShadow(
     val alpha: Float,
 )
 
+private const val AppearanceUniformCache = "Glasmio.NativeCompletion.Appearance"
+
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal fun configureNativeGlassCompletion(
     shader: RuntimeShader,
@@ -100,6 +102,7 @@ internal fun configureNativeGlassCompletion(
     scope: BackdropEffectScopeImpl,
     textureOrigin: Offset,
     setOutputAlpha: Boolean = false,
+    reuseAppearanceEndpoints: Boolean = false,
 ) {
     val scale = completion.textureScale ?: scope.samplingScale
     val density = completion.outputDensity ?: scope.sourceDensity.density
@@ -153,8 +156,21 @@ internal fun configureNativeGlassCompletion(
         if (recipe.appearanceAlternate != null) updateNavigationMaterialUniforms(recipe, alpha, set)
         else updateNavigationMaterialEndpointUniforms(recipe, alpha, set)
     }
-    setRecipe(completion.recipe.forMinimumDimension(minimumDimension), completion.materialAlpha) { name, value ->
-        shader.setFloatUniform(name, value)
+    val recipe = completion.recipe.forMinimumDimension(minimumDimension)
+    val alternate = recipe.appearanceAlternate
+    if (reuseAppearanceEndpoints && completion.sourceRecipe == null && alternate != null &&
+        recipe.fills.isEmpty() && alternate.fills.isEmpty() &&
+        recipe.tintMatrix == null && alternate.tintMatrix == null
+    ) {
+        scope.cachedResource(AppearanceUniformCache, ::NativeAppearanceUniforms).update(
+            shader, scope.runtimeShaderRevision, recipe, alternate, completion.materialAlpha,
+            set = shader::setFloatUniform,
+            setScalar = shader::setFloatUniform,
+        )
+    } else {
+        // Another configuration of the mixed program may have overwritten its endpoints.
+        if (alternate != null) scope.removeCachedResource(AppearanceUniformCache)
+        setRecipe(recipe, completion.materialAlpha, shader::setFloatUniform)
     }
     completion.sourceRecipe?.let { source ->
         setRecipe(source, completion.sourceAlpha) { name, value -> shader.setFloatUniform("source_$name", value) }
@@ -175,6 +191,45 @@ internal fun configureNativeGlassCompletion(
             washCapsule = sample?.washCapsule,
         )
     }
+}
+
+/** The plain mixed-appearance program keeps its endpoint uniforms while its mix changes. */
+internal class NativeAppearanceUniforms {
+    private var shader: Any? = null
+    private var revision = 0
+    private var light: NavigationMaterialRecipe? = null
+    private var dark: NavigationMaterialRecipe? = null
+
+    fun update(
+        shader: Any,
+        revision: Int,
+        recipe: NavigationMaterialRecipe,
+        alternate: NavigationMaterialRecipe,
+        opacity: Float,
+        set: (String, FloatArray) -> Unit,
+        setScalar: (String, Float) -> Unit,
+    ) {
+        if (this.shader === shader && this.revision == revision &&
+            recipe.matchesPlainUniforms(light) && alternate.matchesPlainUniforms(dark)
+        ) {
+            val alpha = opacity.coerceIn(0f, 1f)
+            setScalar("materialOpacity", alpha)
+            setScalar("materialAppearanceMix", recipe.darkFraction)
+            setScalar("appearance_materialOpacity", alpha)
+            return
+        }
+        updateNavigationMaterialUniforms(recipe, opacity, set)
+        this.shader = shader
+        this.revision = revision
+        light = recipe
+        dark = alternate
+    }
+
+    private fun NavigationMaterialRecipe.matchesPlainUniforms(other: NavigationMaterialRecipe?): Boolean =
+        other != null && nativeFace == other.nativeFace && saturation.toRawBits() == other.saturation.toRawBits() &&
+            black.toRawBits() == other.black.toRawBits() && white.toRawBits() == other.white.toRawBits() &&
+            faceFill == other.faceFill && luminanceRollOff.toRawBits() == other.luminanceRollOff.toRawBits() &&
+            overlay == other.overlay
 }
 
 /** CPU uniform builder interpolates the angle before cos; its default maximum headroom is 1.2. */
