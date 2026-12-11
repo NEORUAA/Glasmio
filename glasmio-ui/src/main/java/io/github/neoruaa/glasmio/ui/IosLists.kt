@@ -547,6 +547,7 @@ fun GlasmioListSwipeActions(
                     .absoluteOffset { IntOffset(offset.roundToInt(), 0) }
                     .clip(Capsule())
                     .background(rowBackground)
+                    .controlLensBackground(Capsule()) { drawRect(rowBackground) }
                     .draggable(
                         state = dragState,
                         orientation = Orientation.Horizontal,

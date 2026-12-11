@@ -423,10 +423,13 @@ fun <T> GlasmioNavigationBar(
     val containerColor = colors.container
     val tabsBackdrop = rememberLayerBackdrop()
     val ownBarBackdrop = rememberLayerBackdrop()
+    val lensSource = rememberControlLensSource(backdrop)
+    val lensBackdrop = lensSource.backdrop
+    val lensOverlay = rememberSheetControlLensOverlay()
     val bottomContact = LocalBottomControlContact.current
-    val sourceBackdrop = if (bottomContact == null) rememberCombinedBackdrop(backdrop, ownBarBackdrop)
+    val sourceBackdrop = if (bottomContact == null) rememberCombinedBackdrop(lensBackdrop, ownBarBackdrop)
     else rememberCombinedBackdrop(
-        backdrop,
+        lensBackdrop,
         bottomContact.materialBackdrop,
     )
     // Background and selected-content portals retain separate, unfiltered source planes.
@@ -451,6 +454,8 @@ fun <T> GlasmioNavigationBar(
     ProvideGlassMaterialContext(materialContext) {
     BoxWithConstraints(
         modifier.then(widthModifier).height(surfaceHeight)
+            .then(lensSource.modifier)
+            .then(lensOverlay?.anchorModifier ?: Modifier)
             .onGloballyPositioned { dragCoordinateSpace.value = it },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -791,12 +796,12 @@ fun <T> GlasmioNavigationBar(
         )
         val sharesContactSurface = contactMember?.sharesSurface == true
         val morphLuminanceModifier = remember(
-            backdrop, materialContext.luminanceState, morphing, sharesContactSurface, navigationVisualBounds,
+            lensBackdrop, materialContext.luminanceState, morphing, sharesContactSurface, navigationVisualBounds,
             navigationSurfaceSize,
         ) {
             val luminance = materialContext.luminanceState
             if (morphing && !sharesContactSurface && luminance != null) Modifier.sampleBackdropLuminance(
-                backdrop = backdrop, luminanceState = luminance,
+                backdrop = lensBackdrop, luminanceState = luminance,
                 sampleBounds = {
                     val size = navigationSurfaceSize.value
                     if (size.isEmpty()) Rect.Zero else navigationVisualBounds(size)
@@ -808,7 +813,7 @@ fun <T> GlasmioNavigationBar(
             { panelPressScale.value }
         }
         val morphingNavigationGlass = rememberMorphingNavigationGlass(
-            backdrop = backdrop,
+            backdrop = lensBackdrop,
             active = morphing && !sharesContactSurface,
             shape = Capsule(),
             tint = containerColor,
@@ -820,7 +825,7 @@ fun <T> GlasmioNavigationBar(
         )
         val navigationGlassModifier = if (sharesContactSurface) Modifier.graphicsLayer(pressLayerBlock)
         else if (morphing) morphingNavigationGlass else remember(
-            backdrop,
+            lensBackdrop,
             containerColor,
             isLight,
             navigationInnerShadows,
@@ -830,7 +835,7 @@ fun <T> GlasmioNavigationBar(
             materialContext,
         ) {
             Modifier.navigationGlassBackground(
-                backdrop = backdrop,
+                backdrop = lensBackdrop,
                 shape = { Capsule() },
                 containerColor = containerColor,
                 navigationMaterial = appearance.usesBackdrop,
@@ -1155,25 +1160,34 @@ fun <T> GlasmioNavigationBar(
             }
         }
 
-        if (hasSelection || compactMode) CompositionLocalProvider(LocalViewConfiguration provides navigationViewConfiguration) {
-            Box(
-                modifier = Modifier
-                    .graphicsLayer(indicatorPositionLayerBlock)
-                    .then(indicatorSizeModifier)
-                    .then(if (isHorizontal) Modifier.testTag("HorizontalNavigationIndicator") else Modifier),
-            ) {
+        val indicator: @Composable BoxScope.() -> Unit = {
+            CompositionLocalProvider(LocalViewConfiguration provides navigationViewConfiguration) {
                 Box(
-                    Modifier.fillMaxSize()
-                        .nativeControlLensGeometry(
-                            NativeControlLensStyle.TabBarIndicator,
-                            horizontalProgress = {
-                                if (appearance.usesRefraction) selectionPressProgressState.value else 0f
-                            },
-                        )
-                        .then(indicatorBackdropModifier),
-                )
+                    modifier = Modifier
+                        .graphicsLayer(indicatorPositionLayerBlock)
+                        .then(indicatorSizeModifier)
+                        .then(if (isHorizontal) Modifier.testTag("HorizontalNavigationIndicator") else Modifier),
+                ) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .nativeControlLensGeometry(
+                                NativeControlLensStyle.TabBarIndicator,
+                                horizontalProgress = {
+                                    if (appearance.usesRefraction) selectionPressProgressState.value else 0f
+                                },
+                            )
+                            .then(indicatorBackdropModifier),
+                    )
+                }
             }
         }
+        val isLifted by remember(selectionPressProgressState) {
+            derivedStateOf { selectionPressProgressState.value > 0f }
+        }
+        PlaceControlLens(
+            lensOverlay.takeIf { appearance.usesRefraction }, active = { hasSelection && isLifted },
+            visible = hasSelection || compactMode, content = indicator,
+        )
         if (!compactMode) CompositionLocalProvider(LocalViewConfiguration provides navigationViewConfiguration) {
             // Keep input stationary and full-width while the lens moves to the pressed tab.
             // Per-item click semantics and keyboard activation remain in the content row.

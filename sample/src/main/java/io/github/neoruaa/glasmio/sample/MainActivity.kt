@@ -2038,6 +2038,7 @@ private fun SheetsDemo(layout: SamplePageLayout) {
         visible = sheet,
         skipPartiallyExpanded = false,
         onDismissRequest = { sheet = false },
+        prefersScrollingExpandsWhenScrolledToEdge = false,
         topBarBlurProgress = sheetEdgeProgress,
         topBar = {
             GlasmioSheetTopToolbar("Sheet", actions = {
@@ -2046,30 +2047,48 @@ private fun SheetsDemo(layout: SamplePageLayout) {
         },
     ) {
         val sheetPadding = LocalGlasmioSheetContentPadding.current
-        Column(Modifier.fillMaxWidth().weight(1f)) {
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), state = sheetListState, contentPadding = PaddingValues(
-            start = 16.dp, top = sheetPadding.calculateTopPadding() + 8.dp, end = 16.dp, bottom = 8.dp,
-        )) {
-            item {
-                GlasmioGroupedList {
-                    GlasmioListRow("Notifications", showTopSeparator = false, trailing = { GlasmioSwitch(checked, { checked = it }) })
-                    GlasmioListRow("Privacy", systemName = "lock", onClick = {})
-                    GlasmioListRow("Appearance", systemName = "circle.lefthalf.filled", onClick = {})
+        val doneHeight = GlasmioButtonDefaults.LargeHeight
+        val footerPadding = 16.dp
+        val bottomInset = sheetPadding.calculateBottomPadding()
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                state = sheetListState,
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    top = sheetPadding.calculateTopPadding() + 8.dp,
+                    end = 16.dp,
+                    bottom = bottomInset + doneHeight + footerPadding * 2,
+                ),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                item {
+                    GlasmioGroupedList {
+                        GlasmioListRow("Notifications", showTopSeparator = false, trailing = { GlasmioSwitch(checked, { checked = it }) })
+                        GlasmioListRow("Privacy", systemName = "lock", onClick = {})
+                        GlasmioListRow("Appearance", systemName = "circle.lefthalf.filled", onClick = {})
+                    }
                 }
-            }
-            item { Spacer(Modifier.height(24.dp)) }
-            item {
-                GlasmioGroupedList {
-                    repeat(20) { index ->
-                        GlasmioListRow("Item ${index + 1}", subtitle = if (index % 5 == 0) "Subtitle" else null,
-                            showTopSeparator = index > 0, onClick = {})
+                item {
+                    GlasmioGroupedList {
+                        repeat(20) { index ->
+                            GlasmioListRow("Item ${index + 1}", subtitle = if (index % 5 == 0) "Subtitle" else null,
+                                showTopSeparator = index > 0, onClick = {})
+                        }
                     }
                 }
             }
-        }
-        Box(Modifier.fillMaxWidth().padding(bottom = sheetPadding.calculateBottomPadding()).padding(16.dp)) {
-            GlasmioButton(onClick = { sheet = false }, modifier = Modifier.fillMaxWidth(), emphasis = GlassEmphasis.Prominent, size = GlasmioButtonSize.Large) { Text("Done") }
-        }
+            GlasmioButton(
+                onClick = { sheet = false },
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = bottomInset + footerPadding)
+                    .padding(horizontal = footerPadding)
+                    .fillMaxWidth(),
+                emphasis = GlassEmphasis.Prominent,
+                size = GlasmioButtonSize.Large,
+            ) {
+                Text("Done")
+            }
         }
     }
     GlasmioBottomSheet(visible = actionSheet, fitContent = true, onDismissRequest = { actionSheet = false }) {

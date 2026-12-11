@@ -37,6 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -82,8 +83,10 @@ import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import io.github.neoruaa.glasmio.glass.GlasmioMenuAnchorState
 import io.github.neoruaa.glasmio.glass.GlassSurface
+import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
 import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarWithTrailingItem
 import io.github.neoruaa.glasmio.scaffold.GlasmioVerticalScrollBar
@@ -2554,9 +2557,14 @@ class ComponentBehaviorTest {
             list = rememberLazyListState()
             scope = rememberCoroutineScope()
             GlasmioBottomSheet(onDismissRequest = {}, sheetState = sheet, modifier = Modifier.testTag("sheet"),
-                prefersScrollingExpandsWhenScrolledToEdge = scrollingExpands) {
-                Text("Sheet header", Modifier.fillMaxWidth().height(44.dp))
-                LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("sheet-list"), state = list) {
+                prefersScrollingExpandsWhenScrolledToEdge = scrollingExpands,
+                topBar = { Text("Sheet header", Modifier.fillMaxWidth().height(44.dp)) },
+            ) {
+                LazyColumn(
+                    Modifier.fillMaxWidth().weight(1f).testTag("sheet-list"),
+                    state = list,
+                    contentPadding = PaddingValues(top = LocalGlasmioSheetContentPadding.current.calculateTopPadding()),
+                ) {
                     items(40) { Text("Row $it", Modifier.fillMaxWidth().height(52.dp)) }
                 }
                 Text("Sheet footer", Modifier.fillMaxWidth().height(44.dp))
@@ -2568,7 +2576,9 @@ class ComponentBehaviorTest {
             swipe(Offset(centerX, height * 0.85f), Offset(centerX, height * 0.15f), 700)
         }
         awaitSheetDetent(sheet, GlasmioSheetValue.Large)
-        assertTrue(rule.onNodeWithText("Sheet header").fetchSemanticsNode().boundsInRoot.top < mediumTop)
+        val largeTop = rule.onNodeWithText("Sheet header").fetchSemanticsNode().boundsInRoot.top
+        val detentTravel = mediumTop - largeTop
+        assertTrue(detentTravel > 0f)
         val headerPixels = rule.onNodeWithText("Sheet header").captureToImage().toPixelMap()
         assertTrue((0 until headerPixels.height).any { y ->
             (0 until headerPixels.width).any { x ->
@@ -2599,6 +2609,46 @@ class ComponentBehaviorTest {
             assertEquals(GlasmioSheetValue.Medium, sheet.currentValue)
             assertTrue(list.firstVisibleItemIndex > 0)
         }
+        val header = rule.onNodeWithText("Sheet header")
+        val headerTravel = Offset(0f, detentTravel * 0.8f)
+        header.performTouchInput { swipe(center, center - headerTravel, 800) }
+        awaitSheetDetent(sheet, GlasmioSheetValue.Large)
+        rule.runOnIdle { assertTrue(list.firstVisibleItemIndex > 0) }
+        header.performTouchInput { swipe(center, center + headerTravel, 800) }
+        awaitSheetDetent(sheet, GlasmioSheetValue.Medium)
+        rule.runOnIdle { assertTrue(list.firstVisibleItemIndex > 0) }
+        header.performTouchInput { swipe(center, center - headerTravel, 800) }
+        awaitSheetDetent(sheet, GlasmioSheetValue.Large)
+        rule.runOnIdle { scope.launch { list.scrollToItem(0) } }
+        rule.waitUntil(10_000) { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 }
+        rule.onNodeWithTag("sheet-list").performTouchInput {
+            val start = Offset(centerX, height * 0.2f)
+            swipe(start, start + headerTravel, 800)
+        }
+        awaitSheetDetent(sheet, GlasmioSheetValue.Medium)
+
+        val mediumOffset = rule.runOnIdle { sheet.offset }
+        val sheetList = rule.onNodeWithTag("sheet-list")
+        val pull = sheetList.fetchSemanticsNode().boundsInRoot.height * 0.2f
+        sheetList.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, pull), 240)
+            moveBy(Offset(0f, -pull * 0.25f), 160)
+        }
+        rule.runOnIdle {
+            assertTrue(sheet.offset > mediumOffset)
+            assertFalse(list.canScrollBackward)
+        }
+        sheetList.performTouchInput {
+            moveBy(Offset(0f, -pull), 480)
+        }
+        rule.runOnIdle {
+            assertEquals(mediumOffset, sheet.offset, 1f)
+            assertTrue(list.canScrollBackward)
+        }
+        sheetList.performTouchInput { up() }
+        awaitSheetDetent(sheet, GlasmioSheetValue.Medium)
+
         rule.onNodeWithText("Sheet header").performTouchInput {
             down(center)
             moveBy(Offset(0f, -600f), 300)
@@ -2637,6 +2687,91 @@ class ComponentBehaviorTest {
         // Tap inside the sheet to verify that the overlay is above it in hit-test order.
         overlay.performTouchInput { click(originalBounds.center - dialogBounds.topLeft) }
         rule.runOnIdle { assertEquals(1, taps) }
+    }
+
+    @Test fun standaloneSheetSharesTheContentBackdropWithItsWindowOverlay() {
+        lateinit var pageBackdrop: Backdrop
+        lateinit var contentBackdrop: Backdrop
+        lateinit var overlayBackdrop: Backdrop
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        rule.setContent {
+            GlasmioTheme(appearance = GlassAppearance(liquidGlassEnabled = false)) {
+                val page = rememberCanvasBackdrop(Color.Blue)
+                SideEffect { pageBackdrop = page }
+                GlasmioBottomSheet(
+                    onDismissRequest = {},
+                    backdrop = page,
+                    fitContent = true,
+                    contentBackground = {
+                        Box(Modifier.fillMaxSize().background(Color.Green).testTag("standalone-sheet-background"))
+                    },
+                    windowOverlay = {
+                        val source = LocalGlassBackdrop.current
+                        SideEffect { overlayBackdrop = source }
+                    },
+                ) {
+                    val source = LocalGlassBackdrop.current
+                    SideEffect { contentBackdrop = source }
+                    Spacer(Modifier.height(96.dp))
+                }
+            }
+        }
+
+        val background = rule.onNodeWithTag("standalone-sheet-background").assertIsDisplayed()
+        rule.runOnIdle {
+            assertSame(contentBackdrop, overlayBackdrop)
+            assertNotSame(pageBackdrop, contentBackdrop)
+        }
+        val pixels = background.captureToImage().toPixelMap()
+        assertEquals(Color.Green, pixels[pixels.width / 2, pixels.height / 2])
+    }
+
+    @Test fun colorPickerModeChangesKeepSheetContentInPlace() {
+        content {
+            GlasmioColorPicker(
+                visible = true,
+                selectedColor = Color.Red,
+                onColorSelected = {},
+                onDismiss = {},
+                title = "Colors",
+            )
+        }
+        val title = rule.onNodeWithText("Colors").assertIsDisplayed()
+        val opacity = rule.onNodeWithText("OPACITY")
+        val titleBounds = title.fetchSemanticsNode().boundsInRoot
+        val opacityBounds = opacity.fetchSemanticsNode().boundsInRoot
+        for (label in listOf("Spectrum", "Grid", "Sliders", "Grid")) {
+            rule.onNode(hasText(label) and hasClickAction()).performClick().assertIsSelected()
+            assertEquals(titleBounds, title.fetchSemanticsNode().boundsInRoot)
+            assertEquals(opacityBounds, opacity.fetchSemanticsNode().boundsInRoot)
+        }
+    }
+
+    @Test fun colorPickerOpacityKeepsTrackBoundsAndDoesNotMoveOnThumbHold() {
+        val changes = mutableListOf<Color>()
+        content {
+            GlasmioColorPicker(
+                visible = true,
+                selectedColor = Color.Red.copy(alpha = 0.5f),
+                onColorSelected = { changes.add(it) },
+                onDismiss = {},
+                title = "Colors",
+            )
+        }
+        val slider = rule.onNodeWithContentDescription("Opacity").performScrollTo()
+        val initialBounds = slider.fetchSemanticsNode().boundsInRoot
+        slider.performTouchInput {
+            down(center - Offset(5.dp.toPx(), 0f))
+            advanceEventTime(600)
+            up()
+        }
+        rule.runOnIdle { assertTrue(changes.isEmpty()) }
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(0f)) }
+        rule.onNodeWithText("0%").assertExists()
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(1f)) }
+        rule.onNodeWithText("100%").assertExists()
+        assertEquals(initialBounds, slider.fetchSemanticsNode().boundsInRoot)
+        rule.runOnIdle { assertEquals(listOf(Color.Red.copy(alpha = 0f), Color.Red), changes) }
     }
 
     @Test fun sheetClosingRetainsItsWindowAndCanReverseBeforeRemoval() {
@@ -2886,14 +3021,27 @@ class ComponentBehaviorTest {
             rule.onNodeWithTag("material-reference-card").fetchSemanticsNode().boundsInRoot.center
         fun sample(pixels: androidx.compose.ui.graphics.PixelMap, point: Offset): Color =
             pixels[point.x.toInt().coerceIn(0, pixels.width - 1), point.y.toInt().coerceIn(0, pixels.height - 1)]
-        fun assertBias(bare: androidx.compose.ui.graphics.PixelMap, bias: Int) {
+        fun assertLightFill(bare: androidx.compose.ui.graphics.PixelMap) {
+            rule.runOnIdle { assertEquals(0.55f, tableAlpha, 0.001f) }
+            val drawn = rule.onNode(isDialog()).captureToImage().toPixelMap()
+            val tableFill = Color(0xFFE2E2E7).copy(alpha = 0.55f)
+            val cellFill = Color.White.copy(alpha = 0.55f)
+            for (point in listOf(rowSample(), cardSample())) {
+                val actual = sample(drawn, point)
+                val expected = cellFill.compositeOver(tableFill.compositeOver(sample(bare, point)))
+                assertEquals(expected.red * 255f, actual.red * 255f, 3f)
+                assertEquals(expected.green * 255f, actual.green * 255f, 3f)
+                assertEquals(expected.blue * 255f, actual.blue * 255f, 3f)
+            }
+        }
+        fun assertDarkGlassTable(bare: androidx.compose.ui.graphics.PixelMap) {
+            rule.runOnIdle { assertEquals(0f, tableAlpha, 0.001f) }
             val drawn = rule.onNode(isDialog()).captureToImage().toPixelMap()
             for (point in listOf(rowSample(), cardSample())) {
                 val original = sample(bare, point)
                 val transformed = sample(drawn, point)
-                listOf(transformed.red - original.red, transformed.green - original.green, transformed.blue - original.blue).forEach {
-                    // Golden CAColorMatrix bias observed on the physical iPhone, in 8-bit sRGB.
-                    assertEquals(bias.toFloat(), it * 255f, 3f)
+                listOf(original.red to transformed.red, original.green to transformed.green, original.blue to transformed.blue).forEach { (base, result) ->
+                    assertEquals((base + 0.06f).coerceAtMost(1f) * 255f, result * 255f, 3f)
                 }
             }
         }
@@ -2901,8 +3049,8 @@ class ComponentBehaviorTest {
             val pixels = rule.onNode(isDialog()).captureToImage().toPixelMap()
             val point = rowSample()
             val actualCell = sample(pixels, point)
-            val row = rule.onNodeWithTag("material-reference-rows").fetchSemanticsNode().boundsInRoot
-            val actualCanvas = sample(pixels, Offset(point.x, row.bottom + 20f * density))
+            val card = rule.onNodeWithTag("material-reference-card").fetchSemanticsNode().boundsInRoot
+            val actualCanvas = sample(pixels, Offset(card.center.x, card.top - 32f * density))
             val actualCard = sample(pixels, cardSample())
             listOf(actualCell to cell, actualCard to cell, actualCanvas to canvas).forEach { (actual, expected) ->
                 assertEquals(expected.red * 255f, actual.red * 255f, 1f)
@@ -2920,33 +3068,39 @@ class ComponentBehaviorTest {
         awaitSheetDetent(sheet, GlasmioSheetValue.Large)
         rule.waitForIdle()
         rule.onNodeWithText("Native material reference").assertIsDisplayed()
+        val lightExpanded = rule.onNode(isDialog()).captureToImage().toPixelMap()
+        assertEquals(Color(0xFFF5F5F4), lightExpanded[lightExpanded.width / 2, lightExpanded.height / 2])
         save("sheet-reference-large.png")
         rule.runOnIdle { scope.launch { sheet.partialExpand() } }
         awaitSheetDetent(sheet, GlasmioSheetValue.Medium)
         rule.runOnIdle { table = true }
         rule.waitForIdle()
         save("sheet-reference-table-medium.png")
-        assertBias(lightBare, -15)
+        assertLightFill(lightBare)
         rule.mainClock.autoAdvance = false
         try {
             rule.runOnIdle { scope.launch { sheet.expand() } }
             rule.mainClock.advanceTimeUntil(1_000) { sheet.expansionProgress > 0.5f }
             rule.mainClock.advanceTimeBy(64)
             rule.runOnIdle {
-                assertTrue("Expected the grouped background to fade in, alpha was $tableAlpha", tableAlpha in 0.01f..0.99f)
+                assertTrue("Expected the grouped background to fade in, alpha was $tableAlpha",
+                    tableAlpha > 0.55f && tableAlpha < 1f)
             }
             val pixels = rule.onNode(isDialog()).captureToImage().toPixelMap()
             for (point in listOf(rowSample(), cardSample())) {
                 val carrier = sample(pixels, point)
                 assertTrue("The cell background must still be blending, color was $carrier",
-                    minOf(carrier.red, carrier.green, carrier.blue) < 0.98f)
+                    minOf(carrier.red, carrier.green, carrier.blue) < 1f)
             }
         } finally {
             rule.mainClock.autoAdvance = true
         }
         awaitSheetDetent(sheet, GlasmioSheetValue.Large)
         save("sheet-reference-table-large.png")
-        assertOpaqueTable(Color.White, Color(0xFFF2F2F7))
+        assertOpaqueTable(Color.White, Color(0xFFF5F5F4))
+        rule.runOnIdle { scope.launch { sheet.partialExpand() } }
+        awaitSheetDetent(sheet, GlasmioSheetValue.Medium)
+        assertLightFill(lightBare)
         rule.runOnIdle { visible = false }
         awaitSheetDetent(sheet, GlasmioSheetValue.Hidden)
         rule.runOnIdle { assertFalse(sheet.isVisible) }
@@ -2957,11 +3111,11 @@ class ComponentBehaviorTest {
         rule.runOnIdle { table = true }
         rule.waitForIdle()
         save("sheet-reference-dark-table-medium.png")
-        assertBias(darkBare, 15)
+        assertDarkGlassTable(darkBare)
         rule.runOnIdle { scope.launch { sheet.expand() } }
         awaitSheetDetent(sheet, GlasmioSheetValue.Large)
         save("sheet-reference-dark-table-large.png")
-        assertOpaqueTable(Color(0xFF1C1C1E), Color(0xFF1C1C1E))
+        assertOpaqueTable(Color(0xFF272729), Color(0xFF1C1C1E))
     }
 
     @Test fun systemBackDismissesAlertAndSheet() {

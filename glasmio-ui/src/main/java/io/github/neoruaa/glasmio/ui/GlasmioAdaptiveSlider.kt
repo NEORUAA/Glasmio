@@ -217,7 +217,9 @@ private fun <T> AdaptiveSegmentedRenderer(
         restingFill.target(if (dragKind != 0) 0f else .8f)
     }
     val source = rememberLayerBackdrop()
-    val combined = rememberCombinedBackdrop(backdrop, source)
+    val lensSource = rememberControlLensSource(backdrop)
+    val combined = rememberCombinedBackdrop(lensSource.backdrop, source)
+    val lensOverlay = rememberSheetControlLensOverlay()
     val trackColor = colors.systemGray5
     BoxWithConstraints(modifier.swipeBackExcluded(enabled).fillMaxWidth().then(if (standalone) Modifier.semantics(mergeDescendants = true) { } else Modifier)) {
         val weights = items.map { (key, _) ->
@@ -288,6 +290,8 @@ private fun <T> AdaptiveSegmentedRenderer(
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(
                 Modifier.fillMaxWidth().height(56.dp).alpha(if (enabled) 1f else .45f)
+                    .then(lensSource.modifier)
+                    .then(lensOverlay?.anchorModifier ?: Modifier)
                     .pointerInput(enabled, adaptiveEnabled, ltr, adaptiveItem, discrete) {
                         if (!enabled) return@pointerInput
                         fun logical(x: Float) = if (currentLtr) x else size.width - x
@@ -436,14 +440,18 @@ private fun <T> AdaptiveSegmentedRenderer(
                     if (index == adaptiveIndex) Box(Modifier.fillMaxSize().alpha((1f - expansion.value).coerceIn(0f, 1f)),
                         contentAlignment = Alignment.Center) { AdaptiveThumbGlyph(thumbContent) }
                 }
-                if (showChildThumb) {
+                val lifted = { dragKind == 1 || scale.value > 1.0001f }
+                val overlay = lensOverlay.takeIf { GlasmioTheme.appearance.usesBackdrop }
+                PlaceControlLens(overlay, active = lifted, visible = showChildThumb) {
                     val thumbModifier = Modifier.align(AbsoluteAlignment.TopLeft)
                         .absoluteOffset { androidx.compose.ui.unit.IntOffset(physicalLeft.roundToInt(), with(density) { 2.dp.roundToPx() }) }
                         .width(with(density) { thumbWidth.toDp() }).height(52.dp)
                         .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
                         .clearAndSetSemantics { }
                     GlassSurface(
-                        modifier = thumbModifier.alpha(expansion.value.coerceIn(0f, 1f)),
+                        modifier = thumbModifier.alpha(
+                            expansion.value.coerceIn(0f, 1f) * if (!enabled && overlay != null && lifted()) .45f else 1f,
+                        ),
                         backdrop = combined, shape = Capsule(), material = NavigationGlassMaterial.Clear,
                         navigationSurfaceColor = null, onClick = null,
                         pressHighlight = null,

@@ -178,7 +178,10 @@ fun <T> GlasmioTabBar(
     val previewDisplayLayer = rememberGraphicsLayer()
     val labelsBackdrop = rememberLayerBackdrop()
     val trackBackdrop = rememberLayerBackdrop()
-    val indicatorBackdrop = rememberCombinedBackdrop(backdrop, trackBackdrop)
+    val lensSource = rememberControlLensSource(backdrop)
+    val lensBackdrop = lensSource.backdrop
+    val indicatorBackdrop = rememberCombinedBackdrop(lensBackdrop, trackBackdrop)
+    val lensOverlay = rememberSheetControlLensOverlay()
     val materialContext = rememberGlassMaterialContext()
     val innerShadows = rememberNavigationInnerShadows(appearance.usesBackdrop, renderScale = .5f)
     val scope = rememberCoroutineScope()
@@ -200,6 +203,8 @@ fun <T> GlasmioTabBar(
 
     BoxWithConstraints(
         modifier.width(naturalWidth).swipeBackExcluded().height(GlasmioTabBarDefaults.Height)
+            .then(lensSource.modifier)
+            .then(lensOverlay?.anchorModifier ?: Modifier)
             .graphicsLayer {
                 // The hidden source must still draw while exporting its unattenuated preview.
                 alpha = if (presentation.capturesPreview) 1f else presentation.contentAlpha().coerceIn(0f, 1f)
@@ -361,7 +366,7 @@ fun <T> GlasmioTabBar(
         }
             .then(if (appearance.usesBackdrop) Modifier.layerBackdrop(trackBackdrop) else Modifier)
             .navigationGlassBackground(
-                backdrop = backdrop, shape = { Capsule() }, containerColor = colors.container,
+                backdrop = lensBackdrop, shape = { Capsule() }, containerColor = colors.container,
                 navigationMaterial = appearance.usesBackdrop, innerShadows = innerShadows,
                 isDark = colors.isDark, appearance = appearance, materialContext = materialContext,
                 material = NavigationGlassMaterial.RegularLarge,
@@ -429,45 +434,52 @@ fun <T> GlasmioTabBar(
                 }.then(panelTransform).padding(GlasmioTabBarDefaults.ContentPadding),
         ) { Labels(interactive = false) }
 
-        if (selectedIndex >= 0) Box(
-            Modifier.align(AbsoluteAlignment.TopLeft).graphicsLayer {
-                val center = if (isLtr) paddingPx + animation.centerPx else surfaceWidthPx - paddingPx - animation.centerPx
-                val panelCenter = surfaceWidthPx / 2f
-                translationX = panelCenter + (center - panelCenter) * panelScale() + panelOffset() - size.width / 2f
-                translationY = GlasmioTabBarDefaults.ContentPadding.toPx()
-            }.height(GlasmioTabBarDefaults.IndicatorHeight).clearAndSetSemantics { }
-                .layout { measurable, constraints ->
-                    val width = indicatorWidthPx
-                    val child = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-                    layout(child.width, child.height) { child.place(0, 0) }
-                }.testTag("LandscapeNavigationIndicator"),
-        ) {
-            Box(Modifier.fillMaxSize().layout { measurable, constraints ->
-                val progress = if (appearance.usesRefraction) animation.pressProgress else 0f
-                val width = (constraints.maxWidth + 16.dp.toPx() * progress).roundToInt().coerceAtLeast(1)
-                val height = (constraints.maxHeight + 16.dp.toPx() * progress).roundToInt().coerceAtLeast(1)
-                val child = measurable.measure(Constraints.fixed(width, height))
-                layout(constraints.maxWidth, constraints.maxHeight) {
-                    child.place((constraints.maxWidth - width) / 2, (constraints.maxHeight - height) / 2)
-                }
-            }.testTag("LandscapeNavigationLiftedLens")
-                .drawPlainBackdrop(
-                    backdrop = if (appearance.usesRefraction) indicatorBackdrop else emptyBackdrop(),
-                    shape = { Capsule() }, effects = {
-                        if (appearance.usesRefraction) nativeControlLens(
-                            style = NativeControlLensStyle.TabBarIndicator,
-                            liftProgress = animation.pressProgress,
-                            isDark = colors.isDark, liftedContent = labelsBackdrop,
-                        )
-                    }, layerBlock = {
-                        scaleX = panelScale() * animation.scaleX
-                        scaleY = panelScale() * animation.scaleY
-                        translationX = animation.flexOffsetPx * if (isLtr) 1f else -1f
-                    }, onDrawSurface = {
-                        if (!appearance.usesRefraction) drawRect(colors.content.copy(alpha = .1f))
-                    },
-                ))
+        val indicator: @Composable BoxScope.() -> Unit = {
+            Box(
+                Modifier.align(AbsoluteAlignment.TopLeft).graphicsLayer {
+                    val center = if (isLtr) paddingPx + animation.centerPx else surfaceWidthPx - paddingPx - animation.centerPx
+                    val panelCenter = surfaceWidthPx / 2f
+                    translationX = panelCenter + (center - panelCenter) * panelScale() + panelOffset() - size.width / 2f
+                    translationY = GlasmioTabBarDefaults.ContentPadding.toPx()
+                }.height(GlasmioTabBarDefaults.IndicatorHeight).clearAndSetSemantics { }
+                    .layout { measurable, constraints ->
+                        val width = indicatorWidthPx
+                        val child = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                        layout(child.width, child.height) { child.place(0, 0) }
+                    }.testTag("LandscapeNavigationIndicator"),
+            ) {
+                Box(Modifier.fillMaxSize().layout { measurable, constraints ->
+                    val progress = if (appearance.usesRefraction) animation.pressProgress else 0f
+                    val width = (constraints.maxWidth + 16.dp.toPx() * progress).roundToInt().coerceAtLeast(1)
+                    val height = (constraints.maxHeight + 16.dp.toPx() * progress).roundToInt().coerceAtLeast(1)
+                    val child = measurable.measure(Constraints.fixed(width, height))
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        child.place((constraints.maxWidth - width) / 2, (constraints.maxHeight - height) / 2)
+                    }
+                }.testTag("LandscapeNavigationLiftedLens")
+                    .drawPlainBackdrop(
+                        backdrop = if (appearance.usesRefraction) indicatorBackdrop else emptyBackdrop(),
+                        shape = { Capsule() }, effects = {
+                            if (appearance.usesRefraction) nativeControlLens(
+                                style = NativeControlLensStyle.TabBarIndicator,
+                                liftProgress = animation.pressProgress,
+                                isDark = colors.isDark, liftedContent = labelsBackdrop,
+                            )
+                        }, layerBlock = {
+                            scaleX = panelScale() * animation.scaleX
+                            scaleY = panelScale() * animation.scaleY
+                            translationX = animation.flexOffsetPx * if (isLtr) 1f else -1f
+                        }, onDrawSurface = {
+                            if (!appearance.usesRefraction) drawRect(colors.content.copy(alpha = .1f))
+                        },
+                    ))
+            }
         }
+        val isLifted by remember(animation) { derivedStateOf { animation.pressProgress > 0f } }
+        PlaceControlLens(
+            lensOverlay.takeIf { appearance.usesRefraction && isInteractive && !presentation.capturesPreview },
+            active = { isLifted }, visible = selectedIndex >= 0, content = indicator,
+        )
         if (isInteractive) Box(
             Modifier.fillMaxSize()
                 .padding(

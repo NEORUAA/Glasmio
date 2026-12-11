@@ -204,8 +204,10 @@ fun GlasmioSwitch(
     }
 
     val isLifted by remember(animation) { derivedStateOf { animation.pressProgress > 0.0001f } }
+    val lensOverlay = rememberSheetControlLensOverlay()
+    val lensSource = rememberControlLensSource(backdrop)
     val trackBackdrop = rememberLayerBackdrop()
-    val thumbBackdrop = rememberCombinedBackdrop(backdrop, trackBackdrop)
+    val thumbBackdrop = rememberCombinedBackdrop(lensSource.backdrop, trackBackdrop)
     val restingThumbModifier = remember(animation) {
         Modifier.graphicsLayer {
             // Velocity deformation is independent of the native lens's measured lift.
@@ -244,6 +246,8 @@ fun GlasmioSwitch(
             .swipeBackExcluded(enabled)
             .alpha(if (enabled) 1f else 0.5f)
             .size(width = 63.dp, height = 28.dp)
+            .then(lensSource.modifier)
+            .then(lensOverlay?.anchorModifier ?: Modifier)
             .semantics(mergeDescendants = true) {
                 role = Role.Switch
                 toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
@@ -263,20 +267,23 @@ fun GlasmioSwitch(
                 .drawBehind { drawRect(colorLerp(track, onColor, animation.value)) }
                 .size(width = 63.dp, height = 28.dp),
         )
-        Box(
-            Modifier
-                .graphicsLayer {
-                    val padding = 2.dp.toPx()
-                    translationX = if (ltr) lerp(padding, padding + travelPx, animation.value)
-                    else lerp(-padding, -(padding + travelPx), animation.value)
-                }
-                .size(width = 37.dp, height = 24.dp)
-                .nativeControlLensGeometry(
-                    NativeControlLensStyle.SwitchThumb,
-                    horizontalProgress = { if (appearance.usesRefraction) animation.pressProgress else 0f },
-                )
-                .then(if (appearance.usesRefraction && isLifted) thumbGlassModifier else restingThumbModifier),
-        )
+        val thumb: @Composable BoxScope.() -> Unit = {
+            Box(
+                Modifier.align(Alignment.CenterStart)
+                    .graphicsLayer {
+                        val padding = 2.dp.toPx()
+                        translationX = if (ltr) lerp(padding, padding + travelPx, animation.value)
+                        else lerp(-padding, -(padding + travelPx), animation.value)
+                    }
+                    .size(width = 37.dp, height = 24.dp)
+                    .nativeControlLensGeometry(
+                        NativeControlLensStyle.SwitchThumb,
+                        horizontalProgress = { if (appearance.usesRefraction) animation.pressProgress else 0f },
+                    )
+                    .then(if (appearance.usesRefraction && isLifted) thumbGlassModifier else restingThumbModifier),
+            )
+        }
+        PlaceControlLens(lensOverlay.takeIf { appearance.usesRefraction }, active = { isLifted }, content = thumb)
     }
 }
 
@@ -312,6 +319,8 @@ fun GlasmioSlider(
         if (appearance.reduceTransparency) it.compositeOver(colors.elevatedBackground) else it
     }
     val trackBackdrop = rememberLayerBackdrop()
+    val lensOverlay = rememberSheetControlLensOverlay()
+    val lensSource = rememberControlLensSource(backdrop)
     val currentEnabled by rememberUpdatedState(enabled)
     val currentValue by rememberUpdatedState(value.coerceIn(valueRange))
     val currentOnValueChange by rememberUpdatedState(onValueChange)
@@ -336,6 +345,8 @@ fun GlasmioSlider(
             .swipeBackExcluded(enabled)
             .fillMaxWidth()
             .height(40.dp)
+            .then(lensSource.modifier)
+            .then(lensOverlay?.anchorModifier ?: Modifier)
             .progressSemantics(displayedValue, valueRange)
             .semantics {
                 if (!enabled) disabled()
@@ -390,7 +401,7 @@ fun GlasmioSlider(
             dragging = false
             animation.release()
         }
-        val thumbBackdrop = rememberCombinedBackdrop(backdrop, trackBackdrop)
+        val thumbBackdrop = rememberCombinedBackdrop(lensSource.backdrop, trackBackdrop)
         val thumbGlassModifier = remember(thumbBackdrop, animation, appearance, colors.isDark, accent) {
             Modifier.drawPlainBackdrop(
                 backdrop = if (appearance.usesRefraction) thumbBackdrop else emptyBackdrop(),
@@ -440,20 +451,24 @@ fun GlasmioSlider(
                     },
             )
         }
-        Box(
-            Modifier
-                .offset {
-                    // Place the lens before it records the backdrop for this position.
-                    IntOffset(((trackWidth - thumbWidthPx) * progress()).fastRoundToInt(), 0)
-                }
-                .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-                .size(width = 37.dp, height = 24.dp)
-                .nativeControlLensGeometry(
-                    NativeControlLensStyle.SliderThumb,
-                    horizontalProgress = { if (appearance.usesRefraction) animation.pressProgress else 0f },
-                )
-                .then(thumbGlassModifier),
-        )
+        val thumb: @Composable BoxScope.() -> Unit = {
+            Box(
+                Modifier.align(Alignment.CenterStart)
+                    .offset {
+                        // Place the lens before it records the backdrop for this position.
+                        IntOffset(((trackWidth - thumbWidthPx) * progress()).fastRoundToInt(), 0)
+                    }
+                    .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+                    .size(width = 37.dp, height = 24.dp)
+                    .nativeControlLensGeometry(
+                        NativeControlLensStyle.SliderThumb,
+                        horizontalProgress = { if (appearance.usesRefraction) animation.pressProgress else 0f },
+                    )
+                    .then(thumbGlassModifier),
+            )
+        }
+        val isLifted by remember(animation) { derivedStateOf { animation.pressProgress > 0f } }
+        PlaceControlLens(lensOverlay.takeIf { appearance.usesRefraction }, active = { isLifted }, content = thumb)
         // Use a stationary input surface. Measuring deltas in the translated thumb's
         // coordinates subtracts its own movement and makes dragging feel damped.
         Box(
@@ -573,18 +588,22 @@ fun <T> GlasmioSegmentedControl(
     val scope = rememberCoroutineScope()
     val tabsBackdrop = rememberLayerBackdrop()
     val trackBackdrop = rememberLayerBackdrop()
-    val indicatorBackdrop = rememberCombinedBackdrop(backdrop, trackBackdrop)
+    val lensSource = rememberControlLensSource(backdrop)
+    val indicatorBackdrop = rememberCombinedBackdrop(lensSource.backdrop, trackBackdrop)
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val trackColor = colors.segmentedControlBackground.let {
         if (appearance.reduceTransparency) it.compositeOver(colors.elevatedBackground) else it
     }
     val indicatorHeight = height - 4.dp
     val indicatorColor = if (isLight) Color.White else Color(0xFF636366)
+    val lensOverlay = rememberSheetControlLensOverlay()
 
     val dragCoordinateSpace = remember { mutableStateOf<LayoutCoordinates?>(null) }
     BoxWithConstraints(
         modifier.swipeBackExcluded(enabled).height(height).selectableGroup().alpha(if (enabled) 1f else 0.45f)
-            .onGloballyPositioned { dragCoordinateSpace.value = it },
+            .then(lensSource.modifier)
+            .onGloballyPositioned { dragCoordinateSpace.value = it }
+            .then(lensOverlay?.anchorModifier ?: Modifier),
     ) {
         val density = LocalDensity.current
         val contentWidthPx = constraints.maxWidth.coerceAtLeast(items.size).toFloat()
@@ -642,8 +661,9 @@ fun <T> GlasmioSegmentedControl(
                 }
             }
         }
-        val isLifted by remember(motion) { derivedStateOf { motion.pressProgress > 0f } }
-        val useGlass = appearance.usesRefraction && isLifted
+        val useGlass by remember(motion, appearance.usesRefraction) {
+            derivedStateOf { appearance.usesRefraction && motion.pressProgress > 0f }
+        }
         // Hand off the original resting fill early in the lens's lift spring.
         val glassOpacity = { (motion.pressProgress / 0.15f).coerceIn(0f, 1f) }
 
@@ -654,7 +674,6 @@ fun <T> GlasmioSegmentedControl(
                 .background(trackColor),
         )
         val indicatorPosition = Modifier
-            .align(AbsoluteAlignment.TopLeft)
             .graphicsLayer {
                 val center = tabWidthPx / 2f + motion.centerPx
                 val physicalCenter = if (isLtr) center else contentWidthPx - center
@@ -668,7 +687,7 @@ fun <T> GlasmioSegmentedControl(
                 layout(width, child.height) { child.place(0, 0) }
             }
         if (selectedIndex >= 0) {
-            Box(indicatorPosition.graphicsLayer {
+            Box(Modifier.align(AbsoluteAlignment.TopLeft).then(indicatorPosition).graphicsLayer {
                 if (appearance.usesRefraction) alpha = 1f - glassOpacity()
                 scaleX = motion.scaleX
                 scaleY = motion.scaleY
@@ -696,31 +715,36 @@ fun <T> GlasmioSegmentedControl(
                     interactive = false,
                 )
             }
-            Box(indicatorPosition.clearAndSetSemantics { }) {
-                Box(
-                    Modifier.fillMaxSize()
-                        .nativeControlLensGeometry(NativeControlLensStyle.TabBarIndicator, { motion.pressProgress })
-                        .drawPlainBackdrop(
-                            backdrop = indicatorBackdrop,
-                            shape = { Capsule() },
-                            effects = {
-                                nativeControlLens(
-                                    style = NativeControlLensStyle.TabBarIndicator,
-                                    liftProgress = motion.pressProgress,
-                                    isDark = !isLight,
-                                    liftedContent = tabsBackdrop,
-                                )
-                            },
-                            layerBlock = {
-                                alpha = glassOpacity()
-                                scaleX = motion.scaleX
-                                scaleY = motion.scaleY
-                                translationX = if (isLtr) motion.flexOffsetPx else -motion.flexOffsetPx
-                            },
-                        ),
-                )
+        }
+        val lens: @Composable BoxScope.() -> Unit = {
+            if (useGlass) {
+                Box(Modifier.align(AbsoluteAlignment.TopLeft).then(indicatorPosition).clearAndSetSemantics { }) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .nativeControlLensGeometry(NativeControlLensStyle.TabBarIndicator, { motion.pressProgress })
+                            .drawPlainBackdrop(
+                                backdrop = indicatorBackdrop,
+                                shape = { Capsule() },
+                                effects = {
+                                    nativeControlLens(
+                                        style = NativeControlLensStyle.TabBarIndicator,
+                                        liftProgress = motion.pressProgress,
+                                        isDark = !isLight,
+                                        liftedContent = tabsBackdrop,
+                                    )
+                                },
+                                layerBlock = {
+                                    alpha = glassOpacity()
+                                    scaleX = motion.scaleX
+                                    scaleY = motion.scaleY
+                                    translationX = if (isLtr) motion.flexOffsetPx else -motion.flexOffsetPx
+                                },
+                            ),
+                    )
+                }
             }
         }
+        PlaceControlLens(lensOverlay.takeIf { appearance.usesRefraction }, active = { useGlass }, content = lens)
         if (appearance.usesRefraction && enabled) NavigationIndicatorLensWarmup(isDark = !isLight)
         if (enabled) {
             // Input stays stationary while the selection previews, stretches and settles.

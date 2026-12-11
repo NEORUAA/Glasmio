@@ -133,9 +133,15 @@ internal fun rememberGlasmioTextEditingHost(): GlasmioTextEditingHost {
 
 /** A modal must own its chrome in its own window, rather than using the activity overlay. */
 @Composable
-internal fun GlasmioTextEditingWindow(backdrop: Backdrop, content: @Composable () -> Unit) {
+internal fun GlasmioTextEditingWindow(
+    backdrop: Backdrop,
+    loupeFallback: Backdrop? = LocalSheetLensBackdrop.current,
+    content: @Composable () -> Unit,
+) {
     if (LocalGlasmioTextEditingHost.current == null) content()
-    else GlasmioTextSelectionHost(backdrop = rememberCrossWindowBackdrop(backdrop), content = content)
+    else CompositionLocalProvider(LocalSheetLensBackdrop provides loupeFallback) {
+        GlasmioTextSelectionHost(backdrop = rememberCrossWindowBackdrop(backdrop), content = content)
+    }
 }
 
 /**
@@ -799,13 +805,14 @@ internal fun GlasmioTextEditingOverlay(host: GlasmioTextEditingHost, backdrop: B
     val source = liveSource ?: editor.magnifierRetainedSource ?: return
     val originSize = editor.magnifierOriginSize() ?: return
     if (!editor.allowsMagnifier()) return
-    val combined = remember(backdrop, host.recording, handlesBackdrop) {
+    val lensBackdrop = LocalSheetLensBackdrop.current ?: backdrop
+    val combined = remember(lensBackdrop, host.recording, handlesBackdrop) {
         object : Backdrop {
             override val isCoordinatesDependent: Boolean
-                get() = backdrop.isCoordinatesDependent || host.recording.isCoordinatesDependent ||
+                get() = lensBackdrop.isCoordinatesDependent || host.recording.isCoordinatesDependent ||
                     handlesBackdrop.isCoordinatesDependent
             override fun DrawScope.drawBackdrop(density: Density, coordinates: LayoutCoordinates?, layerBlock: (GraphicsLayerScope.() -> Unit)?) {
-                with(backdrop) { drawBackdrop(density, coordinates, layerBlock) }
+                with(lensBackdrop) { drawBackdrop(density, coordinates, layerBlock) }
                 with(host.recording) { drawBackdrop(density, coordinates, layerBlock) }
                 with(handlesBackdrop) { drawBackdrop(density, coordinates, layerBlock) }
             }

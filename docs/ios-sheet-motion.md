@@ -594,13 +594,17 @@ converting native Display P3 PNGs to sRGB. The Android light backing uses a whit
 SrcOver pass at 0.232 and a white Plus pass at 0.065; dark uses `#111111` at 0.43.
 These renderer mappings are measured approximations to the private regular/sheet
 filter, not recovered Apple GPU coefficients. The table and cell semantic colors
-and their vibrancy matrices, in contrast, follow the read-back UIKit values.
+and their vibrancy matrices are listed above as the UIKit reference.
 
 On the isolated low-frequency body region, input-normalized RGB RMS errors are
 0.81/255 light and 0.71/255 dark for the bare sheet, and 1.04/255 light and
 0.99/255 dark for the cell. The source-normalized comparison excludes text,
 separators, progressive header effects, optical edges, shadows and different
 hardware bottom corners. It is not a whole-image pixel-parity measurement.
+
+At the glass detent, Glasmio light sheets use a `#E2E2E7` canvas and white
+cells, both at 55% opacity. At the expanded detent, the light canvas uses
+opaque `#F5F5F4` and cells use opaque white.
 The reproducible local evidence is
 `build/reports/uikit-sheet-native/separated-avd-optical-comparison.json`.
 

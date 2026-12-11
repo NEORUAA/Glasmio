@@ -383,7 +383,7 @@ material observations. The touch tooltip is specific to Glasmio.
 
 `GlasmioAlertButtonSpec` carries the action, role, and enabled state. Keep alerts and sheets in composition and drive their `visible` state so the window and its backdrop remain mounted through dismissal.
 
-`GlasmioBottomSheet` owns its modal window, native-style detents, drag resistance, projected release and scroll handoff. Its `GlasmioSheetState` is independent of Material3. Enable medium and large with `skipPartiallyExpanded = false`; the default has only large. Medium is resolved from available height and safe areas, then the entire platter and its content are uniformly inset. Upward scrolling expands the sheet before scrolling its content. At large, content scrolling and its fling take over; dragging down at the content's top returns control to the sheet. Set `prefersScrollingExpandsWhenScrolledToEdge = false` to reserve expansion for direct dragging or state commands.
+`GlasmioBottomSheet` owns its modal window, native-style detents, drag resistance, projected release and scroll handoff. Its `GlasmioSheetState` is independent of Material3. Enable medium and large with `skipPartiallyExpanded = false`; the default has only large. Medium is resolved from available height and safe areas, then the entire platter and its content are uniformly inset. Upward scrolling expands the sheet before scrolling its content. At large, content scrolling and its fling take over; dragging down at the content's top returns control to the sheet. Set `prefersScrollingExpandsWhenScrolledToEdge = false` to scroll the content at either detent. With a pinned `topBar`, drag the header or grabber to expand or collapse directly. A downward drag at the start of the content still hands off to the sheet. Reversing that drag returns the sheet to its lowest visible detent before content scrolling resumes.
 
 The medium background is glass; the large background uses the system background color. Crossing the native full-height threshold retargets a separate background spring. `fitContent = true` presents a short action panel with floating insets. Vertical spacing includes the IME by default and can be overridden through `contentWindowInsets` and `contentNavigationBarInsets`. See the [native sheet reference](ios-sheet-motion.md) for the recovered implementation and device measurements.
 
@@ -396,7 +396,11 @@ according to `LocalGlasmioHorizontalSafeAreaEnabled`. In full-screen mode this s
 also keeps toolbar controls inside the hardware insets. Backgrounds span the full platter.
 The custom player sheet retains its separate layout and motion contract.
 
-Inside a sheet, grouped rows inherit UIKit's material context. Medium rows transform the sheet's exported backplate with the native vibrancy matrix; Large rows use opaque semantic colors. Labels and separators follow their own native color roles. With `topBar`, the host keeps the grouped-table canvas separate from fading content. Use `contentBackground` for custom backgrounds, rather than painting a background on the foreground scroll container. Without `topBar`, apply `GlasmioTheme.colors.groupedBackground` to the table container as before. The sheet's own backing, the table canvas and its cells are separate layers.
+Inside a sheet, grouped rows inherit UIKit's material context. At the Medium detent, dark rows use backplate vibrancy and light rows use a translucent fill. Large rows use opaque semantic colors. Labels and separators follow their own native color roles. With `topBar`, the host keeps the grouped-table canvas separate from fading content. Use `contentBackground` for custom backgrounds, rather than painting a background on the foreground scroll container. Without `topBar`, apply `GlasmioTheme.colors.groupedBackground` to the table container as before. The sheet's own backing, the table canvas and its cells are separate layers.
+
+Sheet body and `windowOverlay` controls sample their local background. Cards and grouped rows add their own painted layer over the sheet backdrop, which includes `contentBackground`. Use `Modifier.glasmioControlBackground` for a custom color or brush that should participate in this composition. Lifted lenses draw above the toolbar, outline, and window overlay.
+
+At the light glass detent, the sheet canvas uses `#E2E2E7` and cards use `#FFFFFF`, both at 55% opacity. At the expanded detent, the light canvas uses opaque `#F5F5F4` and cards use opaque white. In dark mode the content background uses `#1C1C1E` and expanded cards use `#272729`. Space separate card groups 20 dp apart in the sheet content layout.
 
 Put `GlasmioSheetTopToolbar` in the modal's `topBar` slot for a pinned progressive-blur header.
 Only the body is recorded into the header's backdrop, excluding the toolbar and grabber.
@@ -492,6 +496,7 @@ fun ModalScreen() = ExampleHost {
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f),
             state = detailsList,
+            verticalArrangement = Arrangement.spacedBy(20.dp),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
                 top = safePadding.calculateTopPadding() + 8.dp,
                 bottom = safePadding.calculateBottomPadding() + 16.dp),
