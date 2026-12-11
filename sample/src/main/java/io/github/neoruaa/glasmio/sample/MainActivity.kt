@@ -515,7 +515,7 @@ private fun SampleNavigation(
             state = adaptiveNavigation,
             contentBackdrop = navigationBackdrop,
             layout = navigationLayout,
-            extendContentUnderSidebar = currentRoute.value != "Materials" && currentRoute.value != "MaterialTab",
+            extendContentUnderSidebar = topTabs && currentRoute.value != "Materials" && currentRoute.value != "MaterialTab",
             sidebar = {
                 SampleSidebar(adaptiveNavigation, tabItems, selectedRoot, ::selectTab, ::selectComponent, { selectTab(SearchTab) })
             },
