@@ -71,7 +71,16 @@ class GlasmioNavigationScrollState internal constructor(initialCompact: Boolean)
     val nestedScrollConnection: NestedScrollConnection = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
             if (!enabled || available.y == 0f) return Offset.Zero
-            if (source == NestedScrollSource.UserInput && !isTracking) beginDrag()
+            if (source == NestedScrollSource.UserInput && !isTracking) {
+                beginDrag()
+                if (available.y < 0f && atEnd() && (!atStart() || isCompact)) {
+                    // Observe a fresh pull before the page's bounce takes the edge distance.
+                    // An unscrollable page can still reveal a compact bar inherited from another page.
+                    setEndpoint(compact = !isCompact)
+                    phase = Inactive
+                    return Offset.Zero
+                }
+            }
             if (!accepts(source)) return Offset.Zero
             // This exact offset is available while item zero is visible. Record a strict crossing
             // before a page's bounce effect can consume the unconsumed edge distance.

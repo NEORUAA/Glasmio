@@ -554,9 +554,10 @@ Pass `glassFusion = false` to `GlasmioFloatingSearch` or a standalone `GlasmioSe
 `rememberGlasmioNavigationScrollState(listState)` supplies a non-consuming `nestedScrollConnection`,
 `compactProgress`, `scrollHintProgress`, and `expand()`. Attach the connection above the active list
 and pass the compact state and expand callback to the bar. User scrolling first drives an independent
-five-percent hint; 64 dp of forward movement changes the compact target. Lists need at least 96 dp
-of scroll range. An interior reverse scroll keeps the compact bar; crossing the actual top boundary
-reveals it. A partial gesture resets only the hint. Changing the bound list preserves the compact
+five-percent hint; 64 dp of forward movement changes the compact target when the list has at least
+96 dp of scroll range. An interior reverse scroll keeps the compact bar; crossing the actual top
+boundary reveals it. At the bottom of a scrollable list, each fresh upward pull toggles the bar once.
+A partial gesture resets only the hint. Changing the bound list preserves the compact
 target and cancels the old gesture, while `enabled = false` prevents secondary pages from driving it.
 
 Apply `Modifier.glasmioNavigationScrollHint(state.scrollHintProgress)` once to the common bottom

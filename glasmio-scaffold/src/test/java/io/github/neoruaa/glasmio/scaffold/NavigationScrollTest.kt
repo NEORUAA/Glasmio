@@ -93,14 +93,52 @@ class NavigationScrollTest {
         assertFalse("Actual unconsumed top motion must work when the initial offset was not measurable", state.isCompact)
     }
 
-    @Test fun aFurtherAwayEdgeGestureResetsCompactWithoutConsumingTheBounce() {
+    @Test fun freshEndPullsAlternateTheBarWithoutConsumingTheBounce() = runBlocking {
         for (range in listOf(300f, 20f)) {
             val state = newState(range = range, compact = true, atEnd = { true })
             val connection = state.nestedScrollConnection
-            assertEquals(Offset.Zero, connection.onPreScroll(Offset(0f, -12f), NestedScrollSource.UserInput))
-            assertEquals(Offset.Zero, connection.onPostScroll(
-                Offset.Zero, Offset(0f, -12f), NestedScrollSource.UserInput))
-            assertFalse("An edge reset precedes new-interaction eligibility", state.isCompact)
+            val pull = Offset(0f, -12f)
+            for (compact in listOf(false, true, false)) {
+                repeat(3) {
+                    assertEquals(Offset.Zero, connection.onPreScroll(pull, NestedScrollSource.UserInput))
+                    assertEquals(Offset.Zero, connection.onPostScroll(pull, Offset.Zero, NestedScrollSource.UserInput))
+                    assertEquals(compact, state.isCompact)
+                }
+                val velocity = Velocity(0f, -500f)
+                assertEquals(Velocity.Zero, connection.onPreFling(velocity))
+                connection.onPreScroll(pull, NestedScrollSource.SideEffect)
+                connection.onPostScroll(Offset.Zero, pull, NestedScrollSource.SideEffect)
+                assertEquals(compact, state.isCompact)
+                assertEquals(Velocity.Zero, connection.onPostFling(Velocity.Zero, velocity))
+            }
+        }
+    }
+
+    @Test fun reachingTheEndDuringAnActiveDragWaitsForTheNextPull() {
+        var atEnd = false
+        val state = newState(atEnd = { atEnd })
+        val connection = state.nestedScrollConnection
+        drag(state, 64f)
+        assertTrue(state.isCompact)
+        atEnd = true
+        val pull = Offset(0f, -12f)
+        connection.onPreScroll(pull, NestedScrollSource.UserInput)
+        connection.onPostScroll(Offset.Zero, pull, NestedScrollSource.UserInput)
+        assertTrue(state.isCompact)
+        state.finishGesture()
+        connection.onPreScroll(pull, NestedScrollSource.UserInput)
+        assertFalse(state.isCompact)
+    }
+
+    @Test fun anUnscrollablePageCanRevealTheBarButDoesNotCompactIt() {
+        val state = newState(range = 0f, compact = true, atStart = { true }, atEnd = { true })
+        val connection = state.nestedScrollConnection
+        val pull = Offset(0f, -12f)
+        repeat(2) {
+            connection.onPreScroll(pull, NestedScrollSource.UserInput)
+            connection.onPostScroll(Offset.Zero, pull, NestedScrollSource.UserInput)
+            assertFalse(state.isCompact)
+            state.finishGesture()
         }
     }
 
