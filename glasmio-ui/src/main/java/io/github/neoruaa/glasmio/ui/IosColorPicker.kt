@@ -22,30 +22,52 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.kyant.capsule.ContinuousRoundedRectangle
+import com.kyant.shapes.Capsule
+import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.drawPlainBackdrop
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** Localizable labels for the color picker. */
@@ -56,6 +78,8 @@ data class GlasmioColorPickerLabels(
     val sliders: String = "Sliders",
     val opacity: String = "Opacity",
 )
+
+private val ColorPickerSwatchShape = ContinuousRoundedRectangle(16.dp)
 
 private val IosColorGrid = listOf(
     listOf(0xFFFEFFFE, 0xFFEBEBEB, 0xFFD6D6D6, 0xFFC2C2C2, 0xFFADADAD, 0xFF999999, 0xFF858585, 0xFF707070, 0xFF5C5C5C, 0xFF474747, 0xFF333333, 0xFF000000),
@@ -84,11 +108,13 @@ fun GlasmioColorPicker(
     var mode by remember { mutableIntStateOf(0) }
     var opacity by remember { mutableFloatStateOf(selectedColor.alpha) }
     var color by remember { mutableStateOf(selectedColor) }
+    val scrollState = rememberScrollState()
     LaunchedEffect(visible) {
         if (visible) {
             mode = 0
             color = selectedColor
             opacity = selectedColor.alpha
+            scrollState.scrollTo(0)
         }
     }
     val previewColor = color.copy(alpha = 1f)
@@ -98,32 +124,37 @@ fun GlasmioColorPicker(
         onDismissRequest = onDismiss,
         fitContent = true,
         visible = visible,
+        title = title,
+        topBar = {
+            GlasmioSheetTopToolbar(
+                title = title,
+                navigation = {
+                    GlasmioSheetToolbarButton(onClick = onDismiss) { SfIcon("xmark", "Close") }
+                },
+                actions = {
+                    GlasmioSheetToolbarButton(onClick = {}) { SfIcon("eyedropper", "Eyedropper") }
+                },
+            )
+        },
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
+                .padding(LocalGlasmioSheetContentPadding.current)
+                .verticalScroll(scrollState)
                 .padding(start = 16.dp, end = 16.dp, bottom = 32.dp),
         ) {
-                Box(Modifier.fillMaxWidth().height(44.dp)) {
-                    SfIcon("eyedropper", null, Modifier.align(Alignment.CenterStart), size = 22.dp, tint = LocalGlassColors.current.secondaryContent)
-                    Text(title, style = IosTypography.headline, modifier = Modifier.align(Alignment.Center))
-                    Box(Modifier.align(Alignment.CenterEnd).size(44.dp).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
-                        SfIcon("xmark", null, size = 20.dp, tint = LocalGlassColors.current.secondaryContent)
-                    }
-                }
-                GlasmioSegmentedControl(
-                    items = listOf(
-                        0 to labels.grid,
-                        1 to labels.spectrum,
-                        2 to labels.sliders,
-                    ),
-                    selected = mode,
-                    onSelected = { mode = it },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(12.dp))
+            GlasmioSegmentedControl(
+                items = listOf(0 to labels.grid, 1 to labels.spectrum, 2 to labels.sliders),
+                selected = mode,
+                onSelected = { mode = it },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(16.dp))
+            // Keep fit-content sheet geometry stable across picker modes.
+            Box(Modifier.fillMaxWidth().height(296.dp)) {
                 when (mode) {
-                    0 -> Column(Modifier.fillMaxWidth().height(296.dp).clip(ContinuousRoundedRectangle(10.dp))) {
+                    0 -> Column(Modifier.fillMaxSize().clip(ColorPickerSwatchShape)) {
                         IosColorGrid.forEach { row ->
                             Row(Modifier.fillMaxWidth().weight(1f)) {
                                 row.forEach { swatch ->
@@ -141,66 +172,101 @@ fun GlasmioColorPicker(
                             }
                         }
                     }
-                    1 -> SpectrumPicker(color) { next -> color = next.copy(alpha = opacity); onColorSelected(color) }
-                    else -> SliderPicker(color) { next -> color = next.copy(alpha = opacity); onColorSelected(color) }
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(labels.opacity.uppercase(), style = IosTypography.caption)
-                Row(
-                    Modifier.padding(bottom = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(11.dp),
-                ) {
-                    IosOpacitySlider(
-                        value = opacity,
-                        color = previewColor,
-                        onValueChange = { next ->
-                            opacity = next
-                            color = color.copy(alpha = next)
-                            onColorSelected(color)
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    Box(
-                        Modifier
-                            .background(LocalGlassColors.current.elevatedBackground, ContinuousRoundedRectangle(8.dp))
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                    ) {
-                        Text("${(opacity * 100).toInt()}%", style = IosTypography.headline)
+                    1 -> SpectrumPicker { next ->
+                        color = next.copy(alpha = opacity)
+                        onColorSelected(color)
+                    }
+                    else -> SliderPicker(color) { next ->
+                        color = next.copy(alpha = opacity)
+                        onColorSelected(color)
                     }
                 }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(LocalGlassColors.current.separator))
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(30.dp),
-                    verticalAlignment = Alignment.Top,
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                labels.opacity.uppercase(),
+                style = IosTypography.caption,
+                color = LocalGlassColors.current.secondaryContent,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.padding(bottom = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                IosOpacitySlider(
+                    value = opacity,
+                    color = previewColor,
+                    label = labels.opacity,
+                    onValueChange = { next ->
+                        opacity = next
+                        color = color.copy(alpha = next)
+                        onColorSelected(color)
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                val percentageStyle = IosTypography.headline.copy(fontFeatureSettings = "'tnum' 1")
+                val textMeasurer = rememberTextMeasurer()
+                val percentageWidth = with(LocalDensity.current) {
+                    textMeasurer.measure("100%", style = percentageStyle, maxLines = 1).size.width.toDp() + 28.dp
+                }
+                Box(
+                    Modifier
+                        .width(maxOf(72.dp, percentageWidth))
+                        .background(LocalGlassColors.current.elevatedBackground, Capsule())
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(Modifier.size(75.dp).clip(ContinuousRoundedRectangle(10.dp)).background(previewColor))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(15.dp)) {
-                        quickColors.chunked(5).forEachIndexed { rowIndex, swatches ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                swatches.forEach { swatch ->
-                                    ColorDot(swatch, color, opacity) { next ->
-                                        color = next
-                                        onColorSelected(next)
-                                    }
+                    Text("${(opacity * 100).toInt()}%", style = percentageStyle, maxLines = 1)
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(LocalGlassColors.current.separator))
+            Row(
+                Modifier.fillMaxWidth().padding(top = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(30.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(
+                    Modifier.size(75.dp).clip(ColorPickerSwatchShape).drawWithCache {
+                        val upperLeft = Path().apply {
+                            moveTo(0f, 0f)
+                            lineTo(size.width, 0f)
+                            lineTo(0f, size.height)
+                            close()
+                        }
+                        onDrawBehind {
+                            drawRect(Color.White)
+                            drawPath(upperLeft, Color.Black)
+                            drawRect(color.copy(alpha = opacity))
+                        }
+                    },
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(15.dp)) {
+                    quickColors.chunked(5).forEachIndexed { rowIndex, swatches ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            swatches.forEach { swatch ->
+                                ColorDot(swatch, color, opacity) { next ->
+                                    color = next
+                                    onColorSelected(next)
                                 }
-                                if (rowIndex == 1) {
-                                    Box(
-                                        Modifier
-                                            .size(30.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (LocalGlassColors.current.isDark) Color(0xFF2C2C2E)
-                                                else Color(0xFFE5E5EA),
-                                            ),
-                                        contentAlignment = Alignment.Center,
-                                    ) { SfIcon("plus", null, size = 17.dp) }
-                                }
+                            }
+                            if (rowIndex == 1) {
+                                Box(
+                                    Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (LocalGlassColors.current.isDark) Color(0xFF2C2C2E)
+                                            else Color(0xFFE5E5EA),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) { SfIcon("plus", null, size = 17.dp) }
                             }
                         }
                     }
                 }
+            }
         }
     }
 }
@@ -209,53 +275,148 @@ fun GlasmioColorPicker(
 private fun IosOpacitySlider(
     value: Float,
     color: Color,
+    label: String,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val currentValue by rememberUpdatedState(value)
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val density = LocalDensity.current
+    val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val appearance = LocalGlassAppearance.current
+    val isDark = LocalGlassColors.current.isDark
+    val scope = rememberCoroutineScope()
+    val animation = remember(scope) {
+        DampedDragAnimation(
+            animationScope = scope,
+            initialValue = value,
+            valueRange = 0f..1f,
+            visibilityThreshold = 0.001f,
+            initialScale = 1f,
+            pressedScale = 1.55f,
+            onDragStarted = {},
+            onDragStopped = {},
+            onDrag = { _, _ -> },
+            lensStyle = NativeControlLensStyle.SliderThumb,
+        )
+    }
+    val useGlass by remember(animation, appearance.usesRefraction) {
+        derivedStateOf { appearance.usesRefraction && animation.pressProgress > 0f }
+    }
+    val trackBackdrop = rememberLayerBackdrop()
+    val lensOverlay = requireNotNull(rememberSheetControlLensOverlay())
+    val lensSource = rememberControlLensSource()
+    val thumbBackdrop = rememberCombinedBackdrop(lensSource.backdrop, trackBackdrop)
     BoxWithConstraints(
-        modifier.swipeBackExcluded().height(34.dp),
-    ) {
-        Box(
-            Modifier
-            .fillMaxSize()
-            .clip(CircleShape)
-            .drawBehind {
-                val cell = 8.dp.toPx()
-                val columns = (size.width / cell).toInt() + 1
-                val rows = (size.height / cell).toInt() + 1
-                for (row in 0 until rows) {
-                    for (column in 0 until columns) {
-                        drawRect(
-                            if ((row + column) % 2 == 0) Color.White else Color.Black,
-                            topLeft = androidx.compose.ui.geometry.Offset(column * cell, row * cell),
-                            size = androidx.compose.ui.geometry.Size(cell, cell),
-                        )
+        modifier.swipeBackExcluded()
+            .height(34.dp)
+            .then(lensSource.modifier)
+            .then(lensOverlay.anchorModifier)
+            .progressSemantics(value)
+            .semantics {
+                contentDescription = label
+                setProgress { requested ->
+                    val next = requested.coerceIn(0f, 1f)
+                    if (!next.isFinite() || next == value) false else {
+                        onValueChange(next)
+                        true
                     }
                 }
-            }
-            .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0f), color)))
-            .pointerInput(Unit) {
-                fun update(x: Float) = currentOnValueChange((x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f))
-                awaitEachGesture {
-                    awaitHorizontalControlGesture(
-                        awaitFirstDown(),
-                        onTap = { update(it.position.x) },
-                        onDrag = { _, position, _ -> update(position.x) },
-                    )
-                }
             },
-        )
-        val knobPx = with(density) { 34.dp.roundToPx() }
+    ) {
+        val knobPx = minOf(with(density) { 34.dp.roundToPx() }, constraints.maxWidth)
+        val travelPx = constraints.maxWidth - knobPx
         Box(
             Modifier
-                .offset { IntOffset(((constraints.maxWidth - knobPx) * value.coerceIn(0f, 1f)).roundToInt(), 0) }
-                .size(34.dp)
-                .graphicsLayer { shadowElevation = with(density) { 2.dp.toPx() }; shape = CircleShape }
-                .background(Color.White, CircleShape)
-                .border(3.dp, Color.White, CircleShape),
+                .fillMaxSize()
+                .then(if (useGlass) Modifier.layerBackdrop(trackBackdrop, reuseContent = true) else Modifier)
+                .clip(CircleShape)
+                .drawWithCache {
+                    val cell = size.height / 3f
+                    val columns = if (cell > 0f) ceil(size.width / cell).toInt() else 0
+                    val cellSize = Size(cell, cell)
+                    val transparent = color.copy(alpha = 0f)
+                    val tint = Brush.horizontalGradient(if (isLtr) listOf(transparent, color) else listOf(color, transparent))
+                    onDrawBehind {
+                        for (row in 0 until 3) {
+                            for (column in 0 until columns) {
+                                drawRect(
+                                    if ((row + column) % 2 == 0) Color.White else Color.Black,
+                                    topLeft = Offset(column * cell, row * cell),
+                                    size = cellSize,
+                                )
+                            }
+                        }
+                        drawRect(tint)
+                    }
+                },
         )
+        val thumbPosition = Modifier
+            .offset { IntOffset((travelPx * currentValue).roundToInt(), 0) }
+            .size(with(density) { knobPx.toDp() })
+        if (appearance.usesRefraction) {
+            lensOverlay.Attach(active = { useGlass }) {
+                Box(Modifier.align(Alignment.CenterStart).then(thumbPosition)) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .nativeControlLensGeometry(NativeControlLensStyle.SliderThumb, { animation.pressProgress })
+                            .drawPlainBackdrop(
+                                backdrop = thumbBackdrop,
+                                shape = { CircleShape },
+                                effects = {
+                                    nativeControlLens(
+                                        style = NativeControlLensStyle.SliderThumb,
+                                        liftProgress = animation.pressProgress,
+                                        isDark = isDark,
+                                        tint = color,
+                                    )
+                                },
+                            ),
+                    )
+                }
+            }
+        }
+        if (!useGlass) {
+            Box(
+                Modifier.align(Alignment.CenterStart).then(thumbPosition)
+                    .graphicsLayer {
+                        shadowElevation = 2.dp.toPx()
+                        shape = CircleShape
+                    }
+                    .background(Color.White, CircleShape),
+            )
+        }
+        Box(Modifier.fillMaxSize().pointerInput(knobPx, travelPx, isLtr, animation, appearance.usesRefraction) {
+            fun logicalX(x: Float) = if (isLtr) x else size.width - x
+            fun update(x: Float) {
+                if (travelPx == 0) return
+                val next = ((x - knobPx / 2f) / travelPx).coerceIn(0f, 1f)
+                if (next != currentValue) currentOnValueChange(next)
+            }
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val center = travelPx * currentValue + knobPx / 2f
+                val offset = logicalX(down.position.x) - center
+                val startsOnThumb = abs(offset) <= knobPx / 2f
+                if (appearance.usesRefraction && startsOnThumb) animation.press()
+                var dragging = false
+                try {
+                    awaitHorizontalControlGesture(
+                        down,
+                        onTap = { up -> if (!startsOnThumb) update(logicalX(up.position.x)) },
+                        onDrag = { _, position, _ ->
+                            if (!dragging) {
+                                dragging = true
+                                if (appearance.usesRefraction && !startsOnThumb) animation.press()
+                            }
+                            update(logicalX(position.x) - if (startsOnThumb) offset else 0f)
+                        },
+                    )
+                } finally {
+                    if (appearance.usesRefraction && (startsOnThumb || dragging)) animation.release()
+                }
+            }
+        })
     }
 }
 
@@ -278,16 +439,16 @@ private fun ColorDot(
 }
 
 @Composable
-private fun SpectrumPicker(color: Color, onColor: (Color) -> Unit) {
+private fun SpectrumPicker(onColor: (Color) -> Unit) {
     val spectrum = listOf(0xFFFF3B30, 0xFFFF9500, 0xFFFFCC00, 0xFF34C759, 0xFF00C7BE, 0xFF0088FF, 0xFF5856D6, 0xFFAF52DE, 0xFFFF2D55).map(::Color)
-    Row(Modifier.fillMaxWidth().height(224.dp).clip(ContinuousRoundedRectangle(10.dp))) {
+    Row(Modifier.fillMaxSize().clip(ColorPickerSwatchShape)) {
         spectrum.forEach { swatch -> Box(Modifier.weight(1f).fillMaxSize().background(swatch).clickable { onColor(swatch) }) }
     }
 }
 
 @Composable
 private fun SliderPicker(color: Color, onColor: (Color) -> Unit) {
-    Column(Modifier.fillMaxWidth().height(224.dp), verticalArrangement = Arrangement.SpaceEvenly) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
         listOf("R" to color.red, "G" to color.green, "B" to color.blue).forEachIndexed { index, (label, value) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, style = IosTypography.headline, modifier = Modifier.width(24.dp))
