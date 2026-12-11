@@ -137,17 +137,10 @@ fun GlasmioSwitch(
 ) {
     val colors = LocalGlassColors.current
     val appearance = LocalGlassAppearance.current
-    val light = !colors.isDark
     val onColor = if (onTintColor == Color.Unspecified) {
         if (colors.isDark) Color(0xFF30D158) else Color(0xFF34C759)
     } else onTintColor
-    val track = (if (light) {
-        Color(0xFF787878).copy(alpha = 0.20f)
-    } else {
-        Color(0xFF787880).copy(alpha = 0.36f)
-    }).let {
-        if (appearance.reduceTransparency) it.compositeOver(colors.elevatedBackground) else it
-    }
+    val track = if (colors.isDark) Color(0xFF59595E) else Color(0xFFC5C5C7)
     val density = LocalDensity.current
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val travelPx = with(density) { 22.dp.toPx() }
@@ -511,8 +504,9 @@ fun GlasmioCard(
 ) {
     val colors = LocalGlassColors.current
     val merged = LocalMergedGlassCards.current
+    val sheetMaterial = if (merged) null else LocalIosSheetMaterialContext.current
     Box(
-        modifier = modifier
+        modifier = (if (sheetMaterial != null) modifier.sheetCardGroup() else modifier)
             .then(
                 if (merged) {
                     Modifier.drawBehind {
@@ -525,7 +519,6 @@ fun GlasmioCard(
                     }
                 } else {
                     val shape = ContinuousRoundedRectangle(LocalGlassDimensions.current.regularCornerRadius)
-                    val sheetMaterial = LocalIosSheetMaterialContext.current
                     Modifier.clip(shape).then(
                         if (sheetMaterial != null) {
                             Modifier.sheetCellBackground(sheetMaterial, LocalIosSheetBackdrop.current, shape)

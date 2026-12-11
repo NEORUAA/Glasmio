@@ -254,5 +254,5 @@ fun GlasmioPreferenceGroupTitle(
     title: String,
     modifier: Modifier = Modifier,
 ) {
-    GlasmioSectionTitle(title, modifier)
+    GlasmioCardTitle(title, modifier)
 }

@@ -45,6 +45,7 @@ val LocalGlassAppearance = staticCompositionLocalOf { GlassAppearance() }
 
 /** Shared outer edge for top-toolbar buttons and aligned page content. */
 val IosPageHorizontalPadding = 16.dp
+val IosCardGroupSpacing = 20.dp
 
 @Immutable
 data class GlassColors(

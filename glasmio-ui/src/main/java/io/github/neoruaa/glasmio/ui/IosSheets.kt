@@ -13,6 +13,7 @@ import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -100,6 +105,7 @@ import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
 import io.github.neoruaa.glasmio.glass.LocalBottomControlContact
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.LocalIosToolbarActionGroup
+import io.github.neoruaa.glasmio.core.IosCardGroupSpacing
 import io.github.neoruaa.glasmio.glass.LocalToolbarActionSeparation
 import io.github.neoruaa.glasmio.glass.glassBackdropSource
 import io.github.neoruaa.glasmio.glass.progressiveBlurBackdrop
@@ -171,6 +177,34 @@ private class SheetDragInteractions : MutableInteractionSource {
         private set
     override val interactions: Flow<Interaction> get() = delegate.interactions
     private fun track(interaction: Interaction) {
+internal val SheetCardGroupArrangement: Arrangement.Vertical = Arrangement.spacedBy(IosCardGroupSpacing)
+
+/** Stack card groups in a sheet with the standard distance between adjacent groups. */
+@Composable
+fun GlasmioSheetCardGroups(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier, verticalArrangement = SheetCardGroupArrangement, content = content)
+}
+
+/** Scrollable sheet card groups. Provide one group per item. */
+@Composable
+fun GlasmioSheetCardList(
+    modifier: Modifier = Modifier,
+    state: LazyListState = rememberLazyListState(),
+    contentPadding: PaddingValues = PaddingValues(),
+    content: LazyListScope.() -> Unit,
+) {
+    LazyColumn(
+        modifier = modifier,
+        state = state,
+        contentPadding = contentPadding,
+        verticalArrangement = SheetCardGroupArrangement,
+        content = content,
+    )
+}
+
         if (interaction is DragInteraction.Start) cancelled = false
         if (interaction is DragInteraction.Cancel) cancelled = true
     }
@@ -697,7 +731,7 @@ fun GlasmioBottomSheet(
                                                     .background(colors.tertiaryContent.copy(alpha = 0.55f), Capsule()),
                                             )
                                         }
-                                        Column(Modifier.fillMaxWidth().windowInsetsPadding(sheetHorizontalInsets)) {
+                                        SheetBodyColumn(Modifier.fillMaxWidth().windowInsetsPadding(sheetHorizontalInsets)) {
                                             SheetContent()
                                         }
                                     }
@@ -721,7 +755,7 @@ fun GlasmioBottomSheet(
                                                 ) else Modifier)
                                                 .background(chromeColors.groupedBackground),
                                         ) { CustomBackground() }
-                                        Column(
+                                        SheetBodyColumn(
                                             (if (contentSized) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
                                                 .windowInsetsPadding(sheetHorizontalInsets)
                                                 .scrollEdgeContentFade(topBarBlurProgress, headerHeight, headerTop = handleHeight),

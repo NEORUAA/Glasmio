@@ -908,7 +908,7 @@ private fun DemoList(layout: SamplePageLayout, content: LazyListScope.() -> Unit
         modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge()
             .consumeWindowInsets(layout.padding),
         contentPadding = glasmioHorizontalContentPadding(layout.padding),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing),
     ) {
         item(key = "sample-large-title") { SampleLargeTitle(layout.title, layout.collapseProgress) }
         content()
@@ -1086,6 +1086,14 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(title, style = IosTypography.headline, modifier = Modifier.padding(horizontal = 4.dp))
         content()
+    }
+}
+
+@Composable
+private fun SettingsCardGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column {
+        GlasmioPreferenceGroupTitle(title)
+        GlasmioGroupedList(content = content)
     }
 }
 
@@ -1509,7 +1517,12 @@ private fun NavigationDemo(layout: SamplePageLayout) {
     DemoList(layout) {
         item {
             GlasmioGroupedList {
-                GlasmioListRow("Compact Tab Bar", showTopSeparator = false, trailing = { GlasmioSwitch(compact, { compact = it }) })
+                GlasmioSwitchPreference(
+                    title = { GlasmioListRowText("Compact Tab Bar", modifier = Modifier.fillMaxWidth()) },
+                    checked = compact,
+                    onCheckedChange = { compact = it },
+                    showTopSeparator = false,
+                )
             }
         }
         item {
@@ -1624,7 +1637,7 @@ private fun ListDemo(bottomPadding: Dp) {
                     modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge()
                         .consumeWindowInsets(padding),
                     contentPadding = glasmioHorizontalContentPadding(padding),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing),
                 ) {
                     item(key = "large-title") { SampleLargeTitle("Lists", collapseProgress) }
                     item(key = "reorderable") {
@@ -1764,73 +1777,67 @@ private fun DemoSettings(
     val shaderEffectsSupported = isRuntimeShaderSupported()
     DemoList(layout) {
         item {
-            ViewportBody(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                Section("Appearance") {
-                    GlasmioGroupedList {
-                        GlasmioSwitchPreference(
-                            title = { Text("Dark Appearance") },
-                            switchContentDescription = "Dark Appearance",
-                            checked = dark, onCheckedChange = onDark, showTopSeparator = false,
-                        )
-                        GlasmioListRow(
-                            "Liquid Glass",
-                            modifier = Modifier.testTag("settings-liquid-glass"),
-                            showTopSeparator = true,
-                            showDisclosure = true,
-                            trailing = {
-                                Text(
-                                    glassDiffusionLabel(glassDiffusion),
-                                    style = IosTypography.body,
-                                    color = LocalGlassColors.current.secondaryContent,
-                                )
-                            },
-                            onClick = { onOpen("Liquid Glass") },
-                        )
-                        GlasmioSwitchPreference(
-                            title = { Text("Reduce Transparency") },
-                            switchContentDescription = "Reduce Transparency",
-                            checked = reduceTransparency, onCheckedChange = onReduceTransparency, showTopSeparator = true,
-                        )
-                        GlasmioSwitchPreference(
-                            modifier = Modifier.testTag("settings-hdr-effects"),
-                            title = { Text("HDR Effects") },
-                            switchContentDescription = "HDR Effects",
-                            checked = shaderEffectsSupported && hdrEffects,
-                            onCheckedChange = onHdrEffects,
-                            isEnabled = shaderEffectsSupported && !reduceTransparency, showTopSeparator = true,
-                        )
-                    }
+            ViewportBody(verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing)) {
+                SettingsCardGroup("Appearance") {
+                    GlasmioSwitchPreference(
+                        title = { Text("Dark Appearance") },
+                        switchContentDescription = "Dark Appearance",
+                        checked = dark, onCheckedChange = onDark, showTopSeparator = false,
+                    )
+                    GlasmioListRow(
+                        "Liquid Glass",
+                        modifier = Modifier.testTag("settings-liquid-glass"),
+                        showTopSeparator = true,
+                        showDisclosure = true,
+                        trailing = {
+                            Text(
+                                glassDiffusionLabel(glassDiffusion),
+                                style = IosTypography.body,
+                                color = LocalGlassColors.current.secondaryContent,
+                            )
+                        },
+                        onClick = { onOpen("Liquid Glass") },
+                    )
+                    GlasmioSwitchPreference(
+                        title = { Text("Reduce Transparency") },
+                        switchContentDescription = "Reduce Transparency",
+                        checked = reduceTransparency, onCheckedChange = onReduceTransparency, showTopSeparator = true,
+                    )
+                    GlasmioSwitchPreference(
+                        modifier = Modifier.testTag("settings-hdr-effects"),
+                        title = { Text("HDR Effects") },
+                        switchContentDescription = "HDR Effects",
+                        checked = shaderEffectsSupported && hdrEffects,
+                        onCheckedChange = onHdrEffects,
+                        isEnabled = shaderEffectsSupported && !reduceTransparency, showTopSeparator = true,
+                    )
                 }
-                Section("Layout") {
-                    GlasmioGroupedList {
-                        GlasmioSwitchPreference(
-                            title = { Text("Right to Left") },
-                            switchContentDescription = "Right to Left",
-                            checked = rtl, onCheckedChange = onRtl, showTopSeparator = false,
-                        )
-                        GlasmioSwitchPreference(
-                            title = { Text("Separate Navigation Item") },
-                            switchContentDescription = "Separate Navigation Item",
-                            checked = detachTrailingItem, onCheckedChange = onDetachTrailingItem, showTopSeparator = true,
-                        )
-                        GlasmioSwitchPreference(
-                            title = { Text("Always Expand Navigation Bar") },
-                            switchContentDescription = "Always Expand Navigation Bar",
-                            checked = alwaysExpandNavigationBar,
-                            onCheckedChange = onAlwaysExpandNavigationBar,
-                        )
-                    }
+                SettingsCardGroup("Layout") {
+                    GlasmioSwitchPreference(
+                        title = { Text("Right to Left") },
+                        switchContentDescription = "Right to Left",
+                        checked = rtl, onCheckedChange = onRtl, showTopSeparator = false,
+                    )
+                    GlasmioSwitchPreference(
+                        title = { Text("Separate Navigation Item") },
+                        switchContentDescription = "Separate Navigation Item",
+                        checked = detachTrailingItem, onCheckedChange = onDetachTrailingItem, showTopSeparator = true,
+                    )
+                    GlasmioSwitchPreference(
+                        title = { Text("Always Expand Navigation Bar") },
+                        switchContentDescription = "Always Expand Navigation Bar",
+                        checked = alwaysExpandNavigationBar,
+                        onCheckedChange = onAlwaysExpandNavigationBar,
+                    )
                 }
-                Section("Diagnostics") {
-                    GlasmioGroupedList {
-                        GlasmioSwitchPreference(
-                            modifier = Modifier.testTag("settings-fps-counter"),
-                            title = { Text("FPS Counter") },
-                            switchContentDescription = "FPS Counter",
-                            checked = fpsCounter, onCheckedChange = onFpsCounter,
-                            showTopSeparator = false,
-                        )
-                    }
+                SettingsCardGroup("Diagnostics") {
+                    GlasmioSwitchPreference(
+                        modifier = Modifier.testTag("settings-fps-counter"),
+                        title = { Text("FPS Counter") },
+                        switchContentDescription = "FPS Counter",
+                        checked = fpsCounter, onCheckedChange = onFpsCounter,
+                        showTopSeparator = false,
+                    )
                 }
             }
         }
@@ -2051,7 +2058,7 @@ private fun SheetsDemo(layout: SamplePageLayout) {
         val footerPadding = 16.dp
         val bottomInset = sheetPadding.calculateBottomPadding()
         Box(Modifier.fillMaxWidth().weight(1f)) {
-            LazyColumn(
+            GlasmioSheetCardList(
                 Modifier.fillMaxSize(),
                 state = sheetListState,
                 contentPadding = PaddingValues(
@@ -2060,7 +2067,6 @@ private fun SheetsDemo(layout: SamplePageLayout) {
                     end = 16.dp,
                     bottom = bottomInset + doneHeight + footerPadding * 2,
                 ),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 item {
                     GlasmioGroupedList {

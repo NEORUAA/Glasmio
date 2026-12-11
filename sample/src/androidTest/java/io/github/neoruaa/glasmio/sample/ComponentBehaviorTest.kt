@@ -58,12 +58,14 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontListFontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Density
@@ -101,6 +103,7 @@ import io.github.neoruaa.glasmio.ui.*
 import io.github.neoruaa.glasmio.preference.GlasmioEditTextPreference
 import io.github.neoruaa.glasmio.preference.GlasmioListPreference
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
+import io.github.neoruaa.glasmio.preference.GlasmioPreferenceGroupTitle
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -960,6 +963,7 @@ class ComponentBehaviorTest {
                 Column(Modifier.background(colors.elevatedBackground), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     var checked by remember { mutableStateOf(false) }
                     GlasmioSwitch(checked, { checked = it }, Modifier.testTag("switch"))
+                    GlasmioSwitch(false, {}, Modifier.testTag("off-switch"))
                     GlasmioSwitch(true, { disabledCalls++ }, Modifier.testTag("disabled-switch"), enabled = false)
                     GlasmioSwitch(true, {}, Modifier.testTag("tinted-switch"), onTintColor = Color.Cyan)
                     GlasmioButton({}, Modifier.width(140.dp).testTag("enabled-button")) {
@@ -993,9 +997,9 @@ class ComponentBehaviorTest {
             assertEquals(expected.green, actual.green, .015f)
             assertEquals(expected.blue, actual.blue, .015f)
         }
-        fun trackColor(tag: String): Color {
+        fun trackColor(tag: String, position: Float = .1f): Color {
             val pixels = rule.onNodeWithTag(tag).captureToImage().toPixelMap()
-            return pixels[(pixels.width * .1f).toInt(), pixels.height / 2]
+            return pixels[(pixels.width * position).toInt(), pixels.height / 2]
         }
         rule.onNodeWithTag("switch").assertIsOff().performClick().assertIsOn()
         listOf(false, true).forEach { isDark ->
@@ -1004,6 +1008,7 @@ class ComponentBehaviorTest {
             val green = if (isDark) Color(0xFF30D158) else Color(0xFF34C759)
             val background = defaultGlassColors(isDark).elevatedBackground
             assertColor(green, trackColor("switch"))
+            assertColor(if (isDark) Color(0xFF59595E) else Color(0xFFC5C5C7), trackColor("off-switch", .9f))
             assertColor(Color.Cyan, trackColor("tinted-switch"))
             val halfGreen = Color((green.red + background.red) / 2f,
                 (green.green + background.green) / 2f, (green.blue + background.blue) / 2f)
@@ -1626,6 +1631,43 @@ class ComponentBehaviorTest {
                 }
             }
         }
+    }
+
+    @Test fun cardTitlesAndFootersAlignWithIconlessRows() {
+        content {
+            Column(Modifier.testTag("card-label-page").padding(horizontal = 16.dp)) {
+                GlasmioCardTitle("Card title")
+                GlasmioGroupedList {
+                    GlasmioListRow("Iconless option", showTopSeparator = false)
+                }
+                GlasmioGroupedTableFooter("Card footer")
+                GlasmioPreferenceGroupTitle("Preference title")
+            }
+        }
+        val page = rule.onNodeWithTag("card-label-page").fetchSemanticsNode().boundsInRoot
+        val row = rule.onNodeWithText("Iconless option", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertEquals(with(rule.density) { 16.dp.roundToPx() * 2f }, row.left - page.left, 0.5f)
+        fun labelStyle(label: String): TextStyle {
+            val node = rule.onNodeWithText(label, useUnmergedTree = true)
+            assertEquals(row.left, node.fetchSemanticsNode().boundsInRoot.left, 0.5f)
+            val textLayouts = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(textLayouts) }
+            return textLayouts.single().layoutInput.style
+        }
+        for (label in listOf("Card title", "Preference title")) {
+            val style = labelStyle(label)
+            assertEquals(17.sp, style.fontSize)
+            assertEquals(22.sp, style.lineHeight)
+            assertEquals(FontWeight(590), style.fontWeight)
+            assertEquals(defaultGlassColors(isDark = false).secondaryContent, style.color)
+        }
+        val footer = labelStyle("Card footer")
+        assertEquals(13.sp, footer.fontSize)
+        assertEquals(18.sp, footer.lineHeight)
+        assertEquals(LineHeightStyle.Default, footer.lineHeightStyle)
+        assertEquals(FontWeight.Normal, footer.fontWeight)
+        assertEquals(0.4.sp, footer.letterSpacing)
+        assertEquals(Color(0x993C3C43), footer.color)
     }
 
     @Test fun darkSwipeRowUsesCardColorAndLeavesItsCornersTransparent() {
@@ -2992,13 +3034,17 @@ class ComponentBehaviorTest {
                             )) {
                                 Text("Native material reference", Modifier.fillMaxWidth().height(80.dp).padding(24.dp))
                                 if (table) {
-                                    GlasmioCard(
-                                        Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(40.dp)
-                                            .testTag("material-reference-card"),
-                                    ) { }
-                                    GlasmioGroupedList(Modifier.padding(horizontal = 16.dp).testTag("material-reference-rows")) {
-                                        repeat(6) { index -> GlasmioListRow("Item ${index + 1}",
-                                            subtitle = "UIKit native sheet", showTopSeparator = index > 0) }
+                                    GlasmioSheetCardGroups(
+                                        Modifier.fillMaxWidth().testTag("material-reference-card-groups"),
+                                    ) {
+                                        GlasmioCard(
+                                            Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(40.dp)
+                                                .testTag("material-reference-card"),
+                                        ) { }
+                                        GlasmioGroupedList(Modifier.padding(horizontal = 16.dp).testTag("material-reference-rows")) {
+                                            repeat(6) { index -> GlasmioListRow("Item ${index + 1}",
+                                                subtitle = "UIKit native sheet", showTopSeparator = index > 0) }
+                                        }
                                     }
                                 }
                             }
@@ -3200,6 +3246,11 @@ class SampleNavigationBehaviorTest {
         awaitSampleHome()
         rule.onNode(tab and hasContentDescription("Materials")).performClick()
         awaitDisplayed(hasText("Regular Small"))
+            val rows = rule.onNodeWithTag("material-reference-rows").fetchSemanticsNode().boundsInRoot
+            val groups = rule.onNodeWithTag("material-reference-card-groups").fetchSemanticsNode().boundsInRoot
+            assertEquals(groups.top, card.top, 0.5f)
+            assertEquals(20f * density, rows.top - card.bottom, 0.5f)
+            assertEquals(groups.bottom, rows.bottom, 0.5f)
         val anchor = hasContentDescription("Example menu") and hasClickAction()
         rule.onNode(hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
             .performScrollToNode(anchor)

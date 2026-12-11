@@ -15,6 +15,20 @@ class SheetMotionTest {
 
     @Test fun projectionUsesNativeMinimumSpeedAndPointUnits() {
         assertEquals(420f, IosSheetMotion.projectedOffset(420f, 249f), 0f)
+    @Test fun sheetCardArrangementOnlySpacesAdjacentGroups() {
+        val arrangement = SheetCardGroupArrangement
+        val density = Density(1.25f)
+        with(arrangement) {
+            val single = IntArray(1)
+            density.arrange(60, intArrayOf(60), single)
+            assertArrayEquals(intArrayOf(0), single)
+
+            val groups = IntArray(3)
+            density.arrange(230, intArrayOf(60, 80, 40), groups)
+            assertArrayEquals(intArrayOf(0, 85, 190), groups)
+        }
+    }
+
         assertEquals(444.75f, IosSheetMotion.projectedOffset(420f, 250f), 0.0001f)
         assertEquals(321f, IosSheetMotion.projectedOffset(420f, -1000f), 0.0001f)
         assertEquals(840f, IosSheetMotion.projectedOffset(840f, 499f, density = 2f), 0f)

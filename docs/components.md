@@ -14,7 +14,7 @@ Glasmio uses state-hoisted Compose APIs: pass a value and handle its change call
 | Input | `GlasmioTextField`, `GlasmioSearchBar`, `GlasmioSearchToolbar`, `GlasmioEditableText` |
 | Messages | `GlasmioMessageBubble`, `MessageBubbleShape`, `MessageBubbleDefaults`, `GlasmioMessageContextMenu`, `GlasmioMessageReaction`, `GlasmioMessageReactionArtwork` |
 | Text editing | `GlasmioTextSelectionHost`, `GlasmioTextSelectionMenu`, `GlasmioTextSelectionLabels`, `GlasmioMagnifier`, `GlasmioLoupeMotion`, `GlasmioLoupeFlex`, `rememberGlasmioLoupeFollow`, `GlasmioLoupeFollowState` |
-| Lists | `GlasmioCard`, `GlasmioGroupedList`, `GlasmioListRow`, `GlasmioSectionTitle`, `GlasmioGroupedTableFooter`, `GlasmioListValuePill`, `GlasmioListSwipeActions`, `GlasmioListSwipeAction`, `GlasmioSwipeActionStyle`, `GlasmioReorderableGroup` |
+| Lists | `GlasmioCard`, `GlasmioGroupedList`, `GlasmioListRow`, `GlasmioCardTitle`, `GlasmioSectionTitle`, `GlasmioGroupedTableFooter`, `GlasmioListValuePill`, `GlasmioListSwipeActions`, `GlasmioListSwipeAction`, `GlasmioSwipeActionStyle`, `GlasmioReorderableGroup` |
 | Toolbars | `GlasmioTopBar`, `GlasmioTopBarStyle`, `GlasmioToolbarActionGroup`, `GlasmioToolbarActionStyle`, `GlasmioBottomToolbar`, `GlasmioSheetTopToolbar`, `GlasmioSheetToolbarButton`, `GlasmioSheetButton` |
 | Navigation | `GlasmioNavigationBar`, `GlasmioNavigationBarWithTrailingItem`, `GlasmioTabItem`, `GlasmioNavigationScrollState`, `rememberGlasmioNavigationScrollState`, `Modifier.glasmioNavigationScrollHint` |
 | Menus | `GlasmioMenu`, `GlasmioMenuItem`, `GlasmioContextMenu`, `GlasmioCascadingMenu`, `GlasmioCascadingMenuItem`, `GlasmioPopUpButton`, `rememberGlasmioMenuAnchorState`, `Modifier.glasmioMenuAnchor` |
@@ -279,7 +279,10 @@ fun PreferencesScreen() = ExampleHost {
     var notifications by remember { mutableStateOf(true) }
     var displayName by remember { mutableStateOf("Guest") }
 
-    GlasmioPinnedListPage(title = "Preferences") {
+    GlasmioPinnedListPage(
+        title = "Preferences",
+        verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing),
+    ) {
         item {
             GlasmioPreferenceGroupTitle("General")
             GlasmioGroupedList {
@@ -300,6 +303,10 @@ fun PreferencesScreen() = ExampleHost {
     }
 }
 ```
+
+`GlasmioCardTitle` is the shared label for card section titles and preference group titles. It uses body typography at weight 590 and the theme's secondary content color, with 8 dp above and 6 dp below the text. `GlasmioGroupedTableFooter` uses small body typography and sits 8 dp below its card. Both use a 16 dp inset that aligns with iconless rows, or 32 dp from a page edge with the standard page inset. The unchecked switch track uses `#C5C5C7` in light mode and `#59595E` in dark mode.
+
+Use `IosCardGroupSpacing` (20 dp) between card groups in page layouts. Keep a card and its footer in the same group. When a footer is present, the gap to the next group starts at the bottom of that footer.
 
 `GlasmioSwitchPreference` defaults to switch-only interaction. Set
 `rowClickable = true` to enable whole-row toggling and press feedback.
@@ -400,7 +407,7 @@ Inside a sheet, grouped rows inherit UIKit's material context. At the Medium det
 
 Sheet body and `windowOverlay` controls sample their local background. Cards and grouped rows add their own painted layer over the sheet backdrop, which includes `contentBackground`. Use `Modifier.glasmioControlBackground` for a custom color or brush that should participate in this composition. Lifted lenses draw above the toolbar, outline, and window overlay.
 
-At the light glass detent, the sheet canvas uses `#E2E2E7` and cards use `#FFFFFF`, both at 55% opacity. At the expanded detent, the light canvas uses opaque `#F5F5F4` and cards use opaque white. In dark mode the content background uses `#1C1C1E` and expanded cards use `#272729`. Space separate card groups 20 dp apart in the sheet content layout.
+At the light glass detent, the sheet canvas uses `#E2E2E7` and cards use `#FFFFFF`, both at 55% opacity. At the expanded detent, the light canvas uses opaque `#F5F5F4` and cards use opaque white. In dark mode the content background uses `#1C1C1E` and expanded cards use `#272729`. The sheet body puts 20 dp between adjacent direct children that are cards or framed grouped lists. `GlasmioSheetCardGroups` and `GlasmioSheetCardList` provide the same spacing for stacks and scrollable lists inside the body. The sheet content padding controls the outer edges.
 
 Put `GlasmioSheetTopToolbar` in the modal's `topBar` slot for a pinned progressive-blur header.
 Only the body is recorded into the header's backdrop, excluding the toolbar and grabber.
@@ -493,10 +500,9 @@ fun ModalScreen() = ExampleHost {
         topBarBlurProgress = rememberGlasmioHeaderScrollEdge(detailsList),
     ) {
         val safePadding = LocalGlasmioSheetContentPadding.current
-        LazyColumn(
+        GlasmioSheetCardList(
             Modifier.fillMaxWidth().weight(1f),
             state = detailsList,
-            verticalArrangement = Arrangement.spacedBy(20.dp),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
                 top = safePadding.calculateTopPadding() + 8.dp,
                 bottom = safePadding.calculateBottomPadding() + 16.dp),

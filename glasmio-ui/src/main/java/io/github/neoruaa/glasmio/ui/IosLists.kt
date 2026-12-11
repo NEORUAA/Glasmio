@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.TextUnit
@@ -257,8 +259,9 @@ fun GlasmioGroupedList(
     val colors = LocalGlassColors.current
     val shape = GroupedListShape
     val groupCoordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val sheetGroup = framed && LocalIosSheetMaterialContext.current != null && !LocalMergedGlassCards.current
     Column(
-        modifier
+        (if (sheetGroup) modifier.sheetCardGroup() else modifier)
             .fillMaxWidth()
             .then(
                 if (framed) {
@@ -441,31 +444,39 @@ internal fun ListDisclosureChevron(tint: Color, fontSize: TextUnit = 17.sp) {
     )
 }
 
-/** Figma 50:56535: the section label is emphasized body text, with its original casing. */
+/** A card group label aligned with an iconless option row. */
 @Composable
-fun GlasmioSectionTitle(title: String, modifier: Modifier = Modifier) {
-    Box(
-        modifier.fillMaxWidth().height(39.dp).padding(horizontal = 16.dp).padding(bottom = 9.dp),
-        contentAlignment = Alignment.BottomStart,
-    ) {
-        IosSheetText(
-            title,
-            style = IosTypography.body.copy(fontWeight = FontWeight(590)),
-            color = LocalGlassColors.current.secondaryContent,
-            role = IosSheetTextRole.Secondary,
-        )
-    }
-}
-
-/** Figma 35:55757. The footer expands naturally when its explanatory text wraps. */
-@Composable
-fun GlasmioGroupedTableFooter(text: String, modifier: Modifier = Modifier) {
+fun GlasmioCardTitle(title: String, modifier: Modifier = Modifier) {
     IosSheetText(
-        text,
-        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
-        style = IosTypography.body.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = GlasmioTheme.letterSpacing((-0.08).sp)),
+        title,
+        modifier = modifier.fillMaxWidth()
+            .padding(horizontal = IosPageHorizontalPadding)
+            .padding(top = 8.dp, bottom = 6.dp),
+        style = IosTypography.body.copy(fontWeight = FontWeight(590)),
         color = LocalGlassColors.current.secondaryContent,
         role = IosSheetTextRole.Secondary,
+    )
+}
+
+/** A section label using the standard card group title style. */
+@Composable
+fun GlasmioSectionTitle(title: String, modifier: Modifier = Modifier) {
+    GlasmioCardTitle(title, modifier)
+}
+
+/** Explanatory text below a grouped card. */
+@Composable
+fun GlasmioGroupedTableFooter(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier = modifier.fillMaxWidth()
+            .padding(horizontal = IosPageHorizontalPadding)
+            .padding(top = 8.dp),
+        style = MaterialTheme.typography.bodySmall.copy(
+            letterSpacing = GlasmioTheme.letterSpacing(0.4.sp),
+            lineHeightStyle = LineHeightStyle.Default,
+        ),
+        color = if (LocalGlassColors.current.isDark) Color(0xB2EBEBF5) else Color(0x993C3C43),
     )
 }
 
