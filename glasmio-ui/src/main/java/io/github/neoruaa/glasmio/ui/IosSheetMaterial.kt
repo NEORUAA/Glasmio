@@ -1,7 +1,12 @@
 package io.github.neoruaa.glasmio.ui
 
-import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -30,8 +35,6 @@ import androidx.compose.ui.unit.IntSize
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.core.SheetGroupedListBackgroundAlpha
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 
 /** Native cells by default; ToolbarTint matches sheet controls while the sheet is translucent. */
 enum class GlasmioSheetGroupedListStyle { Native, ToolbarTint }
@@ -40,25 +43,29 @@ enum class GlasmioSheetGroupedListStyle { Native, ToolbarTint }
 val LocalGlasmioSheetGroupedListStyle = staticCompositionLocalOf { GlasmioSheetGroupedListStyle.Native }
 
 /** Portable equivalent of the sheet's rendering-mode/vibrancy trait environment. */
-@Immutable
+@Stable
 internal data class IosSheetMaterialContext(
     val isDark: Boolean,
-    val vibrancy: Float,
+    private val initialVibrancy: Float,
     val groupedListStyle: GlasmioSheetGroupedListStyle = GlasmioSheetGroupedListStyle.Native,
     val directBackplateVisible: Boolean = true,
+    private val animatedVibrancy: State<Float>? = null,
 ) {
+    val vibrancy: Float get() = (animatedVibrancy?.value ?: initialVibrancy).coerceIn(0f, 1f)
+    val hasVibrancy by derivedStateOf { vibrancy > 0f }
+    val fullyVibrant by derivedStateOf { vibrancy >= 1f }
     val cellColor: Color get() = if (isDark) Color(0xFF272729) else Color.White
     val separatorColor: Color get() = if (isDark) Color(0xFF545458).copy(alpha = 0.5f)
         else Color(0xFF3C3C43).copy(alpha = 0.12f)
     val secondaryLabelColor: Color get() = if (isDark) Color(0xFFEBEBF5).copy(alpha = 0.6f)
         else Color(0xFF3C3C43).copy(alpha = 0.6f)
     val tableColor: Color get() {
-        val glass = vibrancy.coerceIn(0f, 1f)
+        val glass = vibrancy
         return if (isDark) Color(0xFF1C1C1E).copy(alpha = 1f - glass)
         else lightSheetTableFill(glass)
     }
 
-    fun opaque() = copy(vibrancy = 0f)
+    fun opaque() = copy(initialVibrancy = 0f, animatedVibrancy = null)
 }
 
 internal val LocalIosSheetMaterialContext = compositionLocalOf<IosSheetMaterialContext?> { null }
@@ -87,23 +94,19 @@ internal fun Modifier.sheetCellBackground(
     backdrop: Backdrop?,
     shape: Shape,
 ): Modifier {
-    val vibrant = context.vibrancy.coerceIn(0f, 1f)
-    if (!context.isDark) {
-        val fill = context.cellColor.copy(alpha = 1f - vibrant * (1f - SheetGroupedListBackgroundAlpha))
-        return drawBehind { drawRect(fill) }.controlLensBackground(shape) { drawRect(fill) }
+    if (!context.isDark || context.groupedListStyle == GlasmioSheetGroupedListStyle.ToolbarTint) {
+        val paintCell: DrawScope.() -> Unit = {
+            drawRect(context.cellColor.copy(alpha = 1f - context.vibrancy * (1f - SheetGroupedListBackgroundAlpha)))
+        }
+        return drawBehind(paintCell).controlLensBackground(shape) { paintCell() }
     }
-    if (context.groupedListStyle == GlasmioSheetGroupedListStyle.ToolbarTint) {
-        // Paint once over the existing backplate, exactly like GlasmioSheetToolbarButton.
-        val tint = context.cellColor.copy(alpha = 1f - vibrant * (1f - SheetGroupedListBackgroundAlpha))
-        return drawBehind { drawRect(tint) }.controlLensBackground(shape) { drawRect(tint) }
-    }
-    if (vibrant >= 1f && context.directBackplateVisible) {
+    if (context.fullyVibrant && context.directBackplateVisible) {
         // Over an opaque sheet backplate, BlendMode.Plus with premultiplied (0.06, 0.06, 0.06, 0.06)
         // computes clamp(dst.rgb + 0.06, 0, 1) directly without saveLayer or backdrop DAG edges.
         return drawBehind { drawRect(SheetCellPlusColor, blendMode = BlendMode.Plus) }
             .controlLensBackground(shape) { drawRect(SheetCellPlusColor, blendMode = BlendMode.Plus) }
     }
-    if (vibrant > 0f && backdrop != null) {
+    if (context.hasVibrancy && backdrop != null) {
         val capturePaint = remember { Paint() }
         return then(SheetCellBackgroundElement(context, backdrop)).controlLensBackground(shape) { coordinates ->
             drawFilteredSheetCell(context, backdrop, coordinates, Rect(Offset.Zero, size), capturePaint)

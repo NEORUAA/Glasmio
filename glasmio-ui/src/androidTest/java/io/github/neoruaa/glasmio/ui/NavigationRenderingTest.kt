@@ -2008,7 +2008,7 @@ half4 main(half4 src, half4 dst) {
     fun ownedMipSourceRetainsItsGraphAndKeepsChildRecordingsLive() {
         val phase = mutableStateOf(0)
         val showReference = mutableStateOf(false)
-        val recordings = Array(11) { ArrayList<Pair<Int, Int>>() }
+        val recordings = Array(14) { ArrayList<Pair<Int, Int>>() }
         var retained: io.github.neoruaa.glasmio.glass.NativeGlassAtlasPasses? = null
         compose.setContent {
             val current = phase.value
@@ -2056,7 +2056,9 @@ half4 main(half4 src, half4 dst) {
                     val actual = cached.recordPyramid(atlas, record = { layer, size, block ->
                         count++
                         layer.record(this, layoutDirection, size, block)
-                    }, sourceBlock = { sourceCalls++; drawLayer(source) }, sourceLayer = source, recordingScope = this)
+                    }, sourceBlock = { sourceCalls++; drawLayer(source) },
+                        sourceLayer = source.takeIf { current < 11 || current == 13 }, recordingScope = this,
+                        privateCapture = current in 11..12)
                     val expected = reference.recordPyramid(fresh, record = { layer, size, block ->
                         layer.record(this, layoutDirection, size, block)
                     }, sourceBlock = { drawLayer(source) })
@@ -2079,6 +2081,9 @@ half4 main(half4 src, half4 dst) {
                 if (current == 1 || current == 10) {
                     assertEquals("Stable owned graphs must not record any pass at phase $current", 0, count)
                     assertEquals("Stable owned graphs must not replay their source callback", 0, sourceCalls)
+                } else if (current == 12) {
+                    assertEquals("Only the private capture should record again", 1, count)
+                    assertEquals("The input stays live", 1, sourceCalls)
                 } else {
                     assertTrue("Source, effect, environment or allocation changes must record at phase $current", count > 0)
                     assertEquals("An invalidated graph records its source once", 1, sourceCalls)
@@ -4195,6 +4200,34 @@ half4 main(half4 src, half4 dst) {
         val material = requireNotNull(LocalIosSheetMaterialContext.current)
         val colors = LocalGlassColors.current
         SideEffect { onComposition(material, colors) }
+    }
+
+    @Test
+    fun sheetVibrancyTracksDrawsWithoutRecomposingTheGroup() {
+        val progress = mutableFloatStateOf(.25f)
+        val material = IosSheetMaterialContext(false, 1f, animatedVibrancy = progress)
+        var compositions = 0
+        compose.setContent {
+            GlasmioTheme(isDark = false) {
+                Box(Modifier.size(128.dp).background(Color.Black)) {
+                    Box(Modifier.fillMaxSize().testTag("vibrant-cell")
+                        .sheetCellBackground(material, null, androidx.compose.ui.graphics.RectangleShape))
+                    SideEffect { compositions++ }
+                }
+            }
+        }
+        fun cellRed(): Float = compose.onNodeWithTag("vibrant-cell").captureToImage().toPixelMap()[16, 16].red
+        val before = cellRed()
+        val initial = compositions
+        compose.runOnIdle { progress.floatValue = .75f }
+        val after = cellRed()
+        compose.runOnIdle {
+            assertTrue("The live cell fill should reveal more of the black background", after < before - .05f)
+            assertEquals(initial, compositions)
+            assertTrue(material.hasVibrancy)
+            assertFalse(material.fullyVibrant)
+            assertFalse(material.opaque().hasVibrancy)
+        }
     }
 
     @Test

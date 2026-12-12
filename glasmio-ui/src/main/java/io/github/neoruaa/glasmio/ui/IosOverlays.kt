@@ -130,8 +130,12 @@ internal fun GlasmioSheetSurface(
             (glassFractionProvider?.invoke() ?: glassFraction).coerceIn(0f, 1f),
             LocalGlasmioSheetGroupedListStyle.current,
         )
-    val resolvedMaterial = if (materialContext.adaptive) inheritedMaterial.copy(isDark = materialContext.isDark) else inheritedMaterial
-    val contentMaterial = if (appearance.usesBackdrop) resolvedMaterial else resolvedMaterial.opaque()
+    val resolvedDark = if (materialContext.adaptive) materialContext.isDark else inheritedMaterial.isDark
+    val contentMaterial = remember(inheritedMaterial, resolvedDark, appearance.usesBackdrop) {
+        val resolved = if (inheritedMaterial.isDark == resolvedDark) inheritedMaterial
+            else inheritedMaterial.copy(isDark = resolvedDark)
+        if (appearance.usesBackdrop) resolved else resolved.opaque()
+    }
     val semanticDefaults = defaultGlassColors(materialContext.isDark, colors.accent)
     val secondaryContent = if (colors.secondaryContent == semanticDefaults.secondaryContent)
         contentMaterial.secondaryLabelColor else colors.secondaryContent
@@ -144,7 +148,7 @@ internal fun GlasmioSheetSurface(
         else -> Color.White
     }
     val solidBackdrop = rememberCanvasBackdrop(systemBackground)
-    val exportsMaterial = contentMaterial.vibrancy > 0f && !opaqueSheet
+    val exportsMaterial = contentMaterial.hasVibrancy && !opaqueSheet
     // Provide a Sheet-colored sample beyond the material's rounded outline as lenses lift past it.
     val lensBackdrop = if (exportsMaterial) rememberCombinedBackdrop(solidBackdrop, materialBackdrop) else solidBackdrop
     val innerShadows = rememberNavigationInnerShadows(true)

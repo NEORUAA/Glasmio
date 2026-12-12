@@ -3,6 +3,7 @@ package io.github.neoruaa.glasmio.ui
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.view.RoundedCorner
+import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
@@ -424,6 +425,9 @@ fun GlasmioBottomSheet(
     }
     if (!presented) return
     val dismiss = { scope.launch { sheetState.hide() }; Unit }
+    val hostAttributes = LocalView.current.rootView.layoutParams as? WindowManager.LayoutParams
+    val hostColorMode = hostAttributes?.colorMode
+    val hostHeadroom = if (Build.VERSION.SDK_INT >= 35) hostAttributes?.desiredHdrHeadroom else null
     Dialog(
         onDismissRequest = { if (dismissOnBackPress) dismiss() },
         properties = DialogProperties(
@@ -437,8 +441,12 @@ fun GlasmioBottomSheet(
         val focus = LocalFocusManager.current
         LaunchedEffect(visible) { if (!visible) focus.clearFocus(force = true) }
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-        DisposableEffect(window, colors.isDark) {
+        DisposableEffect(window, colors.isDark, hostColorMode, hostHeadroom) {
             window?.apply {
+                if (Build.VERSION.SDK_INT >= 36 && hostColorMode != null) {
+                    colorMode = hostColorMode
+                    if (hostHeadroom != null) desiredHdrHeadroom = hostHeadroom
+                }
                 setWindowAnimations(0)
                 setDimAmount(0f)
                 @Suppress("DEPRECATION")
@@ -734,12 +742,11 @@ fun GlasmioBottomSheet(
                 )
                 val lensHost = remember(view) { ControlLensOverlayHost(view) }
                 val overlayBackdrop = if (windowOverlay != null) remember { mutableStateOf<Backdrop?>(null) } else null
-                val contentMaterial = IosSheetMaterialContext(
-                    isDark = colors.isDark,
-                    vibrancy = glass.value.coerceIn(0f, 1f),
-                    groupedListStyle = LocalGlasmioSheetGroupedListStyle.current,
-                    directBackplateVisible = contentBackground == null && topBarBlurProgress <= 0.001f,
-                )
+                val groupedStyle = LocalGlasmioSheetGroupedListStyle.current
+                val directBackplate = contentBackground == null && topBarBlurProgress <= 0.001f
+                val contentMaterial = remember(colors.isDark, glass, groupedStyle, directBackplate) {
+                    IosSheetMaterialContext(colors.isDark, 1f, groupedStyle, directBackplate, glass.asState())
+                }
                 InterceptPlatformTextInput(textInputInterceptor) {
                 CompositionLocalProvider(
                     LocalIosSheetMaterialContext provides contentMaterial,

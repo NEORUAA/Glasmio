@@ -16,6 +16,10 @@ Control sources depend on their resting/small/tab/precomposed/color variants and
 
 Atlas sampling sources are initialized only for the selected layout, lookup capacity, sampler and color mode. Keep the fixed variant set and preserve the complete generated source.
 
+On API 36 and later, regular hardware atlases can use the same program for the optical pass, the full-resolution material and the stored pair. A negative output scale selects optical evaluation. Its output origin and size describe the crop in atlas pixels. A negative last level selects the stored pair, where both entries retain the same texel pitch. Take the optical RenderEffect snapshot before replacing its uniforms for completion. Always clear inactive shadow and tint inputs when the next surface has a different recipe.
+
+Each mip level snapshots the same mutable kernel builder after updating its own grid. The plain material uniform cache belongs to one shader identity and revision. Changes to an endpoint, the number of appearances or a different use of the builder require a full upload. The ordinary press mask omits the capsule field only when no capsule is supplied.
+
 Active Tab scene and consumer programs share their source across the held endpoint. At zero rest, the background transfer returns the original zero-body composition before reading the omitted blur plane. Keep the blur kernel, source uniforms and resting optical endpoint unchanged.
 
 Control scene composition passes the same-coordinate field, raw source and below-glass result through the background and portal stages. Displaced points evaluate their own field and source. Keep raw source and below-glass color distinct: background completion consumes the latter, while relative output uses the former. These are float values within one program, with no new storage or color conversion.
@@ -43,6 +47,8 @@ live capture -> Gaussian H/V -> scene image -> spectral lens output
 A moved `DrawBackdropNode` keeps its source recordings when their recording signature is unchanged. A `LayerBackdrop` signature is its source-to-consumer matrix. A `sampledColor` host marks its layer `fillsBoundsUniformly`, and for axis-aligned transforms its signature lists only the fill edges inside the consumer's padded region. The region is the padded base capture, plus the material output when no texture is materialized. Equal signatures record identical pixels, so HWUI reuses the filtered layers instead of repeating every pass. Combined sources compare every member, and the auxiliary plane is included. Unknown sources, unfiltered layers, standalone luminance probes, sample bounds and custom backdrop callbacks return no signature and record after every move as before. The luminance source and probe derive from the same recording and remain eligible. Keep the region at least as large as every source recording: an underestimated region would reuse pixels that changed. Mark a layer uniform only when its owner records exactly one color over its bounds. See the [Controls comparison](../.local-research/perf-20261105/README.md).
 
 Source-observer dispatch retains a membership snapshot. Rebuild it when observers attach or detach, preserving notification order and safe removal during callbacks.
+
+The default `LayerBackdrop` capture without an auxiliary plane can re-record just its private base while replaying the live mip and packing nodes. Preserve the first tile and packing callbacks for arbitrary captures, including ones that mutate the recording layer. Changing the grid, hardware recording context or source support invalidates reuse.
 
 `NativeGlassMipAtlas` retains Compose wrappers for its immutable Android `RenderEffect` instances. Source-only redraws reuse those wrappers instead of replacing unchanged RenderNode filters. Keep compatibility producers lazy, preserve every pass and texture barrier, and create new wrappers with a new atlas/filter snapshot.
 
@@ -86,7 +92,9 @@ Subdivision roots that are never emitted only decide whether a chord is accepted
 
 Live palettes, semantic foregrounds and material contexts use tracked composition locals. Propagate every value change to actual readers while allowing unrelated application content to remain composed. Keep luminance ownership, callbacks, animation clocks and material interpolation unchanged.
 
-Sheet dialog attributes depend on the window and dark-mode policy; apply them when those keys change. Sheet offset and glass fraction still drive their existing layout and rendering paths.
+On API 36 and later, sheet and menu windows follow the presenting window's color mode and requested HDR headroom. This keeps a live source drawn across the window boundary in the same working space. Sheet cells read animated vibrancy in drawing. Composition observes the fully vibrant and opaque boundaries, and palette readers still receive the interpolated table color. The layout uses the current detent height throughout a drag.
+
+The paired menu shader first snapshots the regular pyramid and then reads the packed original and optical images. An empty transition extent selects the original unwarped material at handoff. The output inset shifts the raster origin and the layer placement in opposite directions. Retain the source coordinates, the complete logical clip, both spectral extremes and the original field precision. See the [cold Release comparison](../.local-research/cold-20261213/comparison.md).
 
 Cascading-menu width remains measured during composition with the current collections and text styles. Let `TextMeasurer` revalidate its own cache when asynchronously resolved fonts change; title/style keys alone do not cover that invalidation. Preserve the original measurement constraints and width formula.
 

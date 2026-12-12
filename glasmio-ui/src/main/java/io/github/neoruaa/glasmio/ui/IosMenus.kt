@@ -11,6 +11,7 @@ import io.github.neoruaa.glasmio.icons.*
 import android.os.Build
 import android.view.SurfaceControl
 import android.view.View
+import android.view.WindowManager
 import android.window.SurfaceSyncGroup
 import androidx.annotation.RequiresApi
 import androidx.annotation.RestrictTo
@@ -1103,6 +1104,22 @@ fun GlasmioMenu(
                 properties = popupProperties,
             ) {
                 val view = LocalView.current
+                val attributes = hostView.rootView.layoutParams as? WindowManager.LayoutParams
+                val hostColorMode = attributes?.colorMode
+                val hostHeadroom = if (Build.VERSION.SDK_INT >= 35) attributes?.desiredHdrHeadroom else null
+                DisposableEffect(view, hostView, hostColorMode, hostHeadroom) {
+                    val root = view.rootView
+                    val params = root.layoutParams as? WindowManager.LayoutParams
+                    if (Build.VERSION.SDK_INT >= 36 && root !== hostView.rootView && root.isAttachedToWindow &&
+                        params != null && hostColorMode != null &&
+                        (params.colorMode != hostColorMode || params.desiredHdrHeadroom != hostHeadroom)
+                    ) {
+                        params.colorMode = hostColorMode
+                        if (hostHeadroom != null) params.desiredHdrHeadroom = hostHeadroom
+                        root.context.getSystemService(WindowManager::class.java).updateViewLayout(root, params)
+                    }
+                    onDispose { }
+                }
                 DisposableEffect(view) {
                     if (usesMorph) view.alpha = 0f
                     popupView = view

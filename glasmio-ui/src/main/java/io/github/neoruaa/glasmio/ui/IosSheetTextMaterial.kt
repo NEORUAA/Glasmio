@@ -70,11 +70,11 @@ internal fun IosSheetText(
     val darkSecondaryDirect = useMaterial &&
         role == IosSheetTextRole.Secondary &&
         context?.isDark == true &&
-        context.vibrancy >= 1f &&
+        context.fullyVibrant &&
         context.directBackplateVisible &&
         backdrop != null
     val material = useMaterial && !plainBlack && !plainWhite && !darkSecondaryDirect &&
-        context != null && backdrop != null && context.vibrancy > 0f
+        context != null && backdrop != null && context.hasVibrancy
     Text(
         text = text,
         modifier = when {
