@@ -372,6 +372,49 @@ fun GlasmioListRow(
     )
 }
 
+/** A standard option label followed by a full-width adjustment inside the row. */
+@Composable
+fun GlasmioListRow(
+    title: String,
+    adjustment: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    systemName: String? = null,
+    enabled: Boolean = true,
+    showTopSeparator: Boolean = true,
+) {
+    val colors = LocalGlassColors.current
+    Box(modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth()) {
+            GlasmioOptionRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                bodySizing = Modifier,
+                contentAlpha = if (enabled) 1f else 0.4f,
+                showTopSeparator = false,
+                icon = systemName?.let { name ->
+                    { SfIcon(name, contentDescription = null, size = OptionRowIconSize, tint = colors.accent) }
+                },
+                labels = {
+                    GlasmioListRowText(title)
+                    subtitle?.let {
+                        IosSheetText(it, style = IosTypography.subheadline, color = colors.secondaryContent,
+                            role = IosSheetTextRole.Secondary)
+                    }
+                },
+                trailing = {},
+            )
+            Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
+                adjustment()
+            }
+        }
+        if (showTopSeparator) {
+            Box(Modifier.matchParentSize()
+                .padding(start = if (systemName == null) 20.dp else 60.dp, end = 20.dp)
+                .glasmioGroupedListSeparator(colors.separator))
+        }
+    }
+}
+
 /** Uses custom labels within the regular grouped list row layout. */
 @Composable
 fun GlasmioListRow(

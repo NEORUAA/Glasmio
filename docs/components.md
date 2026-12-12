@@ -308,6 +308,8 @@ fun PreferencesScreen() = ExampleHost {
 
 Framed and unframed option rows start 20 dp from the row edge, with a 16 dp gap between a leading icon and its label. Trailing details, accessories and disclosure indicators are spaced 12 dp apart. Trailing SF Symbol slots and the 8 dp disclosure slot end 22 dp from the row edge. Trailing text and the end of separators sit at 20 dp; switches, steppers and value pills sit at 18 dp. Custom trailing icons should apply their own 2 dp end inset.
 
+Use the `GlasmioListRow` overload with `adjustment` for a control below the row title and optional subtitle. It keeps the icon centered on the labels, gives the adjustment 20 dp on each side, and keeps 12 dp above the labels and below the control.
+
 Use `IosCardGroupSpacing` (20 dp) between card groups in page layouts. Keep a card and its footer in the same group. When a footer is present, the gap to the next group starts at the bottom of that footer.
 
 `GlasmioSwitchPreference` defaults to switch-only interaction. Set

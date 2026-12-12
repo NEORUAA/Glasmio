@@ -1354,10 +1354,14 @@ private fun ControlsDemo(layout: SamplePageLayout) {
             Column {
                 GlasmioCardTitle("Slider")
                 GlasmioCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("${(value * 100).toInt()}%", style = IosTypography.headline)
-                        GlasmioSlider(value, { value = it }, Modifier.fillMaxWidth(), enabled = enabled)
-                    }
+                    GlasmioListRow(
+                        title = "${(value * 100).toInt()}%",
+                        enabled = enabled,
+                        showTopSeparator = false,
+                        adjustment = {
+                            GlasmioSlider(value, { value = it }, Modifier.fillMaxWidth(), enabled = enabled)
+                        },
+                    )
                 }
             }
         }

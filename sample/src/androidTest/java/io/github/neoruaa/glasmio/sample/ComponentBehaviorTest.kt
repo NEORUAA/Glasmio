@@ -1721,6 +1721,34 @@ class ComponentBehaviorTest {
         }
     }
 
+    @Test fun optionAdjustmentSitsBelowLabelsWithCardInsets() {
+        content {
+            GlasmioGroupedList(Modifier.testTag("adjustment-card")) {
+                GlasmioListRow(
+                    title = "Adjustment title",
+                    subtitle = "Adjustment subtitle",
+                    systemName = "house",
+                    adjustment = {
+                        GlasmioSlider(0.5f, {}, Modifier.fillMaxWidth().testTag("row-adjustment"))
+                    },
+                )
+            }
+        }
+        val card = rule.onNodeWithTag("adjustment-card").fetchSemanticsNode().boundsInRoot
+        val title = rule.onNodeWithText("Adjustment title", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val subtitle = rule.onNodeWithText("Adjustment subtitle", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val slider = rule.onNodeWithTag("row-adjustment", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        with(rule.density) {
+            assertEquals(60.dp.toPx(), title.left - card.left, 0.5f)
+            assertEquals(title.left, subtitle.left, 0.5f)
+            assertEquals(20.dp.toPx(), slider.left - card.left, 0.5f)
+            assertEquals(20.dp.toPx(), card.right - slider.right, 0.5f)
+            assertEquals(12.dp.toPx(), card.bottom - slider.bottom, 0.5f)
+            assertEquals(12.dp.toPx(), title.top - card.top, 0.5f)
+            assertTrue(slider.top >= subtitle.bottom)
+        }
+    }
+
     @Test fun darkSwipeRowUsesCardColorAndLeavesItsCornersTransparent() {
         val pageColor = 0xFF141824.toInt()
         content {
