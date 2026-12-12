@@ -8,6 +8,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -450,6 +453,64 @@ class NavigationClockTest {
             }
         } finally {
             rule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun hidingARetainedTabCancelsItsDragAndKeepsItsScrollPosition() {
+        val stack = mutableStateListOf("Home")
+        val motion = GlasmioNavHeaderMotion("Home")
+        lateinit var list: LazyListState
+        rule.setContent {
+            GlasmioTheme(appearance = GlassAppearance(reduceTransparency = true)) {
+                GlasmioNavDisplay(
+                    stack, motion, retainedTabKeys = setOf("Home", "Library"),
+                    entryProvider = { key ->
+                        NavEntry(key, contentKey = key) {
+                            if (key == "Home") {
+                                list = rememberLazyListState()
+                                GlasmioPageBody(contentPadding = PaddingValues(0.dp), scrollBarState = list) {
+                                    LazyColumn(Modifier.fillMaxSize().testTag("home-list"), state = list) {
+                                        items(100) { Spacer(Modifier.height(56.dp)) }
+                                    }
+                                }
+                            } else Box(Modifier.fillMaxSize())
+                        }
+                    },
+                )
+            }
+        }
+
+        val home = rule.onNodeWithTag("home-list")
+        for (destination in listOf("Library", "Detail")) {
+            if (destination == "Library") {
+                home.performTouchInput {
+                    down(center)
+                    moveBy(Offset(0f, -height * .25f))
+                }
+            } else {
+                home.performScrollToIndex(10)
+                rule.mainClock.advanceTimeBy(32)
+                val thumb = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+                val grab = thumb.fetchSemanticsNode().boundsInRoot.center - home.fetchSemanticsNode().boundsInRoot.topLeft
+                home.performTouchInput { down(grab) }
+            }
+            val position = rule.runOnIdle {
+                assertTrue(list.isScrollInProgress)
+                assertTrue(list.canScrollBackward && list.canScrollForward)
+                stack.add(destination)
+                list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+            }
+            rule.waitForIdle()
+            rule.onRoot().performTouchInput { up() }
+            rule.runOnIdle {
+                assertFalse("A hidden tab must release the drag", list.isScrollInProgress)
+                stack.removeAt(stack.lastIndex)
+            }
+            home.assertIsDisplayed()
+            rule.runOnIdle { assertEquals(position, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset) }
+            home.performTouchInput { swipeUp() }
+            rule.runOnIdle { assertTrue(list.firstVisibleItemIndex > position.first) }
+            home.performScrollToIndex(0)
         }
     }
 
