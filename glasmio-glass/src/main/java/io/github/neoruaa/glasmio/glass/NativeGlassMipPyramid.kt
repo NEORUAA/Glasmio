@@ -359,7 +359,9 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
     private var pyramidSource: GraphicsLayer? = null
     private var pyramidSourceSize = IntSize.Zero
     private var pyramidSourceEffect: androidx.compose.ui.graphics.RenderEffect? = null
+    private var privateBase = false
     private var opticalLayer: GraphicsLayer? = null
+    private var opticalContext: RecordingContext? = null
     private var recordedControl: NativeGlassMipAtlas? = null
     private var controlContext: RecordingContext? = null
     private var controlInput: GraphicsLayer? = null
@@ -568,22 +570,25 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
         sourceLayer: GraphicsLayer? = null,
         recordingScope: DrawScope? = null,
         sourceSupport: IntRect? = null,
+        privateCapture: Boolean = false,
     ): GraphicsLayer {
         recordedControl = null
         val directSource = sourceLayer?.takeIf { inputEffects.isEmpty() }
-        val directContext = recordingScope?.recordingContext().takeIf { directSource != null }
+        val canReplayBase = privateCapture && directSource == null && inputEffects.isEmpty()
+        val directContext = recordingScope?.recordingContext()
         val regions = if (sourceSupport != null && atlas.canPropagateSourceBounds && inputEffects.isEmpty())
             nativeMipSourceRegions(atlas.rects, sourceSupport) else null
         val regionChanged = regions != pyramidSourceRegions
-        if (!regionChanged && directSource != null && directContext?.hardware == true &&
-            recordedPyramid === atlas && pyramidContext == directContext &&
-            pyramidSource === directSource && pyramidSourceSize == directSource.size &&
-            pyramidSourceEffect === directSource.renderEffect
+        if (!regionChanged && directContext?.hardware == true &&
+            recordedPyramid === atlas && pyramidContext == directContext
         ) {
-            // Retain live RenderNode references rather than freezing source pixels. Child
-            // recordings and filter updates invalidate the GPU graph without dirtying every
-            // unchanged mip/packing display list on each animation frame.
-            return requireNotNull(assembled)
+            if (canReplayBase && privateBase) {
+                record(requireNotNull(base), atlas.baseSize, sourceBlock)
+                return requireNotNull(assembled)
+            }
+            if (directSource != null && pyramidSource === directSource &&
+                pyramidSourceSize == directSource.size && pyramidSourceEffect === directSource.renderEffect
+            ) return requireNotNull(assembled)
         }
         var prepared: GraphicsLayer? = null
         for (pass in configureLayers(inputEffects)) {
@@ -696,6 +701,7 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
             }
         }
         recordedPyramid = atlas
+        privateBase = canReplayBase
         pyramidSourceRegions = regions
         pyramidContext = environment
         pyramidSource = directSource.takeIf { directContext?.hardware == true && directContext == environment }
@@ -714,6 +720,7 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
         sourceLayer: GraphicsLayer? = null,
         recordingScope: DrawScope? = null,
         sourceSupport: IntRect? = null,
+        privateCapture: Boolean = false,
     ) {
         val assembledLayer = recordPyramid(
             atlas = atlas,
@@ -723,12 +730,18 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
             sourceLayer = sourceLayer,
             recordingScope = recordingScope,
             sourceSupport = sourceSupport,
+            privateCapture = privateCapture,
         )
         val optical = opticalLayer ?: context.createGraphicsLayer().also { opticalLayer = it }
         optical.clip = true
         optical.compositingStrategy = CompositingStrategy.Offscreen
         optical.renderEffect = stage.composeEffect
-        record(optical, atlas.size) { drawLayer(assembledLayer) }
+        val backing = if (Build.VERSION.SDK_INT >= 36 && pyramidContext?.hardware == true)
+            atlas.size.withFullHardwareBacking() else atlas.size
+        if (optical.size != backing || opticalContext != pyramidContext || pyramidContext?.hardware != true) {
+            record(optical, backing) { drawLayer(assembledLayer) }
+            opticalContext = pyramidContext
+        }
     }
 
     /** Pack only cropped L0 and cropped Stage A optical output into the Stage B consumer layer. */
@@ -768,6 +781,8 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
         base = null
         assembled = null
         opticalLayer = null
+        opticalContext = null
+        privateBase = false
         recordedPyramid = null
         pyramidContext = null
         pyramidSource = null
@@ -956,9 +971,7 @@ internal class NativeGlassMipPyramid(private val shaders: RuntimeShaderCache) {
         val textureHardwareLinear = allowHardwareLinearSampling && !kernel.clampToZero
         val textureMode = "${kernel.outputGridOffsets}.${kernel.halfArithmetic}.${kernel.flushSmallRgb}.${kernel.clampToZero}"
         val textureProgramKey = "$colorManaged.$storeNativeGamma.$textureMode.linear=$textureHardwareLinear"
-        for (index in 1 until rects.size) {
-            val input = rects[index - 1]
-            val output = rects[index]
+        val texture = if (rects.size > 1) {
             val textureProgram = texturePrograms.getOrPut(textureProgramKey) {
                 val managedDecode = colorManaged && !storeNativeGamma
                 (if (managedDecode) NativeAtlasManagedColorFunctions else NativeAtlasRawColorFunctions) +
@@ -966,20 +979,25 @@ internal class NativeGlassMipPyramid(private val shaders: RuntimeShaderCache) {
                     nativeMipTextureKernelFunctions(kernel.halfArithmetic, kernel.flushSmallRgb, managedDecode) +
                     nativeMipTextureDownsampleMain(kernel.outputGridOffsets)
             }
-            val texture = shaders.obtainRuntimeShader("Glasmio.NativeMip.texture.$textureProgramKey.$index", textureProgram)
-                .asAndroidRuntimeShader()
+            shaders.obtainRuntimeShader("Glasmio.NativeMip.texture.$textureProgramKey", textureProgram)
+                .asAndroidRuntimeShader().apply {
+                    setFloatUniform("nativeMipClampZero", if (kernel.clampToZero) 1f else 0f)
+                    setFloatUniform("nativeMipKernelOffsets", kernel.innerOffset, kernel.outerOffset)
+                    setFloatUniform("nativeMipKernelWeights", kernel.centerWeight, kernel.innerWeight,
+                        kernel.diagonalWeight, kernel.outerWeight)
+                    setFloatUniform("nativeMipKernelMode", if (kernel.outputGridOffsets) 1f else 0f,
+                        if (kernel.halfArithmetic) 1f else 0f, if (kernel.flushSmallRgb) 1f else 0f)
+                }
+        } else null
+        if (texture != null) for (index in 1 until rects.size) {
+            val input = rects[index - 1]
+            val output = rects[index]
             texture.setFloatUniform("nativeMipBaseSize", input.width.toFloat(), input.height.toFloat())
             texture.setFloatUniform("nativeMipLevelSize", input.width.toFloat(), input.height.toFloat())
-            texture.setFloatUniform("nativeMipClampZero", if (kernel.clampToZero) 1f else 0f)
             texture.setFloatUniform("nativeMipOutputSize", output.width.toFloat(), output.height.toFloat())
             texture.setFloatUniform("nativeMipCenterScale",
                 if (kernel.oddQuadExpansion && input.width > 1) output.width * 2f / input.width else 1f,
                 if (kernel.oddQuadExpansion && input.height > 1) output.height * 2f / input.height else 1f)
-            texture.setFloatUniform("nativeMipKernelOffsets", kernel.innerOffset, kernel.outerOffset)
-            texture.setFloatUniform("nativeMipKernelWeights", kernel.centerWeight, kernel.innerWeight,
-                kernel.diagonalWeight, kernel.outerWeight)
-            texture.setFloatUniform("nativeMipKernelMode", if (kernel.outputGridOffsets) 1f else 0f,
-                if (kernel.halfArithmetic) 1f else 0f, if (kernel.flushSmallRgb) 1f else 0f)
             textureStages += RenderEffect.createRuntimeShaderEffect(texture, "content")
         }
         atlasSource = source

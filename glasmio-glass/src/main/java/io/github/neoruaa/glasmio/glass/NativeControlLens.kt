@@ -280,8 +280,9 @@ fun BackdropEffectScope.nativeControlLens(
         scope.materialOutputOrigin = Offset(guard, guard)
         scope.materialOutputSize = IntSize(ceil(scope.fullSize.width + guard * 2f).toInt(), ceil(scope.fullSize.height + guard * 2f).toInt())
         scope.nativeMaterialCompleted = true
-        shader.setFloatUniform("lensOutputOrigin", guard, guard)
-        shader.setFloatUniform("lensOutputSize", scope.fullSize.width, scope.fullSize.height)
+        val origin = guard + scope.outputInset
+        shader.setFloatUniform("lensOutputOrigin", origin, origin)
+        shader.setFloatUniform("lensOutputSize", scope.fullSize.width - scope.outputInset, scope.fullSize.height - scope.outputInset)
         return RenderEffect.createRuntimeShaderEffect(shader, "content")
     }
     val consumer = if (scope.supportsNativeControlLensConsumerSharing) {

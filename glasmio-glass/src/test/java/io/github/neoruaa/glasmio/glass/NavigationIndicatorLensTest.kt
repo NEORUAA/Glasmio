@@ -295,15 +295,17 @@ class NavigationIndicatorLensTest {
         val liveNames = setOf("materialOpacity", "materialAppearanceMix", "appearance_materialOpacity")
         fun verify(recipe: NavigationMaterialRecipe, opacity: Float, revision: Int, reuseEndpoints: Boolean) {
             val expected = buildMap {
-                updateNavigationMaterialUniforms(recipe, opacity) { name, value -> put(name, value.map(Float::toRawBits)) }
+                val upload = if (recipe.appearanceAlternate == null) ::updateNavigationMaterialEndpointUniforms
+                    else ::updateNavigationMaterialUniforms
+                upload(recipe, opacity) { name, value -> put(name, value.map(Float::toRawBits)) }
             }
             val writes = mutableSetOf<String>()
-            uniforms.update(shader, revision, recipe, requireNotNull(recipe.appearanceAlternate), opacity,
+            uniforms.update(shader, revision, recipe, recipe.appearanceAlternate, opacity,
                 set = { name, value -> writes += name; retained[name] = value.map(Float::toRawBits) },
                 setScalar = { name, value -> writes += name; retained[name] = listOf(value.toRawBits()) },
             )
             assertEquals(expected, retained)
-            assertEquals(if (reuseEndpoints) liveNames else expected.keys, writes)
+            assertEquals(if (reuseEndpoints) liveNames.intersect(expected.keys) else expected.keys, writes)
         }
         val first = NavigationMaterialRecipe.resolve(.25f, NavigationGlassMaterial.RegularMedium)
         val reversed = first.copy(darkFraction = .75f)
@@ -316,6 +318,11 @@ class NavigationIndicatorLensTest {
         verify(signedZero, .6f, revision = 0, reuseEndpoints = false)
         retained.clear()
         verify(signedZero, .6f, revision = 1, reuseEndpoints = false)
+        retained.clear()
+        verify(alternate, 1f, revision = 1, reuseEndpoints = false)
+        verify(alternate, .3f, revision = 1, reuseEndpoints = true)
+        verify(alternate.copy(overlay = Color.Red), .3f, revision = 1, reuseEndpoints = false)
+        verify(first, .3f, revision = 1, reuseEndpoints = false)
     }
 
     @Test

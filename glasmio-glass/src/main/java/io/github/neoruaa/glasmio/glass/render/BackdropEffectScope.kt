@@ -47,6 +47,7 @@ internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeSh
     open val supportsTwoRateNativeOpticalStage: Boolean get() = false
     internal open val supportsNativeControlLensConsumerSharing: Boolean get() = false
     internal open val supportsNativeControlLensPlaneStages: Boolean get() = false
+    internal open val outputInset: Int get() = 0
     // Keep this getter unmangled for renderer subclasses in consuming modules.
     open val supportsNativeGlassHardwareLinearSampling: Boolean get() = false
 

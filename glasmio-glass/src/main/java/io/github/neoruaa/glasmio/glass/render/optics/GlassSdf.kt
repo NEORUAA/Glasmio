@@ -124,6 +124,22 @@ float2 glassNormal(float2 p) { return glassField(p, 0.0).yz; }
 float2 glassDepthNormal(float2 p, float normalMix) { return glassField(p, normalMix).yz; }
 """
 
+internal const val NativeGlassBoundaryField = """
+float3 glassBoundaryField(float2 p) {
+    float2 halfExtent = size * 0.5;
+    float2 point = p - halfExtent;
+    float radius = radiusAt(p);
+    if (radius <= 0.000001) {
+""" + NativeGlassSquareNormal + """        return float3(max(edge.x, edge.y), normal);
+    }
+    radius = max(radius, 0.001);
+    float2 extent = halfExtent;
+    float2 local = point;
+    float2 circle;
+""" + NativeGlassRoundedDistance + NativeGlassRoundedNormal + """    return float3(distance, nativeGlassSafeNormal(normal));
+}
+"""
+
 /** The active Tab asks for the boundary normal only. Every sampled corner uses one positive scalar radius. */
 internal const val NativeControlUniformRoundedField = NativeGlassSafeNormal + """
 uniform float2 size;
