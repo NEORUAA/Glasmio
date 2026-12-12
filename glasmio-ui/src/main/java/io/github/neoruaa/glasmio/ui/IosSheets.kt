@@ -95,6 +95,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import io.github.neoruaa.glasmio.glass.LocalControlLensBackdrop
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.conditionalLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
@@ -552,7 +553,6 @@ fun GlasmioBottomSheet(
                             fullHeightDetentAvailable = canFullyExpand,
                         )
                     }
-                }
                 val visibleFrame by rememberUpdatedState {
                     val geometry = frame.value
                     val fixed = fixedLayoutTop.value
@@ -568,6 +568,7 @@ fun GlasmioBottomSheet(
                         else upper = offset
                     }
                     upper
+                }
                 }
                 val reboundExtent = with(density) { 100.dp.toPx() }
                 val contentOverscroll = remember(sheetState, scope, reboundExtent) { SheetContentOverscroll(scope, reboundExtent) }
@@ -617,8 +618,8 @@ fun GlasmioBottomSheet(
                             }
                             if (available.y == 0f) return Offset.Zero
                             if (available.y < 0f && (!prefersScrollingExpandsWhenScrolledToEdge ||
-                                sheetState.offset <= currentLarge)) return Offset.Zero
                             if (available.y > 0f) contentOverscroll.catchUp(sheetState, visibleFrame(), naturalOffsetAt)
+                                sheetState.offset <= currentLarge)) return Offset.Zero
                             val consumed = sheetState.dragBy(available.y, allowOverdrag = available.y > 0f)
                             if (available.y > 0f && sheetState.isDragging) contentDragsSheet = true
                             // The interactor owns resisted input as well as displayed travel;
@@ -813,7 +814,7 @@ fun GlasmioBottomSheet(
                     val chromeBackdrop = rememberLayerBackdrop()
                     val chromeColors = LocalGlassColors.current
                     val sheetBackplate = LocalIosSheetBackdrop.current
-                    val surfaceLensBackdrop = requireNotNull(LocalSheetLensBackdrop.current)
+                    val surfaceLensBackdrop = requireNotNull(LocalControlLensBackdrop.current)
                     val appearance = LocalGlassAppearance.current
                     val bodyLensBackdrop = if (topBar != null) {
                         val bodyFill = rememberCanvasBackdrop(chromeColors.groupedBackground)
@@ -862,7 +863,7 @@ fun GlasmioBottomSheet(
                         CompositionLocalProvider(
                             LocalGlasmioSheetContentPadding provides chromePadding,
                             LocalOverscrollFactory provides contentOverscrollFactory,
-                            LocalSheetLensBackdrop provides lensBackdrop,
+                            LocalControlLensBackdrop provides lensBackdrop,
                             LocalGlassBackdrop provides lensBackdrop,
                         ) { content() }
                     }
@@ -931,7 +932,7 @@ fun GlasmioBottomSheet(
                                         ) {
                                             CompositionLocalProvider(
                                                 LocalGlassBackdrop provides chromeBackdrop,
-                                                LocalSheetLensBackdrop provides lensBackdrop,
+                                                LocalControlLensBackdrop provides lensBackdrop,
                                             ) {
                                                 topBar()
                                             }
@@ -959,7 +960,7 @@ fun GlasmioBottomSheet(
                 if (windowOverlay != null) {
                     val lensBackdrop = overlayBackdrop?.value ?: loupeFill
                     CompositionLocalProvider(
-                        LocalSheetLensBackdrop provides lensBackdrop,
+                        LocalControlLensBackdrop provides lensBackdrop,
                         LocalGlassBackdrop provides lensBackdrop,
                         LocalBottomControlContact provides null,
                         LocalIosToolbarActionGroup provides null,

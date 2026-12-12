@@ -834,6 +834,7 @@ private class DrawBackdropNode(
         if (effectScope.nativeMaterialCompleted) {
             onDrawBehind?.invoke(this)
             drawBackdropLayer()
+            recordExportedBackdrop()
             withForegroundClip {
                 onDrawSurface?.invoke(this)
                 this@draw.drawContent()
@@ -844,6 +845,7 @@ private class DrawBackdropNode(
             withForegroundClip {
                 onDrawBehind?.invoke(this)
                 drawBackdropLayer()
+                this@draw.recordExportedBackdrop()
                 onDrawSurface?.invoke(this)
                 this@draw.drawContent()
                 onDrawFront?.invoke(this)
@@ -851,11 +853,15 @@ private class DrawBackdropNode(
         } else {
             onDrawBehind?.invoke(this)
             drawBackdropLayer()
+            recordExportedBackdrop()
             onDrawSurface?.invoke(this)
             drawContent()
             onDrawFront?.invoke(this)
         }
+    }
 
+    // Descendant lenses can read the completed surface during their first draw.
+    private fun ContentDrawScope.recordExportedBackdrop() {
         exportedBackdrop?.graphicsLayer?.let { layer ->
             recordLayer(this@DrawBackdropNode, layer) {
                 onDrawBehind?.invoke(this)

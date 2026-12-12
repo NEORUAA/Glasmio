@@ -61,7 +61,7 @@ connection state follows that field rather than rectangle overlap.
 to switch between individual and shared material backgrounds. The sample's
 bottom navigation shows the complete arrangement.
 
-The container's stable material backdrop records its actual visible background before glyphs and the selection lens. The tab lens reads that backplate together with the page; it does not recreate a hidden special material or sample its own completed foreground.
+The container's stable material backdrop records its actual visible background before glyphs and the selection lens. The tab lens reads that backplate over its local container. Page pixels reach the lens through the rendered bar material.
 
 This follows Apple's shared-container organization, described in
 [GlassEffectContainer](https://developer.apple.com/documentation/swiftui/glasseffectcontainer)
@@ -70,7 +70,9 @@ The Android shader and its stable optical reference are Glasmio's implementation
 
 ## Control lens sources
 
-Built-in controls wire the native lens sources automatically. Their natural background contains the page plus an unwarped track or actual bar backplate. A segmented or tab lens also receives an independent transparent glyph source through `nativeControlLens(..., liftedContent = source)`. Switch and slider thumbs have no lifted glyph source.
+Built-in controls sample their own track or rendered bar backplate over the painted backgrounds of their enclosing components. Cards, grouped lists, and Sheet backplates participate automatically. A standalone control falls back to the theme's grouped background fill. Use `Modifier.glasmioControlBackground` for a custom color or brush that descendant lenses should sample. An explicit control `backdrop` should record only the surrounding surface.
+
+A segmented or tab lens also receives an independent transparent glyph source through `nativeControlLens(..., liftedContent = source)`. Text magnifiers record the active field and selection handles over the same local background.
 
 Keep the glyph recording separate from the natural plane. The lens owns its selected-content output at rest and while lifted, including the role's source suppression and punchout relationship. Flattening the ordinary and selected glyph rows into the sampled background causes duplicate content and changes the refraction. A custom recording must keep its real position and per-item transforms; do not apply an extra whole-row scale to approximate a portal.
 

@@ -178,9 +178,9 @@ fun <T> GlasmioTabBar(
     val previewDisplayLayer = rememberGraphicsLayer()
     val labelsBackdrop = rememberLayerBackdrop()
     val trackBackdrop = rememberLayerBackdrop()
-    val lensSource = rememberControlLensSource(backdrop)
-    val lensBackdrop = lensSource.backdrop
-    val indicatorBackdrop = rememberCombinedBackdrop(lensBackdrop, trackBackdrop)
+    val lensSource = rememberControlLensSource(active = appearance.usesRefraction)
+    val surfaceBackdrop = if (LocalIosSheetMaterialContext.current != null) lensSource.backdrop else backdrop
+    val indicatorBackdrop = rememberCombinedBackdrop(lensSource.backdrop, trackBackdrop)
     val lensOverlay = rememberSheetControlLensOverlay()
     val materialContext = rememberGlassMaterialContext()
     val innerShadows = rememberNavigationInnerShadows(appearance.usesBackdrop, renderScale = .5f)
@@ -366,7 +366,7 @@ fun <T> GlasmioTabBar(
         }
             .then(if (appearance.usesBackdrop) Modifier.layerBackdrop(trackBackdrop) else Modifier)
             .navigationGlassBackground(
-                backdrop = lensBackdrop, shape = { Capsule() }, containerColor = colors.container,
+                backdrop = surfaceBackdrop, shape = { Capsule() }, containerColor = colors.container,
                 navigationMaterial = appearance.usesBackdrop, innerShadows = innerShadows,
                 isDark = colors.isDark, appearance = appearance, materialContext = materialContext,
                 material = NavigationGlassMaterial.RegularLarge,

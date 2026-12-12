@@ -132,7 +132,7 @@ fun GlasmioSwitch(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    backdrop: Backdrop = LocalGlassBackdrop.current,
+    backdrop: Backdrop = emptyBackdrop(),
     onTintColor: Color = Color.Unspecified,
 ) {
     val colors = LocalGlassColors.current
@@ -198,7 +198,7 @@ fun GlasmioSwitch(
 
     val isLifted by remember(animation) { derivedStateOf { animation.pressProgress > 0.0001f } }
     val lensOverlay = rememberSheetControlLensOverlay()
-    val lensSource = rememberControlLensSource(backdrop)
+    val lensSource = rememberControlLensSource(backdrop, active = appearance.usesRefraction)
     val trackBackdrop = rememberLayerBackdrop()
     val thumbBackdrop = rememberCombinedBackdrop(lensSource.backdrop, trackBackdrop)
     val restingThumbModifier = remember(animation) {
@@ -291,7 +291,7 @@ fun GlasmioSlider(
     modifier: Modifier = Modifier,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     enabled: Boolean = true,
-    backdrop: Backdrop = LocalGlassBackdrop.current,
+    backdrop: Backdrop = emptyBackdrop(),
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
     require(value.isFinite()) { "Slider value must be finite." }
@@ -313,7 +313,7 @@ fun GlasmioSlider(
     }
     val trackBackdrop = rememberLayerBackdrop()
     val lensOverlay = rememberSheetControlLensOverlay()
-    val lensSource = rememberControlLensSource(backdrop)
+    val lensSource = rememberControlLensSource(backdrop, active = appearance.usesRefraction)
     val currentEnabled by rememberUpdatedState(enabled)
     val currentValue by rememberUpdatedState(value.coerceIn(valueRange))
     val currentOnValueChange by rememberUpdatedState(onValueChange)
@@ -524,6 +524,7 @@ fun GlasmioCard(
                             Modifier.sheetCellBackground(sheetMaterial, LocalIosSheetBackdrop.current, shape)
                         } else {
                             Modifier.background(colors.elevatedBackground)
+                                .controlLensBackground(shape) { drawRect(colors.elevatedBackground) }
                         },
                     )
                 },
@@ -560,7 +561,7 @@ fun <T> GlasmioSegmentedControl(
     selected: T?,
     onSelected: (T) -> Unit,
     modifier: Modifier = Modifier,
-    backdrop: Backdrop = LocalGlassBackdrop.current,
+    backdrop: Backdrop = emptyBackdrop(),
     positionAnimation: Animatable<Float, AnimationVector1D>? = null,
     height: Dp = 32.dp,
     enabled: Boolean = true,
@@ -581,7 +582,7 @@ fun <T> GlasmioSegmentedControl(
     val scope = rememberCoroutineScope()
     val tabsBackdrop = rememberLayerBackdrop()
     val trackBackdrop = rememberLayerBackdrop()
-    val lensSource = rememberControlLensSource(backdrop)
+    val lensSource = rememberControlLensSource(backdrop, active = appearance.usesRefraction)
     val indicatorBackdrop = rememberCombinedBackdrop(lensSource.backdrop, trackBackdrop)
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val trackColor = colors.segmentedControlBackground.let {

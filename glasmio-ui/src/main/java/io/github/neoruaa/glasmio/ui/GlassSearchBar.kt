@@ -52,6 +52,8 @@ import io.github.neoruaa.glasmio.glass.GlassSurface
 import io.github.neoruaa.glasmio.glass.GlassSurfaceStyle
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.icons.SfIcon
 
 private const val GlassSearchTransitionMillis = 300
@@ -112,27 +114,34 @@ fun GlasmioSearchBar(
                     focusRequester.requestFocus()
                 },
         ) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .graphicsLayer { alpha = 1f - transitionProgress }
-                    .background(colors.segmentedControlBackground, Capsule()),
-            )
-
-            if (showGlass) {
-                GlassSurface(
-                    modifier = Modifier
+            val fieldBackdrop = rememberLayerBackdrop()
+            Box(Modifier.matchParentSize().then(
+                if (hasFocus) Modifier.layerBackdrop(fieldBackdrop, reuseContent = true) else Modifier,
+            )) {
+                Box(
+                    Modifier
                         .matchParentSize()
-                        .graphicsLayer { alpha = transitionProgress },
-                    backdrop = backdrop,
-                    shape = Capsule(),
-                    style = style,
-                ) {}
+                        .graphicsLayer { alpha = 1f - transitionProgress }
+                        .background(colors.segmentedControlBackground, Capsule()),
+                )
+                if (showGlass) {
+                    GlassSurface(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer { alpha = transitionProgress },
+                        backdrop = backdrop,
+                        shape = Capsule(),
+                        style = style,
+                    ) {}
+                }
             }
 
             Row(
                 Modifier
                     .fillMaxSize()
+                    .controlLensBackground(Capsule()) { coordinates ->
+                        with(fieldBackdrop) { drawBackdrop(this@controlLensBackground, coordinates) }
+                    }
                     .padding(start = 11.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

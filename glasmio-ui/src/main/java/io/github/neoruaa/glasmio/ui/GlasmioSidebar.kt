@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
+import io.github.neoruaa.glasmio.glass.LocalControlLensBackdrop
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.drawPlainBackdrop
@@ -89,7 +90,10 @@ fun GlasmioSidebar(
         Box(Modifier.matchParentSize().graphicsLayer { alpha = backgroundAlpha().coerceIn(0f, 1f) }
             .layerBackdrop(materialBackdrop, reuseContent = true).then(surface))
         GlasmioBackdropProvider(controlsBackdrop) {
-            CompositionLocalProvider(LocalGlasmioSidebarPressReset provides pressResetKey) {
+            CompositionLocalProvider(
+                LocalGlasmioSidebarPressReset provides pressResetKey,
+                LocalControlLensBackdrop provides materialBackdrop,
+            ) {
                 Box(Modifier.fillMaxSize()
                     .graphicsLayer { alpha = contentAlpha().coerceIn(0f, 1f) }
                     .drawWithContent {

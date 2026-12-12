@@ -31,6 +31,7 @@ import androidx.compose.ui.util.lerp
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.emptyBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.core.*
@@ -48,7 +49,7 @@ fun GlasmioAdaptiveSlider(
     enabled: Boolean = true,
     deferSelection: Boolean = false,
     onValueChangeFinished: (() -> Unit)? = null,
-    backdrop: Backdrop = LocalGlassBackdrop.current,
+    backdrop: Backdrop = emptyBackdrop(),
     showLabels: Boolean = false,
     labels: List<String> = listOf("0%", "50%", "100%"),
     captionOverride: String? = null,
@@ -83,7 +84,7 @@ fun <T> GlasmioSegmentedControl(
     deferSelection: Boolean = false,
     hiddenItems: Set<T> = emptySet(),
     onAdaptiveValueChangeFinished: (() -> Unit)? = null,
-    backdrop: Backdrop = LocalGlassBackdrop.current,
+    backdrop: Backdrop = emptyBackdrop(),
     showLabels: Boolean = false,
     captionOverride: String? = null,
     adaptiveLabels: List<String> = listOf("0%", "50%", "100%"),
@@ -217,7 +218,7 @@ private fun <T> AdaptiveSegmentedRenderer(
         restingFill.target(if (dragKind != 0) 0f else .8f)
     }
     val source = rememberLayerBackdrop()
-    val lensSource = rememberControlLensSource(backdrop)
+    val lensSource = rememberControlLensSource(backdrop, active = LocalGlassAppearance.current.usesBackdrop)
     val combined = rememberCombinedBackdrop(lensSource.backdrop, source)
     val lensOverlay = rememberSheetControlLensOverlay()
     val trackColor = colors.systemGray5

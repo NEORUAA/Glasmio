@@ -107,7 +107,6 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberStaticLayerBackdrop
-import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
 import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
@@ -1151,27 +1150,18 @@ private fun MaterialsDemo(layout: SamplePageLayout, onOpen: (String) -> Unit) {
             }
         }
         item {
-            val separateActionsBackdrop = rememberLayerBackdrop()
-            val glassFusionBackdrop = rememberLayerBackdrop()
-            val switchBackdrop = rememberCombinedBackdrop(
-                LocalGlassBackdrop.current, separateActionsBackdrop, glassFusionBackdrop,
-            )
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 GlasmioGroupedList(modifier = Modifier.glasmioGroupedListClip(), framed = false) {
                     MaterialsSwitchRow(
                         title = "Separate Actions",
                         checked = separated,
                         onCheckedChange = { separated = it },
-                        rowBackdrop = separateActionsBackdrop,
-                        switchBackdrop = switchBackdrop,
                         showTopSeparator = false,
                     )
                     MaterialsSwitchRow(
                         title = "Glass Fusion",
                         checked = glassFusion,
                         onCheckedChange = { glassFusion = it },
-                        rowBackdrop = glassFusionBackdrop,
-                        switchBackdrop = switchBackdrop,
                     )
                 }
                 GlasmioToolbarContactRow(enabled = glassFusion) {
@@ -1318,17 +1308,14 @@ private fun MaterialsSwitchRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    rowBackdrop: LayerBackdrop,
-    switchBackdrop: Backdrop,
     showTopSeparator: Boolean = true,
 ) {
-    Box {
-        // Capture the row background separately from the switch that samples it.
-        Box(Modifier.matchParentSize().glassBackdropSource(rowBackdrop).glasmioGroupedListRowBackground())
-        GlasmioListRow(title, showTopSeparator = showTopSeparator, trailing = {
-            GlasmioSwitch(checked, onCheckedChange, backdrop = switchBackdrop)
-        })
-    }
+    GlasmioListRow(
+        title = title,
+        modifier = Modifier.glasmioGroupedListRowBackground(),
+        showTopSeparator = showTopSeparator,
+        trailing = { GlasmioSwitch(checked, onCheckedChange) },
+    )
 }
 
 @Composable

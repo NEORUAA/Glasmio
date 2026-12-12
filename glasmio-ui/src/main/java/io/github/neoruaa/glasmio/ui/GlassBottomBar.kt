@@ -423,14 +423,13 @@ fun <T> GlasmioNavigationBar(
     val containerColor = colors.container
     val tabsBackdrop = rememberLayerBackdrop()
     val ownBarBackdrop = rememberLayerBackdrop()
-    val lensSource = rememberControlLensSource(backdrop)
-    val lensBackdrop = lensSource.backdrop
+    val lensSource = rememberControlLensSource(active = appearance.usesRefraction)
+    val surfaceBackdrop = if (LocalIosSheetMaterialContext.current != null) lensSource.backdrop else backdrop
     val lensOverlay = rememberSheetControlLensOverlay()
     val bottomContact = LocalBottomControlContact.current
-    val sourceBackdrop = if (bottomContact == null) rememberCombinedBackdrop(lensBackdrop, ownBarBackdrop)
-    else rememberCombinedBackdrop(
-        lensBackdrop,
-        bottomContact.materialBackdrop,
+    val sourceBackdrop = rememberCombinedBackdrop(
+        lensSource.backdrop,
+        bottomContact?.materialBackdrop ?: ownBarBackdrop,
     )
     // Background and selected-content portals retain separate, unfiltered source planes.
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
@@ -796,12 +795,12 @@ fun <T> GlasmioNavigationBar(
         )
         val sharesContactSurface = contactMember?.sharesSurface == true
         val morphLuminanceModifier = remember(
-            lensBackdrop, materialContext.luminanceState, morphing, sharesContactSurface, navigationVisualBounds,
+            surfaceBackdrop, materialContext.luminanceState, morphing, sharesContactSurface, navigationVisualBounds,
             navigationSurfaceSize,
         ) {
             val luminance = materialContext.luminanceState
             if (morphing && !sharesContactSurface && luminance != null) Modifier.sampleBackdropLuminance(
-                backdrop = lensBackdrop, luminanceState = luminance,
+                backdrop = surfaceBackdrop, luminanceState = luminance,
                 sampleBounds = {
                     val size = navigationSurfaceSize.value
                     if (size.isEmpty()) Rect.Zero else navigationVisualBounds(size)
@@ -813,7 +812,7 @@ fun <T> GlasmioNavigationBar(
             { panelPressScale.value }
         }
         val morphingNavigationGlass = rememberMorphingNavigationGlass(
-            backdrop = lensBackdrop,
+            backdrop = surfaceBackdrop,
             active = morphing && !sharesContactSurface,
             shape = Capsule(),
             tint = containerColor,
@@ -825,7 +824,7 @@ fun <T> GlasmioNavigationBar(
         )
         val navigationGlassModifier = if (sharesContactSurface) Modifier.graphicsLayer(pressLayerBlock)
         else if (morphing) morphingNavigationGlass else remember(
-            lensBackdrop,
+            surfaceBackdrop,
             containerColor,
             isLight,
             navigationInnerShadows,
@@ -835,7 +834,7 @@ fun <T> GlasmioNavigationBar(
             materialContext,
         ) {
             Modifier.navigationGlassBackground(
-                backdrop = lensBackdrop,
+                backdrop = surfaceBackdrop,
                 shape = { Capsule() },
                 containerColor = containerColor,
                 navigationMaterial = appearance.usesBackdrop,

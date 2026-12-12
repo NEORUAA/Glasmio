@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,6 +93,7 @@ import androidx.compose.ui.util.lerp
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.emptyBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.drawBackdrop
 import io.github.neoruaa.glasmio.glass.render.effects.blur
 import io.github.neoruaa.glasmio.glass.render.effects.lens
@@ -1113,6 +1115,15 @@ fun GlassSurface(
         )
     } else null
     val sharesContactSurface = contactMember?.sharesSurface == true
+    val sharedLensBackdrop = LocalBottomControlContact.current?.materialBackdrop.takeIf { sharesContactSurface }
+    val parentLensBackdrop = LocalControlLensBackdrop.current
+    val lensSource = remember(parentLensBackdrop, colors.groupedBackground) {
+        ControlLensSurfaceSource(parentLensBackdrop, colors.groupedBackground)
+    }
+    val lensRecording = exportedBackdrop ?: if (lensSource.inUse && !sharesContactSurface && !sharesToolbarSurface) {
+        rememberLayerBackdrop()
+    } else null
+    SideEffect { lensSource.recording = sharedLensBackdrop ?: lensRecording }
     val inheritedLuminance = LocalBackdropLuminance.current.takeIf { sharesToolbarSurface || sharesContactSurface }
     val materialContext = rememberGlassMaterialContext(sampleBackdrop,
         inheritLuminance = sharesToolbarSurface || sharesContactSurface)
@@ -1244,7 +1255,7 @@ fun GlassSurface(
             refractionHeight,
             refractionAmount,
             opticalHighlightBoost,
-            exportedBackdrop,
+            lensRecording,
             material,
             frostRadius,
             preserveBackdropColors,
@@ -1277,7 +1288,7 @@ fun GlassSurface(
                 sampleBackdrop = sampleBackdrop,
                 layerBlock = dragScaleLayerBlock,
                 appearance = appearance,
-                exportedBackdrop = exportedBackdrop,
+                exportedBackdrop = lensRecording,
                 refractionHeight = refractionHeight,
                 refractionAmount = refractionAmount,
                 opticalHighlightBoost = opticalHighlightBoost,
@@ -1414,6 +1425,7 @@ fun GlassSurface(
                     LocalIosToolbarActionGroup provides null,
                     LocalToolbarActionSeparation provides null,
                     LocalBottomControlContact provides null,
+                    LocalControlLensBackdrop provides lensSource,
                 ) {
                     if (accentDetailAction) {
                         Box(
@@ -1446,9 +1458,14 @@ fun GlassSurface(
             } else drawContent()
         }
     } else Modifier
-    val measuredModifier = if (navigationFlexSize != null) modifier.onSizeChanged {
-        navigationFlexSize.value = Size(it.width.toFloat(), it.height.toFloat())
+    val lensParentModifier = if (lensSource.inUse) {
+        modifier.modifierLocalConsumer {
+            lensSource.paintedParent = ModifierLocalControlLensBackground.current?.takeIf { it.container === parentLensBackdrop }
+        }
     } else modifier
+    val measuredModifier = if (navigationFlexSize != null) lensParentModifier.onSizeChanged {
+        navigationFlexSize.value = Size(it.width.toFloat(), it.height.toFloat())
+    } else lensParentModifier
     if (toolbarMember == null && contactMember == null) {
         drawSurface(measuredModifier.then(anchorGeometry).then(glassModifier))
     } else {

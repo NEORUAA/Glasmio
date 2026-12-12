@@ -218,7 +218,7 @@ internal fun GlasmioSheetSurface(
                         LocalGroupedListBackgroundAlpha provides SheetGroupedListBackgroundAlpha,
                         LocalIosSheetMaterialContext provides contentMaterial,
                         LocalIosSheetBackdrop provides materialBackdrop,
-                        LocalSheetLensBackdrop provides lensBackdrop,
+                        LocalControlLensBackdrop provides lensBackdrop,
                         LocalGlassBackdrop provides lensBackdrop,
                         LocalBottomControlContact provides null,
                         LocalIosToolbarActionGroup provides null,

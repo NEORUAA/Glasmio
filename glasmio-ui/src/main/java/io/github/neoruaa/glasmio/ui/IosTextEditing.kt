@@ -52,7 +52,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -90,9 +89,11 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.neoruaa.glasmio.glass.LocalControlLensBackdrop
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -109,14 +110,10 @@ import kotlin.math.roundToInt
 internal val LocalGlasmioTextEditingHost = staticCompositionLocalOf<GlasmioTextEditingHost?> { null }
 
 /** Window-local editing chrome. Native text input, selection and IME ownership stay in Foundation. */
-internal class GlasmioTextEditingHost(val windowView: View, val recording: LayerBackdrop) {
+internal class GlasmioTextEditingHost(val windowView: View) {
     var coordinates by mutableStateOf<LayoutCoordinates?>(null)
     var active by mutableStateOf<GlasmioTextEditor?>(null)
     var menuOwnsFocus by mutableStateOf(false)
-    val magnifying: Boolean
-        get() = active?.let {
-            it.chromeVisible && (it.magnifierSource != null || it.magnifierRetainedSource != null)
-        } == true
 
     fun activate(editor: GlasmioTextEditor) {
         if (active !== editor) active?.dismiss()
@@ -127,19 +124,18 @@ internal class GlasmioTextEditingHost(val windowView: View, val recording: Layer
 @Composable
 internal fun rememberGlasmioTextEditingHost(): GlasmioTextEditingHost {
     val windowView = LocalView.current.rootView
-    val recording = rememberLayerBackdrop()
-    return remember(windowView, recording) { GlasmioTextEditingHost(windowView, recording) }
+    return remember(windowView) { GlasmioTextEditingHost(windowView) }
 }
 
 /** A modal must own its chrome in its own window, rather than using the activity overlay. */
 @Composable
 internal fun GlasmioTextEditingWindow(
     backdrop: Backdrop,
-    loupeFallback: Backdrop? = LocalSheetLensBackdrop.current,
+    loupeFallback: Backdrop? = null,
     content: @Composable () -> Unit,
 ) {
     if (LocalGlasmioTextEditingHost.current == null) content()
-    else CompositionLocalProvider(LocalSheetLensBackdrop provides loupeFallback) {
+    else CompositionLocalProvider(LocalControlLensBackdrop provides loupeFallback) {
         GlasmioTextSelectionHost(backdrop = rememberCrossWindowBackdrop(backdrop), content = content)
     }
 }
@@ -215,6 +211,10 @@ fun GlasmioEditableText(
     val editor = remember(host, scroll, toolbar, modern, clipboard) {
         GlasmioTextEditor(host, scope, scroll, toolbar, modern, clipboard, value)
     }
+    val magnifying = editor.chromeVisible &&
+        (editor.magnifierSource != null || editor.magnifierRetainedSource != null)
+    val lensSource = rememberControlLensSource(active = magnifying)
+    val lensRecording = if (magnifying) rememberLayerBackdrop() else null
     val hiddenNativeChrome = remember(realWindow) {
         object : WindowInfo by realWindow { override val isWindowFocused: Boolean get() = false }
     }
@@ -223,6 +223,8 @@ fun GlasmioEditableText(
     }
     val colors = LocalGlassColors.current
     SideEffect {
+        editor.lensSource = lensSource
+        editor.lensRecording = lensRecording
         if (editor.value.text != value.text) {
             editor.showHandles = false
             editor.dismissMenu()
@@ -276,7 +278,7 @@ fun GlasmioEditableText(
             editor.scrollAtEdge()
         }
     }
-    val fieldModifier = inputModifier.onFocusChanged {
+    val fieldModifier = inputModifier.then(lensSource.modifier).onFocusChanged {
         editor.focused = it.isFocused
         if (it.isFocused) host.activate(editor) else if (!host.menuOwnsFocus) editor.dismiss()
     }.onGloballyPositioned { editor.decoration = it }
@@ -341,7 +343,8 @@ fun GlasmioEditableText(
                 }
                 onValueChange(next)
             },
-            modifier = fieldModifier,
+            modifier = if (lensRecording == null) fieldModifier
+            else fieldModifier.layerBackdrop(lensRecording, reuseContent = true),
             enabled = enabled,
             readOnly = readOnly,
             textStyle = textStyle,
@@ -457,6 +460,8 @@ internal class GlasmioTextEditor(
     private val clipboard: ClipboardManager,
     initial: TextFieldValue,
 ) {
+    var lensSource by mutableStateOf<ControlLensSource?>(null)
+    var lensRecording by mutableStateOf<LayerBackdrop?>(null)
     var value by mutableStateOf(initial)
     var layout by mutableStateOf<TextLayoutResult?>(null)
     var coordinates: LayoutCoordinates? = null
@@ -781,7 +786,7 @@ internal class GlasmioTextEditor(
 }
 
 @Composable
-internal fun GlasmioTextEditingOverlay(host: GlasmioTextEditingHost, backdrop: Backdrop) {
+internal fun GlasmioTextEditingOverlay(host: GlasmioTextEditingHost) {
     val editor = host.active ?: return
     val root = host.coordinates?.takeIf { it.isAttached } ?: return
     if (!editor.chromeVisible) return
@@ -805,19 +810,9 @@ internal fun GlasmioTextEditingOverlay(host: GlasmioTextEditingHost, backdrop: B
     val source = liveSource ?: editor.magnifierRetainedSource ?: return
     val originSize = editor.magnifierOriginSize() ?: return
     if (!editor.allowsMagnifier()) return
-    val lensBackdrop = LocalSheetLensBackdrop.current ?: backdrop
-    val combined = remember(lensBackdrop, host.recording, handlesBackdrop) {
-        object : Backdrop {
-            override val isCoordinatesDependent: Boolean
-                get() = lensBackdrop.isCoordinatesDependent || host.recording.isCoordinatesDependent ||
-                    handlesBackdrop.isCoordinatesDependent
-            override fun DrawScope.drawBackdrop(density: Density, coordinates: LayoutCoordinates?, layerBlock: (GraphicsLayerScope.() -> Unit)?) {
-                with(lensBackdrop) { drawBackdrop(density, coordinates, layerBlock) }
-                with(host.recording) { drawBackdrop(density, coordinates, layerBlock) }
-                with(handlesBackdrop) { drawBackdrop(density, coordinates, layerBlock) }
-            }
-        }
-    }
+    val lensBackdrop = editor.lensSource?.backdrop ?: return
+    val fieldBackdrop = editor.lensRecording ?: return
+    val combined = rememberCombinedBackdrop(lensBackdrop, fieldBackdrop, handlesBackdrop)
     GlasmioMagnifier(
         visible = liveSource != null,
         sourcePosition = root.screenToLocal(source),

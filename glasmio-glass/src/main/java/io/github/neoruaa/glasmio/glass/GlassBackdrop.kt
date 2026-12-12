@@ -14,11 +14,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -39,6 +41,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.modifier.modifierLocalOf
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.requireView
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -64,6 +67,50 @@ import kotlin.math.ceil
 
 val LocalGlassBackdrop = staticCompositionLocalOf<Backdrop> {
     error("Glass controls must be hosted by GlasmioBackdropHost or GlasmioBackdropProvider")
+}
+
+/** The painted container behind a control lens, separate from its window's glass source. */
+@androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
+val LocalControlLensBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+
+@androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
+interface ControlLensPaintedBackground : Backdrop {
+    val container: Backdrop?
+}
+
+@androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
+val ModifierLocalControlLensBackground = modifierLocalOf<ControlLensPaintedBackground?> { null }
+
+/** Records a surface without its children only when a descendant lens needs it. */
+@androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
+class ControlLensSurfaceSource internal constructor(
+    private val parent: Backdrop?,
+    private val fill: Color,
+) : Backdrop {
+    private var users by mutableIntStateOf(0)
+    internal val inUse: Boolean get() = users > 0
+    internal var recording by mutableStateOf<LayerBackdrop?>(null)
+    internal var paintedParent by mutableStateOf<ControlLensPaintedBackground?>(null)
+
+    fun acquire() {
+        if (users++ == 0) (parent as? ControlLensSurfaceSource)?.acquire()
+    }
+
+    fun release() {
+        if (--users == 0) (parent as? ControlLensSurfaceSource)?.release()
+    }
+
+    override val isCoordinatesDependent: Boolean get() = true
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+    ) {
+        val background = paintedParent ?: parent
+        if (background == null) drawRect(fill) else with(background) { drawBackdrop(density, coordinates, layerBlock) }
+        recording?.let { with(it) { drawBackdrop(density, coordinates, layerBlock) } }
+    }
 }
 
 /** Backdrop source reserved for modal surfaces that sample the rendered page. */

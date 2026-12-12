@@ -4,6 +4,7 @@ import android.view.View
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.glass.render.ProvideGlassMaterialContext
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.rememberGlassMaterialContext
 import io.github.neoruaa.glasmio.icons.*
 
@@ -331,6 +332,7 @@ private fun AlertSurface(
         emptyBackdrop()
     }
     val alertShape = ContinuousRoundedRectangle(34.dp)
+    val alertLensBackdrop = rememberLayerBackdrop()
     val pressProgress = remember(interactiveHighlight) {
         derivedStateOf { interactiveHighlight.pressProgress }
     }
@@ -357,6 +359,7 @@ private fun AlertSurface(
                     appearance = appearance,
                     material = NavigationGlassMaterial.RegularMedium,
                     pressProgressState = pressProgress,
+                    exportedBackdrop = alertLensBackdrop,
 
                     layerBlock = alertLayerBlock,
                 )
@@ -364,27 +367,29 @@ private fun AlertSurface(
                 .then(interactiveHighlight.gestureModifier)
                 .padding(14.dp),
         ) {
-            ProvideGlassMaterialContext(materialContext) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (titleContent != null) {
-                        ProvideTextStyle(IosTypography.headline.copy(color = colors.content), titleContent)
-                    } else {
-                        Text(title, style = IosTypography.headline, color = colors.content)
+            CompositionLocalProvider(LocalControlLensBackdrop provides alertLensBackdrop) {
+                ProvideGlassMaterialContext(materialContext) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (titleContent != null) {
+                            ProvideTextStyle(IosTypography.headline.copy(color = colors.content), titleContent)
+                        } else {
+                            Text(title, style = IosTypography.headline, color = colors.content)
+                        }
+                        message?.let {
+                            Text(
+                                it,
+                                style = IosTypography.body,
+                                color = colors.content,
+                            )
+                        }
                     }
-                    message?.let {
-                        Text(
-                            it,
-                            style = IosTypography.body,
-                            color = colors.content,
-                        )
-                    }
+                    content()
                 }
-                content()
             }
         }
     }
@@ -447,14 +452,15 @@ fun GlasmioAlertFieldGroup(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalGlassColors.current
+    val shape = ContinuousRoundedRectangle(26.dp)
+    val fill = if (colors.isDark) Color.White.copy(alpha = 0.16f) else Color(0x28787880)
     Column(
         modifier
             .fillMaxWidth()
             .padding(bottom = 19.dp)
-            .clip(ContinuousRoundedRectangle(26.dp))
-            .background(
-                if (colors.isDark) Color.White.copy(alpha = 0.16f) else Color(0x28787880),
-            ),
+            .clip(shape)
+            .background(fill)
+            .controlLensBackground(shape) { drawRect(fill) },
         content = content,
     )
 }

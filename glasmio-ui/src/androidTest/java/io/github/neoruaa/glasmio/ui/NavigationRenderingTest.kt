@@ -161,6 +161,7 @@ import io.github.neoruaa.glasmio.glass.NavigationDropShadowRenderer
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.rememberSettledBackdrop
+import io.github.neoruaa.glasmio.glass.LocalControlLensBackdrop
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.GlassSurface
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
@@ -3921,7 +3922,7 @@ half4 main(half4 src, half4 dst) {
                             topBar = { Box(Modifier.fillMaxWidth().height(54.dp).background(Color.Red).testTag("sheet-toolbar")) },
                             contentBackground = { Box(Modifier.fillMaxSize().background(Color.Green)) },
                         ) {
-                            val backdrop = requireNotNull(LocalSheetLensBackdrop.current)
+                            val backdrop = requireNotNull(LocalControlLensBackdrop.current)
                             val overlay = requireNotNull(rememberSheetControlLensOverlay())
                             Box(
                                 Modifier.fillMaxWidth().padding(LocalGlasmioSheetContentPadding.current).height(24.dp).clipToBounds(),
@@ -3958,22 +3959,22 @@ half4 main(half4 src, half4 dst) {
             GlasmioTheme(isDark = true, appearance = GlassAppearance(reduceTransparency = true)) {
                 GlasmioSheetSurface(backdrop = emptyBackdrop(), glassFraction = 0f, interactive = false) {
                     Column(Modifier.padding(20.dp)) {
-                        SheetLensBackgroundProbe("sheet-source")
+                        ControlLensBackgroundProbe("sheet-source")
                         GlasmioCard {
                             Column(Modifier.padding(12.dp)) {
-                                SheetLensBackgroundProbe("card-source")
+                                ControlLensBackgroundProbe("card-source")
                                 Box(Modifier.glasmioControlBackground(outer).padding(8.dp)) {
                                     Box(Modifier.glasmioControlBackground(inner).padding(8.dp)) {
-                                        SheetLensBackgroundProbe("nested-source")
+                                        ControlLensBackgroundProbe("nested-source")
                                     }
                                 }
                             }
                         }
                         GlasmioGroupedList {
-                            GlasmioListRow("Option", trailing = { SheetLensBackgroundProbe("grouped-source") })
+                            GlasmioListRow("Option", trailing = { ControlLensBackgroundProbe("grouped-source") })
                         }
                         Box(Modifier.glasmioGroupedListRowBackground(first = true, last = true).padding(12.dp)) {
-                            SheetLensBackgroundProbe("virtual-source")
+                            ControlLensBackgroundProbe("virtual-source")
                         }
                     }
                 }
@@ -3995,12 +3996,67 @@ half4 main(half4 src, half4 dst) {
     }
 
     @Composable
-    private fun SheetLensBackgroundProbe(tag: String) {
+    private fun ControlLensBackgroundProbe(tag: String) {
         val source = rememberControlLensSource()
         Box(
             Modifier.size(24.dp).testTag(tag).then(source.modifier).clipToBounds()
                 .background(Color.Magenta).drawDirectBackdrop(source.backdrop),
         )
+    }
+
+    @Test
+    fun controlLensUsesThePaintedContainerOnRegularPages() {
+        val outer = Color.Red.copy(alpha = 0.5f)
+        val inner = Color.Green.copy(alpha = 0.5f)
+        val surface = Color(0xFF884422)
+        val pageFill = Color.Black
+        val cardFill = Color(0xFF1C1C1E)
+        compose.setContent {
+            GlasmioTheme(isDark = true, appearance = GlassAppearance(reduceTransparency = true)) {
+                GlasmioBackdropHost(
+                    modifier = Modifier.fillMaxSize(),
+                    sampledContent = { Box(Modifier.fillMaxSize().background(Color.Blue)) },
+                    overlayContent = {
+                        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ControlLensBackgroundProbe("page-source")
+                            GlasmioCard {
+                                Column {
+                                    ControlLensBackgroundProbe("page-card-source")
+                                    Box(Modifier.glasmioControlBackground(outer)) {
+                                        Box(Modifier.glasmioControlBackground(inner)) {
+                                            ControlLensBackgroundProbe("page-nested-source")
+                                        }
+                                    }
+                                }
+                            }
+                            GlasmioGroupedList {
+                                GlasmioListRow("Option", trailing = { ControlLensBackgroundProbe("page-grouped-source") })
+                            }
+                            Box(Modifier.glasmioGroupedListRowBackground(first = true, last = true)) {
+                                ControlLensBackgroundProbe("page-virtual-source")
+                            }
+                            GlassSurface(navigationSurfaceColor = surface, sampleBackdrop = false) {
+                                ControlLensBackgroundProbe("page-surface-source")
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        compose.waitForIdle()
+        for ((tag, expected) in listOf(
+            "page-source" to pageFill,
+            "page-card-source" to cardFill,
+            "page-nested-source" to inner.compositeOver(outer.compositeOver(cardFill)),
+            "page-grouped-source" to cardFill,
+            "page-virtual-source" to cardFill,
+            "page-surface-source" to surface,
+        )) {
+            val pixels = compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+            val actual = pixels[pixels.width / 2, pixels.height / 2]
+            val error = maxOf(abs(actual.red - expected.red), abs(actual.green - expected.green), abs(actual.blue - expected.blue))
+            assertTrue("$tag sampled $actual, expected $expected", error < 3f / 255f)
+        }
     }
 
     @Test

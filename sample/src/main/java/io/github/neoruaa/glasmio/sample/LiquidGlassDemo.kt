@@ -77,9 +77,9 @@ import com.kyant.capsule.ContinuousRoundedRectangle
 import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
-import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.emptyBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.drawPlainBackdrop
@@ -731,7 +731,6 @@ private fun LiquidGlassDiffusionSlider(
     onValueChange: (Float) -> Unit,
     enabled: Boolean,
     modifier: Modifier = Modifier,
-    backdrop: Backdrop = LocalGlassBackdrop.current,
 ) {
     val colors = LocalGlassColors.current
     val appearance = LocalGlassAppearance.current
@@ -821,7 +820,9 @@ private fun LiquidGlassDiffusionSlider(
             dragging = false
             animation.release()
         }
-        val thumbBackdrop = rememberCombinedBackdrop(backdrop, trackBackdrop)
+        val thumbBackdrop = rememberCombinedBackdrop(
+            rememberCanvasBackdrop(colors.elevatedBackground), trackBackdrop,
+        )
         val thumbGlassModifier = remember(thumbBackdrop, animation, appearance, colors.isDark, colors.accent) {
             Modifier.drawPlainBackdrop(
                 backdrop = if (appearance.usesRefraction) thumbBackdrop else emptyBackdrop(),

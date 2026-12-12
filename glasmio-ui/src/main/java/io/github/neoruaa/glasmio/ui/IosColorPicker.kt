@@ -305,7 +305,7 @@ private fun IosOpacitySlider(
     }
     val trackBackdrop = rememberLayerBackdrop()
     val lensOverlay = requireNotNull(rememberSheetControlLensOverlay())
-    val lensSource = rememberControlLensSource()
+    val lensSource = rememberControlLensSource(active = appearance.usesRefraction)
     val thumbBackdrop = rememberCombinedBackdrop(lensSource.backdrop, trackBackdrop)
     BoxWithConstraints(
         modifier.swipeBackExcluded()

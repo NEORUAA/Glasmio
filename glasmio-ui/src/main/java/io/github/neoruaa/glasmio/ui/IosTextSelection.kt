@@ -87,8 +87,6 @@ import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
 import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
 import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
-import io.github.neoruaa.glasmio.glass.glassBackdropSource
-import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import io.github.neoruaa.glasmio.icons.SfIcon
 import kotlinx.coroutines.CompletableDeferred
 import kotlin.math.roundToInt
@@ -347,11 +345,8 @@ fun GlasmioTextSelectionHost(
                     }
                 },
         ) {
-            Box(Modifier.matchParentSize().then(
-                if (editingHost.magnifying) Modifier.glassBackdropSource(editingHost.recording)
-                    .trackBackdropPosition(editingHost.recording) else Modifier,
-            )) { content() }
-            GlasmioTextEditingOverlay(editingHost, backdrop)
+            Box(Modifier.matchParentSize()) { content() }
+            GlasmioTextEditingOverlay(editingHost)
             val session = toolbar.session
             val legacy = toolbar.legacy
             val root = if (session != null || legacy != null) coordinates?.takeIf { it.isAttached } else null

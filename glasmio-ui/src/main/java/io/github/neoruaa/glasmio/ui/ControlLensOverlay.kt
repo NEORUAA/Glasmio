@@ -26,9 +26,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
-import io.github.neoruaa.glasmio.glass.render.Backdrop
-
-internal val LocalSheetLensBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 internal val LocalSheetLensHost = staticCompositionLocalOf<ControlLensOverlayHost?> { null }
 
 @Composable

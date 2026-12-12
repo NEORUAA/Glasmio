@@ -2,6 +2,7 @@ package io.github.neoruaa.glasmio.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,26 +25,29 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.modifier.modifierLocalConsumer
-import androidx.compose.ui.modifier.modifierLocalOf
 import androidx.compose.ui.modifier.modifierLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.toSize
-import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
+import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.glass.ControlLensPaintedBackground
+import io.github.neoruaa.glasmio.glass.ControlLensSurfaceSource
+import io.github.neoruaa.glasmio.glass.LocalControlLensBackdrop
+import io.github.neoruaa.glasmio.glass.ModifierLocalControlLensBackground
 import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.emptyBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 
-private val ModifierLocalControlBackground = modifierLocalOf<Backdrop?> { null }
+internal fun Modifier.clearLensBackground(): Modifier = modifierLocalProvider(ModifierLocalControlLensBackground) { null }
 
-internal fun Modifier.clearLensBackground(): Modifier = modifierLocalProvider(ModifierLocalControlBackground) { null }
-
-/** Paints this background and includes it in any descendant control lens inside a Sheet. */
+/** Paints this background and includes it in descendant control lenses. */
 @Composable
 fun Modifier.glasmioControlBackground(color: Color, shape: Shape = RectangleShape): Modifier =
     background(color, shape).controlLensBackground(shape) { drawRect(color) }
 
-/** Paints this background and includes it in any descendant control lens inside a Sheet. */
+/** Paints this background and includes it in descendant control lenses. */
 @Composable
 fun Modifier.glasmioControlBackground(brush: Brush, shape: Shape = RectangleShape, alpha: Float = 1f): Modifier =
     background(brush, shape, alpha).controlLensBackground(shape) { drawRect(brush, alpha = alpha) }
@@ -53,37 +57,58 @@ internal fun Modifier.controlLensBackground(
     shape: Shape,
     paint: DrawScope.(LayoutCoordinates) -> Unit,
 ): Modifier {
-    val base = LocalSheetLensBackdrop.current ?: return this
+    val container = LocalControlLensBackdrop.current
+    val base = container ?: rememberCanvasBackdrop(LocalGlassColors.current.groupedBackground)
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val draw by rememberUpdatedState(paint)
-    val layer = remember(base, shape, density, direction) {
-        ControlLensBackground(base, shape, density, direction) { draw(it) }
+    val layer = remember(container, base, shape, density, direction) {
+        ControlLensBackground(container, base, shape, density, direction) { draw(it) }
     }
     return onGloballyPositioned { layer.coordinates = it }
-        .modifierLocalConsumer { layer.parent = ModifierLocalControlBackground.current ?: base }
-        .modifierLocalProvider(ModifierLocalControlBackground) { layer }
+        .modifierLocalConsumer {
+            layer.parent = ModifierLocalControlLensBackground.current?.takeIf { it.container === container } ?: base
+        }
+        .modifierLocalProvider(ModifierLocalControlLensBackground) { layer }
 }
 
-internal class ControlLensSource(private val fallback: () -> Backdrop) {
-    private var local by mutableStateOf<Backdrop?>(null)
-    val backdrop: Backdrop get() = local ?: fallback()
-    val modifier = Modifier.modifierLocalConsumer { local = ModifierLocalControlBackground.current }
+internal class ControlLensSource(
+    private val container: () -> Backdrop?,
+    private val fallback: () -> Backdrop,
+) {
+    private var local by mutableStateOf<ControlLensPaintedBackground?>(null)
+    private val localBackdrop: Backdrop? get() = local?.takeIf { it.container === container() }
+    val backdrop: Backdrop get() = localBackdrop ?: container() ?: fallback()
+    val modifier = Modifier.modifierLocalConsumer { local = ModifierLocalControlLensBackground.current }
 }
 
 @Composable
-internal fun rememberControlLensSource(backdrop: Backdrop = LocalGlassBackdrop.current): ControlLensSource {
-    val fallback by rememberUpdatedState(LocalSheetLensBackdrop.current ?: backdrop)
-    return remember { ControlLensSource { fallback } }
+internal fun rememberControlLensSource(
+    backdrop: Backdrop = emptyBackdrop(),
+    active: Boolean = true,
+): ControlLensSource {
+    val container = LocalControlLensBackdrop.current
+    if (active && container is ControlLensSurfaceSource) {
+        DisposableEffect(container) {
+            container.acquire()
+            onDispose { container.release() }
+        }
+    }
+    val currentContainer by rememberUpdatedState(container)
+    val fallback by rememberUpdatedState(
+        if (backdrop === emptyBackdrop()) rememberCanvasBackdrop(LocalGlassColors.current.groupedBackground) else backdrop,
+    )
+    return remember { ControlLensSource({ currentContainer }, { fallback }) }
 }
 
 private class ControlLensBackground(
+    override val container: Backdrop?,
     base: Backdrop,
     private val shape: Shape,
     private val density: Density,
     private val direction: LayoutDirection,
     private val paint: DrawScope.(LayoutCoordinates) -> Unit,
-) : Backdrop {
+) : ControlLensPaintedBackground {
     var parent by mutableStateOf(base)
     var coordinates: LayoutCoordinates? by mutableStateOf(null)
     private val sourceToLens = Matrix()

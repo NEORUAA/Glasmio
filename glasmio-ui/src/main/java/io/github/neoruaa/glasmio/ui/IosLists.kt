@@ -240,12 +240,9 @@ private fun Modifier.groupedListMaterial(shape: Shape): Modifier {
     val colors = LocalGlassColors.current
     val sheetMaterial = LocalIosSheetMaterialContext.current
     val sheetBackdrop = LocalIosSheetBackdrop.current
-    return then(
-        if (sheetMaterial != null) Modifier.sheetCellBackground(sheetMaterial, sheetBackdrop, shape)
-        else Modifier.background(colors.elevatedBackground.copy(
-            alpha = LocalGroupedListBackgroundAlpha.current.coerceIn(0f, 1f),
-        )),
-    )
+    if (sheetMaterial != null) return sheetCellBackground(sheetMaterial, sheetBackdrop, shape)
+    val fill = colors.elevatedBackground.copy(alpha = LocalGroupedListBackgroundAlpha.current.coerceIn(0f, 1f))
+    return background(fill).controlLensBackground(shape) { drawRect(fill) }
 }
 
 /** Figma node 781:15374 grouped-list container. Use ordinary rows inside for GPU efficiency. */
