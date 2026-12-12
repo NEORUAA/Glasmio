@@ -553,28 +553,12 @@ fun GlasmioBottomSheet(
                             fullHeightDetentAvailable = canFullyExpand,
                         )
                     }
-                val visibleFrame by rememberUpdatedState {
-                    val geometry = frame.value
-                    val fixed = fixedLayoutTop.value
-                    if (fixed == null) geometry else geometry.copy(visibleTop = geometry.visibleTop + sheetState.offset - fixed)
-                }
-                val naturalOffsetAt by rememberUpdatedState { visibleTop: Float ->
-                    // The medium-to-large segment changes scale as well as translation.
-                    var lower = sheetState.offset
-                    var upper = max(lower, anchors.hidden)
-                    repeat(16) {
-                        val offset = (lower + upper) * 0.5f
-                        if (layout.frame(offset, restingTop, canFullyExpand).visibleTop < visibleTop) lower = offset
-                        else upper = offset
-                    }
-                    upper
-                }
                 }
                 val reboundExtent = with(density) { 100.dp.toPx() }
                 val contentOverscroll = remember(sheetState, scope, reboundExtent) { SheetContentOverscroll(scope, reboundExtent) }
                 val parentOverscroll = LocalOverscrollFactory.current
                 val contentOverscrollFactory = remember(contentOverscroll, parentOverscroll, fullScreen) {
-                    if (fullScreen) parentOverscroll else contentOverscroll.factory(parentOverscroll) { visibleFrame() }
+                    if (fullScreen) parentOverscroll else contentOverscroll.factory(parentOverscroll)
                 }
                 val currentLarge by rememberUpdatedState(anchors.large)
                 val currentScrollDetent by rememberUpdatedState(scrollDetent)
@@ -618,7 +602,6 @@ fun GlasmioBottomSheet(
                             }
                             if (available.y == 0f) return Offset.Zero
                             if (available.y < 0f && (!prefersScrollingExpandsWhenScrolledToEdge ||
-                            if (available.y > 0f) contentOverscroll.catchUp(sheetState, visibleFrame(), naturalOffsetAt)
                                 sheetState.offset <= currentLarge)) return Offset.Zero
                             val consumed = sheetState.dragBy(available.y, allowOverdrag = available.y > 0f)
                             if (available.y > 0f && sheetState.isDragging) contentDragsSheet = true
@@ -648,17 +631,12 @@ fun GlasmioBottomSheet(
                         }
 
                         private suspend fun finishScrollDrag(velocity: Float) {
-                            contentOverscroll.stopCatchUp()
-                            try {
-                                if (!prefersScrollingExpandsWhenScrolledToEdge && !sheetState.rubberBandsAtRestingDetent &&
-                                    velocity < 0f && sheetState.offset > currentRestingTop
-                                ) {
-                                    settleAtScrollDetent()
-                                } else {
-                                    sheetState.endDrag(velocity)
-                                }
-                            } finally {
-                                if (!sheetState.isDragging) contentOverscroll.finishCatchUp(visibleFrame())
+                            if (!prefersScrollingExpandsWhenScrolledToEdge && !sheetState.rubberBandsAtRestingDetent &&
+                                velocity < 0f && sheetState.offset > currentRestingTop
+                            ) {
+                                settleAtScrollDetent()
+                            } else {
+                                sheetState.endDrag(velocity)
                             }
                         }
 
@@ -749,17 +727,9 @@ fun GlasmioBottomSheet(
                     enabled = visible && !fullScreen,
                     interactionSource = dragInteractions,
                     startDragImmediately = sheetState.isAnimationRunning,
-                    onDragStarted = {
-                        contentOverscroll.catchUp(sheetState, visibleFrame(), naturalOffsetAt)
-                        sheetState.beginDrag()
-                    },
+                    onDragStarted = { sheetState.beginDrag() },
                     onDragStopped = {
-                        contentOverscroll.stopCatchUp()
-                        try {
-                            if (dragInteractions.cancelled) sheetState.cancelDrag() else sheetState.endDrag(it)
-                        } finally {
-                            if (!sheetState.isDragging) contentOverscroll.finishCatchUp(visibleFrame())
-                        }
+                        if (dragInteractions.cancelled) sheetState.cancelDrag() else sheetState.endDrag(it)
                     },
                 )
                 val lensHost = remember(view) { ControlLensOverlayHost(view) }

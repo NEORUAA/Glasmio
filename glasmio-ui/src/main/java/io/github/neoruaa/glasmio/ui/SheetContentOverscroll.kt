@@ -28,25 +28,21 @@ import kotlinx.coroutines.launch
 internal class SheetContentOverscroll(private val scope: CoroutineScope, private val extent: Float) {
     private var owner by mutableStateOf<SheetOverscrollEffect?>(null)
     private var offset by mutableFloatStateOf(0f)
-    private var pinnedTop by mutableFloatStateOf(Float.NaN)
     private var motion: Job? = null
     private var dispatching: SheetOverscrollEffect? = null
 
-    fun factory(underlying: OverscrollFactory?, frame: () -> IosSheetFrame): OverscrollFactory =
-        Factory(this, underlying, frame)
+    fun factory(underlying: OverscrollFactory?): OverscrollFactory = Factory(this, underlying)
 
     private data class Factory(
         val overscroll: SheetContentOverscroll,
         val underlying: OverscrollFactory?,
-        val frame: () -> IosSheetFrame,
     ) : OverscrollFactory {
         override fun createOverscrollEffect(): OverscrollEffect =
-            overscroll.SheetOverscrollEffect(underlying?.createOverscrollEffect(), frame)
+            overscroll.SheetOverscrollEffect(underlying?.createOverscrollEffect())
     }
 
     fun pull(delta: Float): Float {
         val effect = dispatching ?: return 0f
-        if (pinnedTop.isFinite()) return delta
         motion?.cancel()
         val current = if (owner === effect) offset else 0f
         owner = effect
@@ -54,48 +50,7 @@ internal class SheetContentOverscroll(private val scope: CoroutineScope, private
         return delta
     }
 
-    fun catchUp(
-        state: GlasmioSheetState,
-        frame: IosSheetFrame,
-        naturalOffsetAt: (Float) -> Float,
-    ) {
-        if (owner == null || pinnedTop.isFinite() || offset <= 0f) return
-        state.beginDrag()
-        if (!state.isDragging) return
-        motion?.cancel()
-        // Hold the content in window coordinates as the sheet moves underneath it.
-        pinnedTop = frame.visibleTop + offset * frame.scale
-        offset = 0f
-        val target = naturalOffsetAt(pinnedTop)
-        motion = scope.launch {
-            AnimationState(state.offset).animateTo(target, IosSheetMotion.materialSpringSpec()) {
-                if (!state.isDragging) {
-                    cancelAnimation()
-                } else {
-                    if (value > state.offset) state.dragBy(value - state.offset)
-                    if (state.offset >= target) {
-                        pinnedTop = Float.NaN
-                        owner = null
-                        cancelAnimation()
-                    }
-                }
-            }
-        }
-    }
-
-    fun stopCatchUp() {
-        if (pinnedTop.isFinite()) motion?.cancel()
-    }
-
-    fun finishCatchUp(frame: IosSheetFrame) {
-        if (!pinnedTop.isFinite()) return
-        offset = ((pinnedTop - frame.visibleTop) / frame.scale).coerceAtLeast(0f)
-        pinnedTop = Float.NaN
-        owner?.let { rebound(it, 0f) }
-    }
-
     private fun rebound(effect: SheetOverscrollEffect, velocity: Float) {
-        if (pinnedTop.isFinite()) return
         motion?.cancel()
         if (owner !== effect) offset = 0f
         val initialVelocity = velocity.coerceIn(0f, extent * 12f)
@@ -116,14 +71,12 @@ internal class SheetContentOverscroll(private val scope: CoroutineScope, private
     private fun detach(effect: SheetOverscrollEffect) {
         if (owner !== effect) return
         motion?.cancel()
-        pinnedTop = Float.NaN
         offset = 0f
         owner = null
     }
 
     private inner class SheetOverscrollEffect(
         private val underlying: OverscrollEffect?,
-        private val frame: () -> IosSheetFrame,
     ) : OverscrollEffect {
         override val isInProgress: Boolean
             get() = owner === this || underlying?.isInProgress == true
@@ -156,12 +109,7 @@ internal class SheetContentOverscroll(private val scope: CoroutineScope, private
                 }
             }
 
-        private fun contentTranslation(): Float {
-            if (owner !== this) return 0f
-            if (!pinnedTop.isFinite()) return offset
-            val current = frame()
-            return ((pinnedTop - current.visibleTop) / current.scale).coerceAtLeast(0f)
-        }
+        private fun contentTranslation(): Float = if (owner === this) offset else 0f
 
         override fun applyToScroll(
             delta: Offset,

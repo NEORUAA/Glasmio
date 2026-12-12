@@ -392,7 +392,7 @@ material observations. The touch tooltip is specific to Glasmio.
 
 `GlasmioBottomSheet` owns its modal window, native-style detents, drag resistance, projected release and scroll handoff. Its `GlasmioSheetState` is independent of Material3. Enable medium and large with `skipPartiallyExpanded = false`; the default has only large. Medium is resolved from available height and safe areas, then the entire platter and its content are uniformly inset. By default, upward scrolling expands the sheet before scrolling its content. Set `prefersScrollingExpandsWhenScrolledToEdge = false` to scroll the content at either detent. With a pinned `topBar`, drag the header or grabber to expand or collapse directly. When a drag scrolls the content back to its start, remaining travel goes to the content's overscroll. A new downward drag from that edge hands off to the sheet. If that drag goes below the lowest visible detent, reversing through it moves the entire window with Action Sheet resistance until release.
 
-When a new downward drag starts during the top rebound, the content holds its current position while the sheet closes the visible gap. The drag then moves the sheet and content together.
+Content rebound settles independently of sheet dragging.
 
 The medium background is glass; the large background uses the system background color. Crossing the native full-height threshold retargets a separate background spring. `fitContent = true` presents a short action panel with floating insets. Vertical spacing includes the IME by default and can be overridden through `contentWindowInsets` and `contentNavigationBarInsets`. See the [native sheet reference](ios-sheet-motion.md) for the recovered implementation and device measurements.
 

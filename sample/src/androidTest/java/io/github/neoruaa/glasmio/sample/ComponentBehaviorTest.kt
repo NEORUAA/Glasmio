@@ -2662,17 +2662,16 @@ class ComponentBehaviorTest {
         try {
             sheetList.performTouchInput { up() }
             rule.mainClock.advanceTimeBy(48)
-            val heldRowTop = topRow.fetchSemanticsNode().boundsInRoot.top
+            val reboundingRowTop = topRow.fetchSemanticsNode().boundsInRoot.top
             val expandedHeader = rule.onNodeWithText("Sheet header")
-            assertTrue(heldRowTop > expandedHeader.fetchSemanticsNode().boundsInRoot.bottom + settleGap)
+            assertTrue(reboundingRowTop > expandedHeader.fetchSemanticsNode().boundsInRoot.bottom + settleGap)
             sheetList.performTouchInput {
                 down(Offset(centerX, height * 0.45f))
                 moveBy(Offset(0f, 2f), 16)
             }
-            rule.mainClock.advanceTimeBy(48)
-            assertEquals(heldRowTop, topRow.fetchSemanticsNode().boundsInRoot.top, settleGap)
-            assertTrue(expandedHeader.fetchSemanticsNode().boundsInRoot.top > largeTop)
+            val offsetAfterPull = rule.runOnIdle { sheet.offset }
             rule.mainClock.advanceTimeBy(500)
+            rule.runOnIdle { assertEquals(offsetAfterPull, sheet.offset, 0.5f) }
             assertEquals(
                 expandedHeader.fetchSemanticsNode().boundsInRoot.bottom,
                 topRow.fetchSemanticsNode().boundsInRoot.top,
