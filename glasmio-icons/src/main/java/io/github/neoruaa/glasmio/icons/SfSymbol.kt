@@ -2,6 +2,7 @@ package io.github.neoruaa.glasmio.icons
 
 import androidx.annotation.RestrictTo
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -120,6 +121,9 @@ val LocalSfToolbarSymbols = staticCompositionLocalOf { false }
 @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
 val LocalSfIconVariableWeight = compositionLocalOf<Float?> { null }
 
+@get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+val LocalOptionTrailingIconInset = staticCompositionLocalOf { 0.dp }
+
 /**
  * Renders an SF symbol with [size] as its layout slot and [fontSize] as its typographic size.
  * [inkHeight] normalizes measured glyph height before optional slot fitting.
@@ -141,7 +145,8 @@ fun SfIcon(
     inkHeight: Dp? = null,
 ) {
     SfIconContent(
-        symbol.systemName, symbol.codePoint, contentDescription, modifier, tint, size, fontSize,
+        symbol.systemName, symbol.codePoint, contentDescription,
+        Modifier.offset(x = -LocalOptionTrailingIconInset.current).then(modifier), tint, size, fontSize,
         weight, mirrored && symbol.autoMirrored, fontFeatureSettings, fitGlyphToBounds, inkHeight,
     )
 }
@@ -163,7 +168,8 @@ fun SfIcon(
 ) {
     val fontCodePoint = LocalGlasmioSymbolTypeface.current?.let { SfSymbolCatalog.codePointOrNull(systemName) }
     SfIconContent(
-        systemName, fontCodePoint, contentDescription, modifier, tint, size,
+        systemName, fontCodePoint, contentDescription,
+        Modifier.offset(x = -LocalOptionTrailingIconInset.current).then(modifier), tint, size,
         fontSize, weight, mirrored, fontFeatureSettings, fitGlyphToBounds, inkHeight,
     )
 }

@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
@@ -1649,7 +1650,7 @@ class ComponentBehaviorTest {
         }
         val page = rule.onNodeWithTag("card-label-page").fetchSemanticsNode().boundsInRoot
         val row = rule.onNodeWithText("Iconless option", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertEquals(with(rule.density) { 16.dp.roundToPx() * 2f }, row.left - page.left, 0.5f)
+        assertEquals(with(rule.density) { 36.dp.toPx() }, row.left - page.left, 0.5f)
         fun labelStyle(label: String): TextStyle {
             val node = rule.onNodeWithText(label, useUnmergedTree = true)
             assertEquals(row.left, node.fetchSemanticsNode().boundsInRoot.left, 0.5f)
@@ -1673,6 +1674,53 @@ class ComponentBehaviorTest {
         assertEquals(Color(0x993C3C43), footer.color)
     }
 
+    @Test fun framedAndUnframedOptionAccessoriesUseTheirInsets() {
+        content {
+            Column {
+                for (framed in listOf(true, false)) {
+                    GlasmioGroupedList(Modifier.testTag("group-$framed"), framed = framed) {
+                        GlasmioListRow("Plain-$framed")
+                        GlasmioListRow("Title-$framed", systemName = "house", detail = "Value-$framed")
+                        GlasmioListRow("Arrow-$framed", detail = "Arrow value-$framed", showDisclosure = true)
+                        GlasmioListRow("Icon-$framed", trailing = {
+                            SfIcon("checkmark", "Check-$framed", modifier = Modifier.testTag("check-$framed"))
+                        })
+                        GlasmioListRow("Switch-$framed", trailing = {
+                            GlasmioSwitch(false, {}, Modifier.testTag("switch-$framed"))
+                        })
+                        GlasmioListRow("Disabled-$framed", enabled = false, trailing = {
+                            GlasmioSwitch(true, {}, Modifier.testTag("disabled-row-switch-$framed"), enabled = false)
+                        })
+                        GlasmioListRow("Stepper-$framed", trailing = {
+                            GlasmioStepper(0, {}, Modifier.testTag("stepper-$framed"))
+                        })
+                        GlasmioListRow("Pill-$framed", trailing = {
+                            GlasmioListValuePill("Date", {}, Modifier.testTag("pill-$framed"))
+                        })
+                        GlasmioTextField("", {}, placeholder = "Field-$framed")
+                    }
+                }
+            }
+        }
+        fun bounds(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        fun textBounds(value: String) = rule.onNodeWithText(value, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        with(rule.density) {
+            for (framed in listOf(true, false)) {
+                val group = bounds("group-$framed")
+                assertEquals(20.dp.toPx(), textBounds("Plain-$framed").left - group.left, 0.5f)
+                assertEquals(60.dp.toPx(), textBounds("Title-$framed").left - group.left, 0.5f)
+                assertEquals(20.dp.toPx(), group.right - textBounds("Value-$framed").right, 0.5f)
+                assertEquals(12.dp.toPx(), group.right - 30.dp.toPx() - textBounds("Arrow value-$framed").right, 0.5f)
+                assertEquals(22.dp.toPx(), group.right - bounds("check-$framed").right, 0.5f)
+                assertEquals(18.dp.toPx(), group.right - bounds("switch-$framed").right, 0.5f)
+                assertEquals(18.dp.toPx(), group.right - bounds("disabled-row-switch-$framed").right, 0.5f)
+                assertEquals(18.dp.toPx(), group.right - bounds("stepper-$framed").right, 0.5f)
+                assertEquals(18.dp.toPx(), group.right - bounds("pill-$framed").right, 0.5f)
+                assertEquals(20.dp.toPx(), textBounds("Field-$framed").left - group.left, 0.5f)
+            }
+        }
+    }
+
     @Test fun darkSwipeRowUsesCardColorAndLeavesItsCornersTransparent() {
         val pageColor = 0xFF141824.toInt()
         content {
@@ -1687,6 +1735,91 @@ class ComponentBehaviorTest {
         val bitmap = rule.onNodeWithTag("swipe-page").captureToImage().asAndroidBitmap()
         assertEquals(0xFF1C1C1E.toInt(), bitmap.getPixel(bitmap.width / 2, bitmap.height / 2))
         assertEquals(pageColor, bitmap.getPixel(1, 1))
+    }
+
+    @Test fun optionAccessoriesKeepTwelveDpBeforeDisclosureSlot() {
+        content {
+            GlasmioGroupedList(Modifier.width(300.dp).testTag("accessory-group")) {
+                GlasmioListRow("Detail row", detail = "Detail value", showDisclosure = true)
+                GlasmioListRow("Trailing row", trailing = { Text("Trailing value") }, showDisclosure = true)
+                GlasmioListRow("Icon row", detail = "Icon detail", showDisclosure = true, trailing = {
+                    SfIcon("star", "Star", modifier = Modifier.testTag("accessory-star"), size = 22.dp)
+                })
+            }
+        }
+        val group = rule.onNodeWithTag("accessory-group").fetchSemanticsNode().boundsInRoot
+        fun textBounds(value: String) = rule.onNodeWithText(value, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val star = rule.onNodeWithTag("accessory-star", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        with(rule.density) {
+            val arrowStart = group.right - 30.dp.toPx()
+            assertEquals(12.dp.toPx(), arrowStart - textBounds("Detail value").right, 0.5f)
+            assertEquals(12.dp.toPx(), arrowStart - textBounds("Trailing value").right, 0.5f)
+            assertEquals(12.dp.toPx(), arrowStart - star.right, 0.5f)
+            assertEquals(12.dp.toPx(), star.left - textBounds("Icon detail").right, 0.5f)
+        }
+    }
+
+    @Test fun swipeRowUsesTheSameInsetsAsAFramedGroup() {
+        content {
+            Column(Modifier.width(300.dp)) {
+                GlasmioGroupedList {
+                    GlasmioListRow("Reference", modifier = Modifier.testTag("reference-option"),
+                        subtitle = "Subtitle", detail = "Reference detail", showDisclosure = true)
+                }
+                GlasmioListSwipeActions(revealed = false, onRevealedChange = {}, actions = {}) {
+                    GlasmioListRow("Swipe", modifier = Modifier.testTag("swipe-option"),
+                        subtitle = "Subtitle", detail = "Swipe detail", showDisclosure = true)
+                }
+            }
+        }
+        val reference = rule.onNodeWithTag("reference-option").fetchSemanticsNode().boundsInRoot
+        val swipe = rule.onNodeWithTag("swipe-option").fetchSemanticsNode().boundsInRoot
+        val referenceTitle = rule.onNodeWithText("Reference", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val swipeTitle = rule.onNodeWithText("Swipe", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val referenceDetail = rule.onNodeWithText("Reference detail", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val swipeDetail = rule.onNodeWithText("Swipe detail", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertEquals(referenceTitle.left - reference.left, swipeTitle.left - swipe.left, 0.5f)
+        assertEquals(reference.right - referenceDetail.right, swipe.right - swipeDetail.right, 0.5f)
+    }
+
+    @Test fun disclosureGlyphKeepsItsPositionForDifferentRowContents() {
+        content {
+            GlasmioGroupedList(Modifier.width(300.dp)) {
+                GlasmioListRow("First", showTopSeparator = false)
+                GlasmioListRow("Title", modifier = Modifier.testTag("disclosure-subtitle"),
+                    subtitle = "Subtitle", detail = "Detail", systemName = "house",
+                    trailing = { SfIcon("star", null, size = 22.dp) }, showDisclosure = true)
+                GlasmioListRow("A long row title stays inside its layout and truncates cleanly",
+                    modifier = Modifier.testTag("disclosure-long"), onClick = {})
+                GlasmioListRow("Liquid Glass", modifier = Modifier.testTag("disclosure-settings"),
+                    trailing = { Text("Default") }, showDisclosure = true, onClick = {})
+                GlasmioListRow("Last")
+            }
+        }
+        val images = listOf("disclosure-subtitle", "disclosure-long", "disclosure-settings").map {
+            rule.onNodeWithTag(it).captureToImage().toPixelMap()
+        }
+        with(rule.density) {
+            val start = 42.dp.roundToPx()
+            val end = 20.dp.roundToPx()
+            val halfHeight = 10.dp.roundToPx()
+            val reference = images.first()
+            val background = reference[reference.width - 8.dp.roundToPx(), reference.height / 2]
+            var contrast = 0f
+            var difference = 0f
+            var samples = 0
+            for (x in end..start) for (y in -halfHeight..halfHeight) {
+                val expected = reference[reference.width - x, reference.height / 2 + y]
+                contrast += kotlin.math.abs(expected.red - background.red)
+                for (other in images.drop(1)) {
+                    val actual = other[other.width - x, other.height / 2 + y]
+                    difference += kotlin.math.abs(actual.red - expected.red)
+                    samples++
+                }
+            }
+            assertTrue("The comparison must include the disclosure glyph", contrast > 1f)
+            assertTrue("Disclosure glyphs must render at the same horizontal position", difference / samples < 0.02f)
+        }
     }
 
     @Test fun disclosureRowWrapsItsWholeSubtitleAndKeepsCompactRowsAtTheirUsualHeight() {
@@ -1868,6 +2001,37 @@ class ComponentBehaviorTest {
             assertEquals(0, grid.firstVisibleItemIndex)
             assertEquals(0, grid.firstVisibleItemScrollOffset)
         }
+    }
+
+    @Test fun nestedCardSeparatorUsesTheFramedGroupInset() {
+        content {
+            Column {
+                for (framed in listOf(true, false)) {
+                    GlasmioGroupedList(Modifier.width(220.dp).testTag("nested-group-$framed"), framed = framed) {
+                        GlasmioCard(Modifier.fillMaxWidth().height(52.dp)) {}
+                        GlasmioCard(Modifier.fillMaxWidth().height(52.dp).testTag("nested-card-$framed")) {}
+                    }
+                }
+            }
+        }
+        fun contrastAt(framed: Boolean, distanceFromEnd: Dp): Float {
+            val group = rule.onNodeWithTag("nested-group-$framed")
+            val groupBounds = group.fetchSemanticsNode().boundsInRoot
+            val cardBounds = rule.onNodeWithTag("nested-card-$framed").fetchSemanticsNode().boundsInRoot
+            val pixels = group.captureToImage().toPixelMap()
+            val x = pixels.width - with(rule.density) { distanceFromEnd.roundToPx() }
+            val y = (cardBounds.top - groupBounds.top).toInt()
+            val reference = pixels[x, (y + with(rule.density) { 4.dp.roundToPx() }).coerceAtMost(pixels.height - 1)]
+            return (-2..2).maxOf { delta ->
+                val actual = pixels[x, (y + delta).coerceIn(0, pixels.height - 1)]
+                (kotlin.math.abs(actual.red - reference.red) + kotlin.math.abs(actual.green - reference.green) +
+                    kotlin.math.abs(actual.blue - reference.blue)) / 3f
+            }
+        }
+        assertTrue(contrastAt(true, 18.dp) < 0.01f)
+        assertTrue(contrastAt(true, 24.dp) > 0.02f)
+        assertTrue(contrastAt(false, 18.dp) < 0.01f)
+        assertTrue(contrastAt(false, 24.dp) > 0.02f)
     }
 
     @Test fun groupedPreferenceSeparatorIsVisibleAndKeepsTheOuterGutterClear() {

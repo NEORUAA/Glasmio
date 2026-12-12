@@ -137,6 +137,7 @@ fun GlasmioSwitch(
 ) {
     val colors = LocalGlassColors.current
     val appearance = LocalGlassAppearance.current
+    val rowContentAlpha = LocalOptionRowContentAlpha.current
     val onColor = if (onTintColor == Color.Unspecified) {
         if (colors.isDark) Color(0xFF30D158) else Color(0xFF34C759)
     } else onTintColor
@@ -235,9 +236,9 @@ fun GlasmioSwitch(
         )
     }
     Box(
-        modifier = modifier
+        modifier = Modifier.offset(x = if (LocalOptionTrailing.current) 2.dp else 0.dp).then(modifier)
             .swipeBackExcluded(enabled)
-            .alpha(if (enabled) 1f else 0.5f)
+            .alpha(if (enabled || rowContentAlpha < 1f) 1f else 0.5f)
             .size(width = 63.dp, height = 28.dp)
             .then(lensSource.modifier)
             .then(lensOverlay?.anchorModifier ?: Modifier)
@@ -510,10 +511,11 @@ fun GlasmioCard(
             .then(
                 if (merged) {
                     Modifier.drawBehind {
+                        val inset = 20.dp.toPx()
                         drawLine(
                             colors.separator,
-                            Offset(16.dp.toPx(), 0f),
-                            Offset(size.width - 16.dp.toPx(), 0f),
+                            Offset(inset, 0f),
+                            Offset(size.width - inset, 0f),
                             1.dp.toPx(),
                         )
                     }

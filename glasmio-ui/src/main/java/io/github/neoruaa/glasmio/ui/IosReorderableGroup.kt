@@ -115,7 +115,7 @@ fun <T> GlasmioReorderableGroup(
                 // isDragging resets before the settle animation, so hiding an item-owned
                 // divider with that flag would make it reappear in mid-flight on release.
                 val rowHeight = 52.dp.roundToPx()
-                val inset = 16.dp.toPx()
+                val inset = 20.dp.toPx()
                 for (index in 1 until items.size) {
                     val y = (rowHeight * index).toFloat()
                     drawLine(
@@ -134,7 +134,7 @@ fun <T> GlasmioReorderableGroup(
                         .height(52.dp)
                         .onGloballyPositioned { rowCoordinates[index] = it }
                         .background(if (isDragging || liftedIndex == index) colors.elevatedBackground else Color.Transparent)
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     itemContent(item)

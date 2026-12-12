@@ -1083,7 +1083,8 @@ private fun CatalogMaterialPreview(onOpen: () -> Unit) {
 @Composable
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, style = IosTypography.headline, modifier = Modifier.padding(horizontal = 4.dp))
+        Text(title, style = IosTypography.headline, color = LocalGlassColors.current.secondaryContent,
+            modifier = Modifier.padding(horizontal = 20.dp))
         content()
     }
 }
@@ -1350,7 +1351,8 @@ private fun ControlsDemo(layout: SamplePageLayout) {
             }
         }
         item {
-            Section("Slider") {
+            Column {
+                GlasmioCardTitle("Slider")
                 GlasmioCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("${(value * 100).toInt()}%", style = IosTypography.headline)
@@ -1467,7 +1469,8 @@ private fun ControlsDemo(layout: SamplePageLayout) {
             }
         }
         item {
-            Section("Preference Rows") {
+            Column {
+                GlasmioCardTitle("Preference Rows")
                 GlasmioGroupedList {
                     GlasmioSwitchPreference(
                         title = { Text("Switch Preference") },
@@ -1643,8 +1646,8 @@ private fun ListDemo(bottomPadding: Dp) {
                                 leading = {
                                     Box(
                                         Modifier
-                                            // The row adds an 8 dp gap after custom leading content.
-                                            .padding(start = 3.dp, end = 7.dp)
+                                            // The row adds the remaining 8 dp after leading content.
+                                            .padding(end = 8.dp)
                                             .size(24.dp)
                                             .clip(ContinuousRoundedRectangle(7.dp))
                                             .background(colors.accent),

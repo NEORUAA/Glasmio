@@ -1297,11 +1297,12 @@ fun <T> GlasmioPopUpButton(
     backdrop: Backdrop = LocalBlurBackdrop.current,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val trailingIconInset = LocalOptionTrailingIconInset.current
     GlasmioMenu(
         expanded = expanded,
         onExpandedChange = { if (enabled || !it) expanded = it },
         itemCount = items.size,
-        modifier = modifier,
+        modifier = Modifier.offset(x = -trailingIconInset).then(modifier),
         backdrop = backdrop,
         anchorEnabled = enabled,
         // These text/checkmark rows never sample the menu itself.
@@ -1318,7 +1319,7 @@ fun <T> GlasmioPopUpButton(
                         onClick = openMenu,
                     ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = label(selected),
@@ -1326,7 +1327,10 @@ fun <T> GlasmioPopUpButton(
                     color = if (enabled) LocalGlassColors.current.accent
                     else LocalGlassColors.current.secondaryContent,
                 )
-                CompositionLocalProvider(LocalSfToolbarSymbols provides true) {
+                CompositionLocalProvider(
+                    LocalSfToolbarSymbols provides true,
+                    LocalOptionTrailingIconInset provides 0.dp,
+                ) {
                     SfIcon(
                         "chevron.up.chevron.down",
                         contentDescription = null,

@@ -304,7 +304,9 @@ fun PreferencesScreen() = ExampleHost {
 }
 ```
 
-`GlasmioCardTitle` is the shared label for card section titles and preference group titles. It uses body typography at weight 590 and the theme's secondary content color, with 8 dp above and 6 dp below the text. `GlasmioGroupedTableFooter` uses small body typography and sits 8 dp below its card. Both use a 16 dp inset that aligns with iconless rows, or 32 dp from a page edge with the standard page inset. The unchecked switch track uses `#C5C5C7` in light mode and `#59595E` in dark mode.
+`GlasmioCardTitle` is the shared label for card section titles and preference group titles. It uses body typography at weight 590 and the theme's secondary content color, with 8 dp above and 6 dp below the text. `GlasmioGroupedTableFooter` uses small body typography and sits 8 dp below its card. Both use a 20 dp inset that aligns with iconless framed rows, or 36 dp from a page edge with the standard page inset. The unchecked switch track uses `#C5C5C7` in light mode and `#59595E` in dark mode.
+
+Framed and unframed option rows start 20 dp from the row edge, with a 16 dp gap between a leading icon and its label. Trailing details, accessories and disclosure indicators are spaced 12 dp apart. Trailing SF Symbol slots and the 8 dp disclosure slot end 22 dp from the row edge. Trailing text and the end of separators sit at 20 dp; switches, steppers and value pills sit at 18 dp. Custom trailing icons should apply their own 2 dp end inset.
 
 Use `IosCardGroupSpacing` (20 dp) between card groups in page layouts. Keep a card and its footer in the same group. When a footer is present, the gap to the next group starts at the bottom of that footer.
 
@@ -335,7 +337,7 @@ The menu owns its popup lifecycle while the application owns `expanded`. Render 
 
 Pop-up Buttons and Cascading Menus use the native source-preview morph by default.
 Inline Pop-up labels inherit the host's body typography, including font family,
-size, weight and letter spacing, while keeping a 44 dp interaction height.
+size, weight and letter spacing, with a 6 dp gap before the chevrons and a 44 dp interaction height.
 Standalone sources transfer their own foreground; toolbar sources retain the complete
 button group. For an external anchor, pass a `GlasmioMenuAnchorState` attached through
 `Modifier.glasmioMenuAnchor` to preserve its foreground throughout dismissal.

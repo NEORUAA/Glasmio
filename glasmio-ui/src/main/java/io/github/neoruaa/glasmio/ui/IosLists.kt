@@ -21,6 +21,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
@@ -69,7 +71,8 @@ private val GroupedListShape = ContinuousRoundedRectangle(GroupedListRadius)
 private val LocalGroupedListCoordinates = staticCompositionLocalOf<State<LayoutCoordinates?>?> { null }
 
 private val OptionRowIconSize = 24.dp
-private val OptionRowIconPadding = 3.dp
+internal val LocalOptionTrailing = staticCompositionLocalOf { false }
+internal val LocalOptionRowContentAlpha = staticCompositionLocalOf { 1f }
 
 /** Shared leading, label and trailing layout for list and preference rows. */
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
@@ -87,7 +90,7 @@ fun GlasmioOptionRow(
     trailing: @Composable RowScope.() -> Unit,
 ) {
     Row(
-        modifier.padding(horizontal = 16.dp),
+        modifier.padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -97,17 +100,16 @@ fun GlasmioOptionRow(
         if (icon != null) {
             Box(
                 Modifier.alpha(contentAlpha)
-                    .width(OptionRowIconSize + OptionRowIconPadding * 2)
-                    .padding(horizontal = OptionRowIconPadding),
+                    .width(OptionRowIconSize),
                 contentAlignment = Alignment.Center,
             ) { icon() }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(16.dp))
         }
         Row(
             Modifier.weight(1f)
                 .then(bodySizing)
                 .glasmioGroupedListSeparator(LocalGlassColors.current.separator, visible = showTopSeparator)
-                .alpha(contentAlpha)
+                .graphicsLayer { alpha = contentAlpha; compositingStrategy = CompositingStrategy.ModulateAlpha }
                 .padding(vertical = bodyVerticalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -117,7 +119,11 @@ fun GlasmioOptionRow(
             ) {
                 labels()
             }
-            trailing()
+            CompositionLocalProvider(
+                LocalOptionTrailing provides true,
+                LocalOptionRowContentAlpha provides contentAlpha,
+                LocalOptionTrailingIconInset provides 2.dp,
+            ) { trailing() }
         }
     }
 }
@@ -402,7 +408,7 @@ fun GlasmioListRow(
         },
         trailing = {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 detail?.let {
@@ -413,11 +419,16 @@ fun GlasmioListRow(
                     CompositionLocalProvider(
                         LocalGroupedListIconColor provides colors.content,
                         LocalContentColor provides colors.content,
+                        LocalOptionTrailingIconInset provides if (showDisclosure) 0.dp else LocalOptionTrailingIconInset.current,
+                        LocalOptionTrailing provides if (showDisclosure) false else LocalOptionTrailing.current,
                     ) { trailingContent() }
                 }
                 if (showDisclosure) {
-                    Box(Modifier.size(width = 8.dp, height = 22.dp), contentAlignment = Alignment.Center) {
-                        ListDisclosureChevron(colors.tertiaryContent)
+                    Box(Modifier.padding(end = 2.dp).size(width = 8.dp, height = 22.dp),
+                        contentAlignment = Alignment.Center) {
+                        CompositionLocalProvider(LocalOptionTrailingIconInset provides 0.dp) {
+                            ListDisclosureChevron(colors.tertiaryContent)
+                        }
                     }
                 }
             }
@@ -447,7 +458,7 @@ fun GlasmioCardTitle(title: String, modifier: Modifier = Modifier) {
     IosSheetText(
         title,
         modifier = modifier.fillMaxWidth()
-            .padding(horizontal = IosPageHorizontalPadding)
+            .padding(horizontal = 20.dp)
             .padding(top = 8.dp, bottom = 6.dp),
         style = IosTypography.body.copy(fontWeight = FontWeight(590)),
         color = LocalGlassColors.current.secondaryContent,
@@ -467,7 +478,7 @@ fun GlasmioGroupedTableFooter(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         modifier = modifier.fillMaxWidth()
-            .padding(horizontal = IosPageHorizontalPadding)
+            .padding(horizontal = 20.dp)
             .padding(top = 8.dp),
         style = MaterialTheme.typography.bodySmall.copy(
             letterSpacing = GlasmioTheme.letterSpacing(0.4.sp),
@@ -487,7 +498,8 @@ fun GlasmioListValuePill(
 ) {
     val colors = LocalGlassColors.current
     Box(
-        modifier.height(34.dp).clip(Capsule()).background(colors.segmentedControlBackground)
+        Modifier.offset(x = if (LocalOptionTrailing.current) 2.dp else 0.dp).then(modifier)
+            .height(34.dp).clip(Capsule()).background(colors.segmentedControlBackground)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 11.dp),
         contentAlignment = Alignment.Center,
