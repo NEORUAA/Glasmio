@@ -61,7 +61,7 @@ connection state follows that field rather than rectangle overlap.
 to switch between individual and shared material backgrounds. The sample's
 bottom navigation shows the complete arrangement.
 
-The container's stable material backdrop records its actual visible background before glyphs and the selection lens. The tab lens reads that backplate over its local container. Page pixels reach the lens through the rendered bar material.
+The container's stable material backdrop records its visible background before glyphs and the selection lens. The bottom navigation lens samples the page backdrop with the bar material layered over it. Inside a sheet, it uses the sheet's local background beneath the bar material.
 
 This follows Apple's shared-container organization, described in
 [GlassEffectContainer](https://developer.apple.com/documentation/swiftui/glasseffectcontainer)

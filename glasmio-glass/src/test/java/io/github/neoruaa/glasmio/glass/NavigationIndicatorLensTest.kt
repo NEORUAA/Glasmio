@@ -183,6 +183,37 @@ class NavigationIndicatorLensTest {
     }
 
     @Test
+    fun fusionKeepsTheStationaryMembersCaptureAndOpticalProfile() {
+        for (rtl in listOf(false, true)) {
+            val main = if (rtl) Rect(52f, 0f, 200f, 44f) else Rect(0f, 0f, 148f, 44f)
+            val button = if (rtl) Rect(0f, 0f, 44f, 44f) else Rect(156f, 0f, 200f, 44f)
+            val anchor = main.topLeft + Offset(74f, 2f)
+            val profile = navigationGlassGeometryProfile(44f)
+            for (growth in listOf(0f, 3.25f, 6f, 8f)) {
+                val neighbor = button.inflate(growth)
+                val origin = Offset(minOf(main.left, neighbor.left), neighbor.top)
+                val union = requireNotNull(NavigationNativeUnion.create(
+                    LiquidContactCapsule(main.size, main.translate(-origin)),
+                    LiquidContactCapsule(button.size, neighbor.translate(-origin)), 6f,
+                ))
+                val shape = LiquidContactShape(union.first, requireNotNull(union.second), 6f).withNativeUnion(union)
+                val surface = BottomContactSurface(
+                    Rect(origin, Offset(maxOf(main.right, neighbor.right), neighbor.bottom)), shape,
+                ).inCaptureSpace(200, 44, 8)
+                val contour = surface.shape as LiquidContactShape
+                assertEquals(Rect(-8f, -8f, 208f, 52f), surface.bounds)
+                assertEquals(profile, navigationGlassGeometryProfile(requireNotNull(contour.navigationOpticalDimension)))
+                val local = anchor - surface.bounds.topLeft - contour.outlineTranslation
+                val field = union.field(local.x, local.y)
+                assertEquals(-2f, field[0], .0001f)
+                assertEquals(0f, field[1], .0001f)
+                assertEquals(-1f, field[2], .0001f)
+                assertEquals(growth >= 6f, union.isConnected)
+            }
+        }
+    }
+
+    @Test
     fun toolbarContactUsesBottomRowSmoothnessForSeparatedAndMergedActions() {
         fun union(vararg bounds: Rect) = requireNotNull(NavigationNativeUnion.create(
             bounds.map { LiquidContactCapsule(it.size, it) }, 6f, allowOffAxisDrag = true,
@@ -192,6 +223,13 @@ class NavigationIndicatorLensTest {
         val like = Rect(98f, 1.5f, 157f, 45.5f)
         val more = Rect(156f, 0f, 200f, 44f)
         val separated = union(add, reset, like, more)
+        fun capture(field: NavigationNativeUnion) = BottomContactSurface(
+            Rect(0f, 0f, 200f, 46f),
+            LiquidContactShape(field.first, requireNotNull(field.second), 6f).withNativeUnion(field),
+        ).inCaptureSpace(200, 46, 8)
+        val initial = capture(separated)
+        assertTrue(ContactSurfacePolicy.equivalent(initial, capture(separated)))
+        assertFalse(ContactSurfacePolicy.equivalent(initial, capture(union(add, reset, like, more.inflate(5f)))))
         assertTrue(separated.field(48f, 22f)[0] > 0f)
         assertTrue(separated.field(97f, 23f)[0] < 0f)
         assertTrue(separated.field(156.5f, 23f)[0] < 0f)

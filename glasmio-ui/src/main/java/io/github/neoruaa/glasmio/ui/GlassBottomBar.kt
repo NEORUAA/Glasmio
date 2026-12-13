@@ -422,12 +422,14 @@ fun <T> GlasmioNavigationBar(
     val containerColor = colors.container
     val tabsBackdrop = rememberLayerBackdrop()
     val ownBarBackdrop = rememberLayerBackdrop()
-    val lensSource = rememberControlLensSource(active = appearance.usesRefraction)
-    val surfaceBackdrop = if (LocalIosSheetMaterialContext.current != null) lensSource.backdrop else backdrop
+    val sheetLensSource = if (LocalIosSheetMaterialContext.current != null) {
+        rememberControlLensSource(active = appearance.usesRefraction)
+    } else null
+    val surfaceBackdrop = sheetLensSource?.backdrop ?: backdrop
     val lensOverlay = rememberSheetControlLensOverlay()
     val bottomContact = LocalBottomControlContact.current
     val sourceBackdrop = rememberCombinedBackdrop(
-        lensSource.backdrop,
+        surfaceBackdrop,
         bottomContact?.materialBackdrop ?: ownBarBackdrop,
     )
     // Background and selected-content portals retain separate, unfiltered source planes.
@@ -452,7 +454,7 @@ fun <T> GlasmioNavigationBar(
     ProvideGlassMaterialContext(materialContext) {
     BoxWithConstraints(
         modifier.then(widthModifier).height(surfaceHeight)
-            .then(lensSource.modifier)
+            .then(sheetLensSource?.modifier ?: Modifier)
             .then(lensOverlay?.anchorModifier ?: Modifier)
             .onGloballyPositioned { dragCoordinateSpace.value = it },
         contentAlignment = Alignment.CenterStart,

@@ -788,7 +788,7 @@ internal fun Modifier.navigationGlassBackgroundResolved(
             outline is Capsule || outline is RoundedRectangularShape || outline is CornerBasedShape || outline === RectangleShape -> true
             else -> false
         }
-        val minDimension = (outline as? NavigationGlassUnionShape)?.minimumDimension ?: size.minDimension
+        val minDimension = outline.navigationOpticalDimension ?: size.minDimension
         if (eligible) navigationGlassCaptureScale(minDimension / density.density) else 1f
     }
     val sampledPressRenderer = if (isRuntimeShaderSupported() && Build.VERSION.SDK_INT < 36 && sampledPressHighlight != null) PressHighlightRenderer() else null
@@ -833,8 +833,8 @@ internal fun Modifier.navigationGlassBackgroundResolved(
                 val surfaceShape = shape()
                 val outlineShape = surfaceShape as? NavigationGlassOutlineShape
                 val extent = outlineShape?.bodyDimension(size, this)
-                    ?: (surfaceShape as? NavigationGlassUnionShape)?.let {
-                        it.minimumDimension / (storage?.sourceDensity?.density ?: density)
+                    ?: surfaceShape.navigationOpticalDimension?.let {
+                        it / (storage?.sourceDensity?.density ?: density)
                     }
                     ?: (size.minDimension / density)
                 val geometry = if (cachedGeometry == null || geometryExtent != extent) {

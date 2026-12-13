@@ -23,6 +23,7 @@ internal class NavigationNativeUnion private constructor(
     val first: LiquidContactCapsule,
     val second: LiquidContactCapsule?,
     val smoothness: Float,
+    val opticalDimension: Float,
     additional: List<LiquidContactCapsule> = emptyList(),
     private val offAxis: Boolean = false,
 ) {
@@ -328,7 +329,8 @@ internal class NavigationNativeUnion private constructor(
             val ordered = capsules.sortedWith(compareBy<LiquidContactCapsule> { it.bounds.center.x }
                 .thenBy { it.bounds.left }.thenBy { it.bounds.top }.thenBy { it.bounds.right }
                 .thenBy { it.bounds.bottom }.thenBy { it.size.width }.thenBy { it.size.height })
-            return NavigationNativeUnion(ordered[0], ordered[1], smoothness, ordered.drop(2), offAxis = centerSpread > 1f)
+            return NavigationNativeUnion(ordered[0], ordered[1], smoothness, capsules.first().size.minDimension,
+                ordered.drop(2), offAxis = centerSpread > 1f)
         }
 
         fun create(
@@ -351,7 +353,7 @@ internal class NavigationNativeUnion private constructor(
             }
             val left = if (second == null || first.bounds.center.x <= second.bounds.center.x) first else second
             val right = if (second == null) null else if (left === first) second else first
-            return NavigationNativeUnion(left, right, smoothness)
+            return NavigationNativeUnion(left, right, smoothness, first.size.minDimension)
         }
     }
 }
