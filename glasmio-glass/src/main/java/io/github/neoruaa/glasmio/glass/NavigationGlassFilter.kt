@@ -351,7 +351,9 @@ private fun BackdropEffectScope.nativeAtlasNavigationFilter(
         storage.supportsTwoRateNativeOpticalStage && storage.nativeGlassHardwareRendering &&
         !atlas.nativeGammaStorage && atlas.textureStages.isNotEmpty() &&
         completion.clearFraction < .001f && (completion.textureScale ?: storage.samplingScale) <= .5f &&
-        radius > 0f && profile.mainBlurAlpha1 >= .2f
+        // Small controls (weak rim blur) also qualify: their capture is already at most half
+        // resolution, so low-rate optics differ by a few levels at the rim while saving most GPU time.
+        radius > 0f
     if (twoRateEligible) {
         val resolvedCompletion = requireNotNull(completion)
         val scale = resolvedCompletion.textureScale ?: storage.samplingScale

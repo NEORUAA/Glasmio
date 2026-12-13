@@ -127,6 +127,8 @@ Three attempts to reduce the button-section cost were rejected. Wrapping cards a
 
 A calibrated five-level Compute13Tap pyramid for progressive blur on opaque page backgrounds was also reverted. Materials return scrolling increased all RenderThread CPU per frame from 15.41 to 17.05 ms and whole cold pipeline creation from 2562 to 2828 ms on the AVD. Fewer samples did not offset the extra atlas/layer passes. The original two-axis Gaussian remains; see the [progressive mip experiment](../.local-research/performance/renderer-20261106/progressive-mip-candidate/RESULTS.md).
 
+Every blurred native material whose capture scale is at most 0.5 uses the two-rate optical stage, including small controls with weak rim blur: their full-rate optical completion dominated GPU time on control-heavy pages, and low-rate optics differ only by a few levels at the rim. Clear and full-resolution captures stay full-rate. A cumulative mip chain that let the consumer draw only the last tile, and skipping shadow and ring evaluation for interior completion pixels, did not reduce GPU time and were not kept.
+
 Do not defer all effect invalidation to drawing: `nativeMaterialCompleted` changes the owning layout layer's clip and compositing strategy. A path clip may already be recorded before the draw callback runs, so a draw-time update can leave the first frame using the previous material's clipping.
 
 ## Device measurement
