@@ -4,7 +4,11 @@ Performance changes must preserve the perceived motion, live layout, glass depth
 
 ## Shader source lifetime
 
-`NativeControlLens` and `nativeAtlasNavigationFilter` retain immutable shader sources in the existing `BackdropEffectScopeImpl` resource store. RuntimeShader validation, uniform updates and RenderEffect snapshots still run for every effect update. Resources clear with the shader cache when the scope resets.
+`NativeControlLens`, `nativeAtlasNavigationFilter` and `sidebarGlass` retain immutable shader sources in the existing `BackdropEffectScopeImpl` resource store. Each effect update validates its program, writes live uniforms and snapshots the RenderEffect. Resources clear with the shader cache when the scope resets.
+
+Each mip kernel lazily builds up to four texture sources for its combinations of color decoding and linear sampling. All levels and surfaces using that kernel share the source text. Each level keeps its own shader, dimensions, weights and effect.
+
+Plain default-field materials retain endpoint uniforms only for the same shader instance, cache revision and bit-identical endpoint parameters. A single appearance still updates opacity. A mixed appearance updates both opacities and the mix. Custom fields, fill layers, tint matrices and source recipes invalidate this reuse.
 
 A reset scope hands its compiled programs to a per-thread `RuntimeShaderPool`, keyed by the complete source. A new scope that needs the same source takes one instead of compiling it again on the main thread; this happens on every push/pop that recreates the tab bar or header buttons. Before reuse every float and int uniform is written to zero, the state of a freshly compiled builder. Programs with a child other than `content`, color uniforms or declarations the linear parser does not recognize are never shared. Parse only when a program is reused, never while a scope detaches. Effects and paints created earlier keep their own uniform snapshots.
 
@@ -81,6 +85,10 @@ Material programs omit generic fill operations only when the recipe and its alte
 The fixed tint-mask Bezier uses four clamped Newton iterations instead of twelve bisections. Its x derivative remains above .6429 on [0,1]; the maximum easing difference from the previous finite bisection is below .000182. Control points, coverage and the final y polynomial are unchanged.
 
 ## Native field arithmetic
+
+Menu convolution needs one padded row and a rolling window of `2 * radius + 1` horizontally filtered rows. Resolve a row as soon as its lower halo arrives, then reuse its oldest input slot. The padded row doubles as the vertical output before normalization. Keep the original sample lattice and the center-first order of symmetric pairs on both axes.
+
+Navigation contact fields compare four adjacent cells together on ARM64. Preserve the first winning edge on ties, including at exact vertices. The three grid buckets keep independent textures and generations. They share one synchronous FP16 upload buffer per container. See the [field comparison](../.local-research/field-performance-20261213/).
 
 The AArch64 field blur processes independent lanes with NEON while retaining the scalar Float32 tap order. Keep `-ffp-contract=off`, exact square roots and division, the normal-length threshold, scalar remainder handling and the portable fallback. Do not introduce reciprocal estimates, fused operations, fewer taps, coarser fields or changed contour tolerances. This path is architecture-specific arithmetic, not an emulator renderer policy.
 

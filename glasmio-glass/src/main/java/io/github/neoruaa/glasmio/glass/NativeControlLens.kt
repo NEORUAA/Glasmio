@@ -100,7 +100,7 @@ fun BackdropEffectScope.nativeControlLens(
     val fusedExtract = stagedBlur && tab && !small &&
         scope.nativeGlassHardwareRendering && scope.supportsNativeControlLensConsumerSharing &&
         scope.supportsNativeControlLensPlaneStages && scope.supportsNativeGlassHardwareLinearSampling
-    val producerStages = mutableListOf<RenderEffect>()
+    val stages = ArrayList<RenderEffect>(4)
     val producer = if (stagedBlur) {
         val colorFunctions = if (managed) NativeControlProducerManagedColor else NativeControlProducerIdentityColor
         if (!fusedExtract) {
@@ -118,7 +118,7 @@ fun BackdropEffectScope.nativeControlLens(
             atlasExtract.setFloatUniform("extractScale", blurScale)
             atlasExtract.setFloatUniform("extractWarp", if (small) 1f else 0f, belowAmount, 36.dp.toPx())
             atlasExtract.setFloatUniform("blurredSize", blurredSize.width.toFloat(), blurredSize.height.toFloat())
-            producerStages += RenderEffect.createRuntimeShaderEffect(atlasExtract, "content")
+            stages += RenderEffect.createRuntimeShaderEffect(atlasExtract, "content")
         }
         val weights = scope.cachedResource("Glasmio.ControlLens.GaussianWeights") { NativeControlGaussianWeights() }
         weights.update(blur * blurScale)
@@ -145,7 +145,7 @@ fun BackdropEffectScope.nativeControlLens(
                 pass.setFloatUniform("gaussianInputSize", inputSize.width.toFloat(), inputSize.height.toFloat())
             }
             if (!planeOnlyBlur) pass.setFloatUniform("planeSize", base.width.toFloat(), base.height.toFloat())
-            producerStages += RenderEffect.createRuntimeShaderEffect(pass, "content")
+            stages += RenderEffect.createRuntimeShaderEffect(pass, "content")
         }
         null
     } else if (producesBlur) nativeControlLensReferenceProducer(style, liftProgress) else null
@@ -157,11 +157,14 @@ fun BackdropEffectScope.nativeControlLens(
     val sceneTop = base.height * 2 + blurPlaneHeight
     val sceneSize = IntSize(ceil(base.width / scope.samplingScale).toInt(),
         ceil(base.height / scope.samplingScale).toInt())
-    val rects = if (knownRestingThumb) listOf(IntRect(0, 0, base.width, base.height)) else listOf(
-        IntRect(0, 0, base.width, base.height), IntRect(0, base.height, base.width, base.height * 2),
-        IntRect(0, base.height * 2, if (producesBlur) blurredSize.width else 0, sceneTop)) +
-        if (precomposedScene) listOf(IntRect(0, sceneTop, sceneSize.width, sceneTop + sceneSize.height)) else emptyList()
-    val stages = (producerStages.takeIf { it.isNotEmpty() } ?: listOfNotNull(producer)).toMutableList()
+    val rects = ArrayList<IntRect>(if (knownRestingThumb) 1 else 4)
+    rects += IntRect(0, 0, base.width, base.height)
+    if (!knownRestingThumb) {
+        rects += IntRect(0, base.height, base.width, base.height * 2)
+        rects += IntRect(0, base.height * 2, if (producesBlur) blurredSize.width else 0, sceneTop)
+        if (precomposedScene) rects += IntRect(0, sceneTop, sceneSize.width, sceneTop + sceneSize.height)
+    }
+    if (producer != null) stages += producer
     val storageSize = if (knownRestingThumb) base else IntSize(
         if (precomposedScene) max(base.width, sceneSize.width) else base.width,
         sceneTop + if (precomposedScene) sceneSize.height else 0)
@@ -252,7 +255,7 @@ fun BackdropEffectScope.nativeControlLens(
         }.resolve(if (tint.isSpecified) tint else Color.Black) else NativeControlLensBlackShadow
         shader.setFloatUniform("lensShadowColor", shadowColor)
         val idleRows = if (isDark) NativeTabIdleDarkRows else NativeTabIdleLightRows
-        for (row in 0..2) shader.setFloatUniform("lensIdleRow$row", idleRows[row])
+        for (row in 0..2) shader.setFloatUniform(NativeTabIdleRowNames[row], idleRows[row])
         if (highlight) NativeVibrantColorMatrix.RegularHighlight.configure(shader::setFloatUniform)
     }
     if (precomposedScene) {
@@ -456,7 +459,7 @@ private fun nativeBuiltInControlLensProgram(
     if (sampledSceneConsumer) {
         return nativeControlLensGeometryFunctions(samplingFunctions, uniformRoundedTab) + NativeGlassEdgeFunctions + NativeCasdfHighlightMaskFunctions +
             NativeVibrantColorMatrixFunctions + NativeControlSampledSceneFunctions + NativeControlPrecomposedSource +
-            NativeControlTabForegroundFunctions + NativeControlSampledSceneMain
+            NativeControlForegroundFunctions + NativeControlSampledSceneMain
     }
     val scene = NativeGlassRefractionFunctions + NativeGlassEdgeFunctions + NativeCasdfHighlightMaskFunctions +
         NativeVibrantColorMatrixFunctions + NativeControlDisplacementFunctions +
@@ -523,6 +526,7 @@ internal fun nativeControlLensShadowFill(
     return output
 }
 
+private val NativeTabIdleRowNames = arrayOf("lensIdleRow0", "lensIdleRow1", "lensIdleRow2")
 private val NativeTabIdleLightRows = arrayOf(
     floatArrayOf(1.1850999594f, -.0502000004f, -.0049999999f, -.1999999881f),
     floatArrayOf(-.0148999998f, 1.1498999596f, -.0050999997f, -.1999999881f),
@@ -1133,9 +1137,7 @@ private const val NativeControlLensMain = NativeControlLensMainPrefix + NativeCo
 private const val NativeControlSmallLensMain = NativeControlLensMainPrefix + NativeControlSmallForegroundMain + NativeControlLensMainSuffix
 private const val NativeControlBuiltInLensMain = NativeControlBuiltInLensMainPrefix + NativeControlFullForegroundMain + NativeControlLensMainSuffix
 private const val NativeControlBuiltInSmallLensMain = NativeControlBuiltInLensMainPrefix + NativeControlSmallForegroundMain + NativeControlLensMainSuffix
-private val NativeControlSampledSceneMain = NativeControlSampledSceneMainPrefix + """
-    float4 foreground = nativeControlTabForeground(p, f, actual, size.y, lensAberration.x, lensScale);
-""" +
+private val NativeControlSampledSceneMain = NativeControlSampledSceneMainPrefix + NativeControlFullForegroundMain +
     NativeControlLensMainSuffix.replace("max(background.a, coverage)", "max(backgroundAlpha, coverage)")
 
 /** SmallVariant's zero refraction/aberration reads the already reconstructed scene once. */

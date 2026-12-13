@@ -41,6 +41,21 @@ internal data class NativeGlassMipKernel(
     val oddQuadExpansion: Boolean = false,
     val clampToZero: Boolean = false,
 ) {
+    private val texturePrograms = Array(2) { color ->
+        Array(2) { sampler ->
+            lazy {
+                val managedDecode = color == 1
+                nativeGlassAtlasColorFunctions(managedDecode) +
+                    nativeMipTextureGridFunctions(clampToZero, sampler == 1, managedDecode) +
+                    nativeMipTextureKernelFunctions(halfArithmetic, flushSmallRgb, managedDecode) +
+                    nativeMipTextureDownsampleMain(outputGridOffsets)
+            }
+        }
+    }
+
+    fun textureProgram(managedDecode: Boolean, hardwareLinear: Boolean): String =
+        texturePrograms[if (managedDecode) 1 else 0][if (hardwareLinear) 1 else 0].value
+
     companion object {
         val Fragment13Tap = NativeGlassMipKernel(
             innerOffset = 1.9600850343704224f,
@@ -819,7 +834,6 @@ internal class NativeGlassMipPyramid(private val shaders: RuntimeShaderCache) {
     private var atlasSampleIslands: NativeMipSampleIslands? = null
     private var atlasPreferredOutputSize: IntSize? = null
     private var cachedAtlas: NativeGlassMipAtlas? = null
-    private val texturePrograms = mutableMapOf<String, String>()
 
     /** One unique single-input stage per level; no shared-prefix branch evaluation. */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -965,20 +979,14 @@ internal class NativeGlassMipPyramid(private val shaders: RuntimeShaderCache) {
             }
             NativeGlassMipProducer(effect, stages)
         }
-        val textureStages = ArrayList<RenderEffect>()
+        val textureStages = ArrayList<RenderEffect>(rects.size - 1)
         // Use HWUI's hardware bilinear sampler in linear working space, then decode once per tap
         // instead of 4x manual texel fetches + 4x color-space decodes; transparent-border kernels keep 4 taps.
         val textureHardwareLinear = allowHardwareLinearSampling && !kernel.clampToZero
         val textureMode = "${kernel.outputGridOffsets}.${kernel.halfArithmetic}.${kernel.flushSmallRgb}.${kernel.clampToZero}"
         val textureProgramKey = "$colorManaged.$storeNativeGamma.$textureMode.linear=$textureHardwareLinear"
         val texture = if (rects.size > 1) {
-            val textureProgram = texturePrograms.getOrPut(textureProgramKey) {
-                val managedDecode = colorManaged && !storeNativeGamma
-                (if (managedDecode) NativeAtlasManagedColorFunctions else NativeAtlasRawColorFunctions) +
-                    nativeMipTextureGridFunctions(kernel.clampToZero, textureHardwareLinear, managedDecode) +
-                    nativeMipTextureKernelFunctions(kernel.halfArithmetic, kernel.flushSmallRgb, managedDecode) +
-                    nativeMipTextureDownsampleMain(kernel.outputGridOffsets)
-            }
+            val textureProgram = kernel.textureProgram(colorManaged && !storeNativeGamma, textureHardwareLinear)
             shaders.obtainRuntimeShader("Glasmio.NativeMip.texture.$textureProgramKey", textureProgram)
                 .asAndroidRuntimeShader().apply {
                     setFloatUniform("nativeMipClampZero", if (kernel.clampToZero) 1f else 0f)

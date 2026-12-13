@@ -153,26 +153,21 @@ internal fun configureNativeGlassCompletion(
     color("nativeOverlayColor", completion.overlayColor)
     val minimumDimension = output.minDimension / density
     // Each retained program has a fixed recipe topology. Upload only endpoints it can read.
-    fun setRecipe(recipe: NavigationMaterialRecipe, alpha: Float, set: (String, FloatArray) -> Unit) {
-        if (recipe.appearanceAlternate != null) updateNavigationMaterialUniforms(recipe, alpha, set)
-        else updateNavigationMaterialEndpointUniforms(recipe, alpha, set)
-    }
     val recipe = completion.recipe.forMinimumDimension(minimumDimension)
-    val alternate = recipe.appearanceAlternate
     if (reuseAppearanceEndpoints && completion.sourceRecipe == null &&
         !recipe.hasFillLayers() && !recipe.hasTintMatrix()
     ) {
         scope.cachedResource(AppearanceUniformCache, ::NativeAppearanceUniforms).update(
-            shader, scope.runtimeShaderRevision, recipe, alternate, completion.materialAlpha,
+            shader, scope.runtimeShaderRevision, recipe, completion.materialAlpha,
             set = shader::setFloatUniform,
             setScalar = shader::setFloatUniform,
         )
     } else {
         scope.removeCachedResource(AppearanceUniformCache)
-        setRecipe(recipe, completion.materialAlpha, shader::setFloatUniform)
+        updateCompletionUniforms(recipe, completion.materialAlpha, shader::setFloatUniform)
     }
     completion.sourceRecipe?.let { source ->
-        setRecipe(source, completion.sourceAlpha) { name, value -> shader.setFloatUniform("source_$name", value) }
+        updateCompletionUniforms(source, completion.sourceAlpha) { name, value -> shader.setFloatUniform("source_$name", value) }
     }
     completion.pressGlow?.let { glow ->
         val sample = glow.sample
@@ -192,23 +187,32 @@ internal fun configureNativeGlassCompletion(
     }
 }
 
+private fun updateCompletionUniforms(
+    recipe: NavigationMaterialRecipe,
+    opacity: Float,
+    set: (String, FloatArray) -> Unit,
+) {
+    if (recipe.appearanceAlternate == null) updateNavigationMaterialEndpointUniforms(recipe, opacity, set)
+    else updateNavigationMaterialUniforms(recipe, opacity, set)
+}
+
 internal class NativeAppearanceUniforms {
     private var shader: Any? = null
     private var revision = 0
-    private var light: NavigationMaterialRecipe? = null
-    private var dark: NavigationMaterialRecipe? = null
+    private var primary: NavigationMaterialRecipe? = null
+    private var secondary: NavigationMaterialRecipe? = null
 
     fun update(
         shader: Any,
         revision: Int,
         recipe: NavigationMaterialRecipe,
-        alternate: NavigationMaterialRecipe?,
         opacity: Float,
         set: (String, FloatArray) -> Unit,
         setScalar: (String, Float) -> Unit,
     ) {
-        if (this.shader === shader && this.revision == revision &&
-            recipe.matchesPlainUniforms(light) && (alternate?.matchesPlainUniforms(dark) ?: (dark == null))
+        val alternate = recipe.appearanceAlternate
+        if (this.shader === shader && this.revision == revision && recipe.matchesPlainUniforms(primary) &&
+            (alternate?.matchesPlainUniforms(secondary) ?: (secondary == null))
         ) {
             val alpha = opacity.coerceIn(0f, 1f)
             setScalar("materialOpacity", alpha)
@@ -218,12 +222,11 @@ internal class NativeAppearanceUniforms {
             }
             return
         }
-        if (alternate != null) updateNavigationMaterialUniforms(recipe, opacity, set)
-        else updateNavigationMaterialEndpointUniforms(recipe, opacity, set)
+        updateCompletionUniforms(recipe, opacity, set)
         this.shader = shader
         this.revision = revision
-        light = recipe
-        dark = alternate
+        primary = recipe
+        secondary = alternate
     }
 
     private fun NavigationMaterialRecipe.matchesPlainUniforms(other: NavigationMaterialRecipe?): Boolean =

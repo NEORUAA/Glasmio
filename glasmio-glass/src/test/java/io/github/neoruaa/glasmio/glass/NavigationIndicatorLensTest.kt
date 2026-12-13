@@ -328,17 +328,19 @@ class NavigationIndicatorLensTest {
     @Test
     fun adaptiveCompletionReuploadsOnlyChangedOrResetEndpointUniforms() {
         val uniforms = NativeAppearanceUniforms()
-        val shader = Any()
+        var shader = Any()
         val retained = mutableMapOf<String, List<Int>>()
-        val liveNames = setOf("materialOpacity", "materialAppearanceMix", "appearance_materialOpacity")
         fun verify(recipe: NavigationMaterialRecipe, opacity: Float, revision: Int, reuseEndpoints: Boolean) {
-            val expected = buildMap {
-                val upload = if (recipe.appearanceAlternate == null) ::updateNavigationMaterialEndpointUniforms
-                    else ::updateNavigationMaterialUniforms
-                upload(recipe, opacity) { name, value -> put(name, value.map(Float::toRawBits)) }
+            val single = recipe.appearanceAlternate == null
+            val liveNames = if (single) setOf("materialOpacity")
+                else setOf("materialOpacity", "materialAppearanceMix", "appearance_materialOpacity")
+            val expected = buildMap<String, List<Int>> {
+                val record: (String, FloatArray) -> Unit = { name, value -> put(name, value.map(Float::toRawBits)) }
+                if (single) updateNavigationMaterialEndpointUniforms(recipe, opacity, record)
+                else updateNavigationMaterialUniforms(recipe, opacity, record)
             }
             val writes = mutableSetOf<String>()
-            uniforms.update(shader, revision, recipe, recipe.appearanceAlternate, opacity,
+            uniforms.update(shader, revision, recipe, opacity,
                 set = { name, value -> writes += name; retained[name] = value.map(Float::toRawBits) },
                 setScalar = { name, value -> writes += name; retained[name] = listOf(value.toRawBits()) },
             )
@@ -356,11 +358,17 @@ class NavigationIndicatorLensTest {
         verify(signedZero, .6f, revision = 0, reuseEndpoints = false)
         retained.clear()
         verify(signedZero, .6f, revision = 1, reuseEndpoints = false)
+        val plain = first.copy(appearanceAlternate = null)
         retained.clear()
-        verify(alternate, 1f, revision = 1, reuseEndpoints = false)
-        verify(alternate, .3f, revision = 1, reuseEndpoints = true)
-        verify(alternate.copy(overlay = Color.Red), .3f, revision = 1, reuseEndpoints = false)
-        verify(first, .3f, revision = 1, reuseEndpoints = false)
+        verify(plain, 1f, revision = 1, reuseEndpoints = false)
+        verify(plain.copy(), .25f, revision = 1, reuseEndpoints = true)
+        verify(plain, -1f, revision = 1, reuseEndpoints = true)
+        val coated = plain.copy(overlay = Color.Red)
+        verify(coated, .5f, revision = 1, reuseEndpoints = false)
+        shader = Any()
+        retained.clear()
+        verify(coated, .5f, revision = 1, reuseEndpoints = false)
+        verify(first, .5f, revision = 1, reuseEndpoints = false)
     }
 
     @Test
