@@ -4,7 +4,7 @@
 //
 // Changed for Glasmio: a fling that reaches an edge keeps moving through the frame that hits it,
 // and its bounce starts at the fling's full velocity on that same frame. Springs advance on their
-// first frame.
+// first frame. A fling's first frame moves by one display period of its velocity.
 // Miuix shortened that velocity by 1.53x, dropped the overshoot, and held the edge for one frame.
 
 package io.github.neoruaa.glasmio.scaffold
@@ -57,6 +57,8 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
     internal var launchAnimation: ((suspend CoroutineScope.() -> Unit) -> Job)? = null
     internal var framePeriodSeconds = 1f / 60f
     private var flinging = false
+    /** One display period of the fling velocity, until the fling's first scroll frame. */
+    private var flingLead = Offset.Zero
 
     override val isInProgress: Boolean get() = x.active || y.active
     override val node: DelegatableNode = GlasmioOverscrollNode(this)
@@ -147,13 +149,18 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
         performScroll: (Offset) -> Offset,
     ): Offset {
         if (source != NestedScrollSource.UserInput) {
-            val consumed = performScroll(delta)
+            // The fling animation's first frame is at play time zero and scrolls nothing, which
+            // stalls the frame after release. Scroll one display period of the velocity there.
+            val lead = flingLead.takeIf { flinging && delta.getDistance() < it.getDistance() / 2f } ?: Offset.Zero
+            flingLead = Offset.Zero
+            val step = delta + lead
+            // Exactly zero when the step is fully consumed; subtracting the lead back would not be.
+            val left = step - performScroll(step)
             // A fling crossing the edge continues into the bounce on this frame. The remainder is
             // still reported as unconsumed so the fling ends and hands its velocity to applyToFling.
-            val left = delta - consumed
-            if (flinging && left.y != 0f && !y.active && !y.animating) y.flingIntoEdge(left.y, delta.y / framePeriodSeconds)
-            if (flinging && left.x != 0f && !x.active && !x.animating) x.flingIntoEdge(left.x, delta.x / framePeriodSeconds)
-            return consumed
+            if (flinging && left.y != 0f && !y.active && !y.animating) y.flingIntoEdge(left.y, step.y / framePeriodSeconds)
+            if (flinging && left.x != 0f && !x.active && !x.animating) x.flingIntoEdge(left.x, step.x / framePeriodSeconds)
+            return delta - left
         }
         y.takeOverSpring()
         x.takeOverSpring()
@@ -186,7 +193,11 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
             perform = Velocity(if (sign(velocity.x) == sign(x.offset)) 0f else velocity.x / ReleaseScrollRatio, perform.y)
         }
         flinging = true
-        val remaining = try { perform - performFling(perform) } finally { flinging = false }
+        flingLead = Offset(perform.x, perform.y) * framePeriodSeconds
+        val remaining = try { perform - performFling(perform) } finally {
+            flinging = false
+            flingLead = Offset.Zero
+        }
         // Like Miuix, the post-fling spring always restarts from the current offset. Only a fling
         // that crossed the edge keeps its full velocity; other remainders keep Miuix's attenuation.
         // A bounce started by the edge frame already runs with the fling's velocity.

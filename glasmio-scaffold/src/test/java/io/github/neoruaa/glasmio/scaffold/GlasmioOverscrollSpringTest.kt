@@ -55,4 +55,24 @@ class GlasmioOverscrollSpringTest {
         }
         assertEquals("the returning fling must not restart the running bounce", listOf(-30f), starts)
     }
+
+    @Test
+    fun flingFirstFrameMovesOneDisplayPeriod() = runBlocking {
+        val effect = GlasmioOverscrollEffect().apply { framePeriodSeconds = 1f / 120f }
+        val scrolled = mutableListOf<Float>()
+        val starts = mutableListOf<Float>()
+        effect.launchAnimation = { starts += effect.y.offset; Job() }
+        effect.applyToFling(Velocity(0f, -6000f)) { velocity ->
+            // Compose's decay scrolls about 0 px on its first frame, then the next frame's distance.
+            for (delta in listOf(-.1f, -48f)) {
+                val consumed = effect.applyToScroll(Offset(0f, delta), NestedScrollSource.SideEffect) { scrolled += it.y; it }
+                assertEquals("the fling must see its own delta consumed", delta, consumed.y, .001f)
+            }
+            assertTrue("a fully consumed lead must not start a bounce", starts.isEmpty())
+            velocity
+        }
+        assertEquals(2, scrolled.size)
+        assertEquals("the first frame scrolls one display period", -50.1f, scrolled[0], .001f)
+        assertEquals(-48f, scrolled[1], .001f)
+    }
 }
