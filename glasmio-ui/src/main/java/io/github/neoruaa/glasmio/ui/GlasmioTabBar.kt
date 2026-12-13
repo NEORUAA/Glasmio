@@ -116,10 +116,13 @@ private fun <T> tabBarNaturalWidths(items: List<GlasmioTabItem<T>>): List<Dp> {
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = IosTypography.body
     return remember(items, density, textMeasurer, labelStyle) {
+        val regular = labelStyle.copy(fontWeight = FontWeight.SemiBold)
+        val selected = labelStyle.copy(fontWeight = FontWeight.Bold)
         items.map { item ->
+            val label = AnnotatedString(item.label)
             val width = maxOf(
-                textMeasurer.measure(AnnotatedString(item.label), labelStyle.copy(fontWeight = FontWeight.SemiBold), maxLines = 1).size.width,
-                textMeasurer.measure(AnnotatedString(item.label), labelStyle.copy(fontWeight = FontWeight.Bold), maxLines = 1).size.width,
+                textMeasurer.measure(label, regular, maxLines = 1).size.width,
+                textMeasurer.measure(label, selected, maxLines = 1).size.width,
             )
             with(density) { width.toDp() } + 32.dp
         } + GlasmioTabBarDefaults.ActionWidth
@@ -244,12 +247,17 @@ fun <T> GlasmioTabBar(
         val actionCount = if (onSidebarToggle != null) 2 else 1
         val actionWidthPx = minOf(with(density) { GlasmioTabBarDefaults.ActionWidth.toPx() }, totalWidthPx / actionCount)
         val sidebarWidthPx = if (onSidebarToggle != null) actionWidthPx else 0f
-        val labelWidthsPx = naturalWidths.dropLast(1).map { with(density) { it.toPx() } }
         val labelSpace = (totalWidthPx - actionWidthPx * actionCount).coerceAtLeast(.001f)
-        val labelRatio = labelSpace / labelWidthsPx.sum().coerceAtLeast(1f)
-        val widthsPx = labelWidthsPx.map { (it * labelRatio).coerceAtLeast(.001f) } + actionWidthPx
-        val lefts = widthsPx.runningFold(sidebarWidthPx, Float::plus).dropLast(1)
-        val centers = widthsPx.indices.map { lefts[it] + widthsPx[it] / 2f }
+        val (widthsPx, lefts, centers) = remember(naturalWidths, density, labelSpace, actionWidthPx, sidebarWidthPx) {
+            val labels = FloatArray(naturalWidths.lastIndex) { with(density) { naturalWidths[it].toPx() } }
+            val ratio = labelSpace / labels.sum().coerceAtLeast(1f)
+            val widths = List(naturalWidths.size) { index ->
+                if (index == labels.size) actionWidthPx else (labels[index] * ratio).coerceAtLeast(.001f)
+            }
+            var start = sidebarWidthPx
+            val offsets = List(widths.size) { index -> start.also { start += widths[index] } }
+            Triple(widths, offsets, List(widths.size) { offsets[it] + widths[it] / 2f })
+        }
         val currentWidths by rememberUpdatedState(widthsPx)
         val currentCenters by rememberUpdatedState(centers)
         val currentLefts by rememberUpdatedState(lefts)

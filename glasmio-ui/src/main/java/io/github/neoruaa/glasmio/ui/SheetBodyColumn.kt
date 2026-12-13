@@ -39,11 +39,13 @@ private data class SheetColumnData(
     val alignmentLine: ((Measured) -> Int)? = null,
 )
 
+private val DefaultSheetColumnData = SheetColumnData()
+
 private class SheetColumnDataModifier(
     private val update: (SheetColumnData) -> SheetColumnData,
 ) : ParentDataModifier {
     override fun Density.modifyParentData(parentData: Any?): Any =
-        update(parentData as? SheetColumnData ?: SheetColumnData())
+        update(parentData as? SheetColumnData ?: DefaultSheetColumnData)
 }
 
 private val CardGroupParentData = SheetColumnDataModifier { it.copy(cardGroup = true) }
@@ -65,13 +67,17 @@ private object SheetColumnScope : ColumnScope {
 }
 
 private val SheetColumnMeasurePolicy = MeasurePolicy { measurables, constraints ->
-    val children = measurables.map { it.parentData as? SheetColumnData ?: SheetColumnData() }
+    val children = Array(measurables.size) { measurables[it].parentData as? SheetColumnData ?: DefaultSheetColumnData }
     val configuredGap = IosCardGroupSpacing.roundToPx()
     var reservedGap = 0
-    val gapsBefore = IntArray(children.size) { index ->
-        if (index > 0 && children[index - 1].cardGroup && children[index].cardGroup) {
-            minOf(configuredGap, constraints.maxHeight - reservedGap).also { reservedGap += it }
-        } else 0
+    var gapsBefore: IntArray? = null
+    for (index in 1 until children.size) {
+        if (children[index - 1].cardGroup && children[index].cardGroup) {
+            if (gapsBefore == null) gapsBefore = IntArray(children.size)
+            val gap = minOf(configuredGap, constraints.maxHeight - reservedGap)
+            gapsBefore[index] = gap
+            reservedGap += gap
+        }
     }
 
     val placeables = arrayOfNulls<Placeable>(children.size)
@@ -113,17 +119,20 @@ private val SheetColumnMeasurePolicy = MeasurePolicy { measurables, constraints 
     var widestChild = 0
     var beforeLine = 0
     var afterLine = 0
-    val lines = placeables.mapIndexed { index, child ->
-        val placeable = requireNotNull(child)
+    var lines: IntArray? = null
+    for (index in placeables.indices) {
+        val placeable = requireNotNull(placeables[index])
         widestChild = maxOf(widestChild, placeable.width)
-        val line = children[index].alignmentLine?.invoke(placeable) ?: AlignmentLine.Unspecified
+        val alignmentLine = children[index].alignmentLine ?: continue
+        if (lines == null) lines = IntArray(children.size)
+        val line = alignmentLine(placeable)
+        lines[index] = line
         if (line != AlignmentLine.Unspecified) {
             beforeLine = maxOf(beforeLine, line)
             afterLine = maxOf(afterLine, placeable.width - line)
-        } else if (children[index].alignmentLine != null) {
+        } else {
             afterLine = maxOf(afterLine, placeable.width)
         }
-        line
     }
     val width = constraints.constrainWidth(maxOf(widestChild, beforeLine + afterLine))
     val height = constraints.constrainHeight(usedHeight)
@@ -131,7 +140,7 @@ private val SheetColumnMeasurePolicy = MeasurePolicy { measurables, constraints 
         var top = 0
         placeables.forEachIndexed { index, child ->
             val placeable = requireNotNull(child)
-            val line = lines[index]
+            val line = lines?.get(index) ?: AlignmentLine.Unspecified
             val left = when {
                 children[index].alignmentLine == null ->
                     children[index].alignment.align(placeable.width, width, layoutDirection)
@@ -139,7 +148,7 @@ private val SheetColumnMeasurePolicy = MeasurePolicy { measurables, constraints 
                 layoutDirection == LayoutDirection.Rtl -> width - placeable.width - (beforeLine - line)
                 else -> beforeLine - line
             }
-            top += gapsBefore[index]
+            top += gapsBefore?.get(index) ?: 0
             placeable.place(left, top)
             top += placeable.height
         }

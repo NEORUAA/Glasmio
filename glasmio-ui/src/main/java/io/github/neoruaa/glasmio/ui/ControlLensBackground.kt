@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -111,8 +112,9 @@ private class ControlLensBackground(
 ) : ControlLensPaintedBackground {
     var parent by mutableStateOf(base)
     var coordinates: LayoutCoordinates? by mutableStateOf(null)
-    private val sourceToLens = Matrix()
-    private val path = Path()
+    private var transformMatrix: Matrix? = null
+    private var roundedPath: Path? = null
+    private var roundedBounds: RoundRect? = null
 
     override val isCoordinatesDependent: Boolean get() = true
 
@@ -124,16 +126,25 @@ private class ControlLensBackground(
         if (coordinates == null || !coordinates.isAttached || source.findRootCoordinates() !== coordinates.findRootCoordinates()) return
         val bounds = source.size.toSize()
         if (bounds.isEmpty()) return
+        val sourceToLens = transformMatrix ?: Matrix().also { transformMatrix = it }
         sourceToLens.reset()
         coordinates.transformFrom(source, sourceToLens)
         if (!sourceToLens.values.all { it.isFinite() }) return
         withTransform({ transform(sourceToLens) }) {
             drawContext.size = bounds
+            if (shape === RectangleShape) {
+                clipRect(0f, 0f, bounds.width, bounds.height) { paint(source) }
+                return@withTransform
+            }
             when (val outline = shape.createOutline(bounds, direction, this@ControlLensBackground.density)) {
                 is Outline.Rectangle -> with(outline.rect) { clipRect(left, top, right, bottom) { paint(source) } }
                 is Outline.Rounded -> {
-                    path.rewind()
-                    path.addRoundRect(outline.roundRect)
+                    val path = roundedPath ?: Path().also { roundedPath = it }
+                    if (roundedBounds != outline.roundRect) {
+                        path.rewind()
+                        path.addRoundRect(outline.roundRect)
+                        roundedBounds = outline.roundRect
+                    }
                     clipPath(path) { paint(source) }
                 }
                 is Outline.Generic -> clipPath(outline.path) { paint(source) }

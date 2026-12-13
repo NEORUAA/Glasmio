@@ -135,12 +135,31 @@ private class AdaptiveSpring(initial: Float, private val defaultSpec: LiquidMenu
 private data class AdaptiveCell(val left: Float, val width: Float) { val center get() = left + width / 2f }
 private data class AdaptiveGeometry(val width: Float, val unit: Float, val cells: List<AdaptiveCell>)
 
-private fun adaptiveGeometry(width: Float, weights: List<Float>): AdaptiveGeometry {
+private fun adaptiveGeometry(width: Float, weights: FloatArray): AdaptiveGeometry {
     val unit = width / weights.sum().coerceAtLeast(.001f)
     var left = 0f
     return AdaptiveGeometry(width, unit, weights.map { weight ->
         AdaptiveCell(left, unit * weight).also { left += it.width }
     })
+}
+
+private fun <T> AdaptiveGeometry.ordinaryCenter(
+    position: Float,
+    items: List<Pair<T, String>>,
+    adaptiveIndex: Int,
+    hiddenItems: Set<T>,
+): Float {
+    var before = -1
+    var after = -1
+    for (index in cells.indices) {
+        if (index == adaptiveIndex || items[index].first in hiddenItems) continue
+        if (before < 0 || index <= position) before = index
+        after = index
+        if (index >= position) break
+    }
+    if (before < 0) return cells[adaptiveIndex].center
+    if (before == after) return cells[before].center
+    return lerp(cells[before].center, cells[after].center, ((position - before) / (after - before)).coerceIn(0f, 1f))
 }
 
 @Composable
@@ -223,7 +242,8 @@ private fun <T> AdaptiveSegmentedRenderer(
     val lensOverlay = rememberSheetControlLensOverlay()
     val trackColor = colors.systemGray5
     BoxWithConstraints(modifier.swipeBackExcluded(enabled).fillMaxWidth().then(if (standalone) Modifier.semantics(mergeDescendants = true) { } else Modifier)) {
-        val weights = items.map { (key, _) ->
+        val weights = FloatArray(items.size) { index ->
+            val key = items[index].first
             if (key in hiddenItems) 0f else if (key == adaptiveItem && expanded) 3f else 1f
         }
         val targetGeometry = adaptiveGeometry(constraints.maxWidth.toFloat(), weights)
@@ -240,8 +260,21 @@ private fun <T> AdaptiveSegmentedRenderer(
                 bounds.getValue(key).second.target(targetGeometry.cells[index].width)
             }
         }
-        val tracks = listOf(expansion, ordinaryOpacity, position, child, scale, restingFill, unit) +
-            items.flatMap { (key, _) -> bounds.getValue(key).let { listOf(visibility.getValue(key), it.first, it.second) } }
+        val tracks = ArrayList<AdaptiveSpring>(7 + items.size * 3).apply {
+            add(expansion)
+            add(ordinaryOpacity)
+            add(position)
+            add(child)
+            add(scale)
+            add(restingFill)
+            add(unit)
+            items.forEach { (key, _) ->
+                val (left, width) = bounds.getValue(key)
+                add(visibility.getValue(key))
+                add(left)
+                add(width)
+            }
+        }
         val running = tracks.any { it.running }
         LaunchedEffect(running, tracks) {
             if (!running) return@LaunchedEffect
@@ -259,12 +292,7 @@ private fun <T> AdaptiveSegmentedRenderer(
         val currentAdaptiveIndex by rememberUpdatedState(adaptiveIndex)
         val currentLtr by rememberUpdatedState(ltr)
         fun childCenter(): Float = geometry.cells[adaptiveIndex].left + geometry.unit * (.5f + 2f * child.value)
-        val centers = items.indices.filter { it != adaptiveIndex && items[it].first !in hiddenItems }
-            .map { it to geometry.cells[it].center }.ifEmpty { listOf(adaptiveIndex to geometry.cells[adaptiveIndex].center) }
-        val before = centers.lastOrNull { it.first <= position.value } ?: centers.first()
-        val after = centers.firstOrNull { it.first >= position.value } ?: centers.last()
-        val center = if (before.first == after.first) before.second else lerp(before.second, after.second,
-            ((position.value - before.first) / (after.first - before.first)).coerceIn(0f, 1f))
+        val center = geometry.ordinaryCenter(position.value, items, adaptiveIndex, hiddenItems)
         val thumbWidth = (geometry.unit - with(density) { 4.dp.toPx() }).coerceAtLeast(1f)
         val ordinaryLeft = center - thumbWidth / 2f
         val childLeft = childCenter() - thumbWidth / 2f
@@ -528,14 +556,16 @@ private fun AdaptiveCaptions(
     content: @Composable (Int) -> Unit,
 ) {
     Layout(modifier = modifier, content = { geometry.cells.indices.forEach { Box { content(it) } } }) { measurables, constraints ->
-        val children = measurables.mapIndexed { index, child ->
+        var visibleHeight = -1
+        val children = Array(measurables.size) { index ->
             val targetWidth = targetGeometry.cells[index].width
             // Only placement animates: a disappearing caption must never wrap into a zero-width cell.
             val width = (if (targetWidth > 0f) targetWidth else targetGeometry.unit).roundToInt().coerceAtLeast(0)
-            child.measure(constraints.copy(minWidth = width, maxWidth = width))
+            measurables[index].measure(constraints.copy(minWidth = width, maxWidth = width)).also {
+                if (targetWidth > 0f) visibleHeight = maxOf(visibleHeight, it.height)
+            }
         }
-        val height = children.indices.filter { targetGeometry.cells[it].width > 0f }
-            .maxOfOrNull { children[it].height } ?: constraints.minHeight
+        val height = if (visibleHeight < 0) constraints.minHeight else visibleHeight
         layout(constraints.maxWidth, height) {
             children.forEachIndexed { index, child ->
                 child.placeRelative((geometry.cells[index].center - child.width / 2f).roundToInt(), 0)
@@ -547,9 +577,9 @@ private fun AdaptiveCaptions(
 @Composable
 private fun AdaptiveCells(geometry: AdaptiveGeometry, modifier: Modifier, content: @Composable (Int) -> Unit) {
     Layout(modifier = modifier, content = { geometry.cells.indices.forEach { Box { content(it) } } }) { measurables, constraints ->
-        val children = measurables.mapIndexed { index, child ->
-            child.measure(constraints.copy(minWidth = geometry.cells[index].width.roundToInt().coerceAtLeast(0),
-                maxWidth = geometry.cells[index].width.roundToInt().coerceAtLeast(0)))
+        val children = Array(measurables.size) { index ->
+            val width = geometry.cells[index].width.roundToInt().coerceAtLeast(0)
+            measurables[index].measure(constraints.copy(minWidth = width, maxWidth = width))
         }
         val height = children.maxOfOrNull { it.height } ?: constraints.minHeight
         layout(constraints.maxWidth, height) {
@@ -595,6 +625,6 @@ private fun AdaptiveThumbGlyph(content: (@Composable () -> Unit)?, tint: Color =
         painterResource(io.github.neoruaa.glasmio.icons.R.drawable.glasmio_adaptive_audio),
         // Native 22 pt symbol metrics produce 25 pt of ink; the padded asset needs 30 dp.
         contentDescription = null, modifier = Modifier.size(30.dp),
-        colorFilter = ColorFilter.tint(tint),
+        colorFilter = remember(tint) { ColorFilter.tint(tint) },
     )
 }

@@ -98,6 +98,10 @@ Subdivision roots that are never emitted only decide whether a chord is accepted
 
 ## Composition and measurement
 
+Top tabs reuse label widths, offsets and centers for the same measured widths, density and available space. Header placement reads both endpoints during tracking and the current owner while settling. Keep the previous origin for outgoing groups.
+
+Adaptive segmented controls locate the two visible neighbors in one scan, using the live cell bounds and the original item indices for interpolation. Rebuild the spring list in its original order and check running state on every update. See the [component geometry comparison](../.local-research/component-performance-20261213/).
+
 Live palettes, semantic foregrounds and material contexts use tracked composition locals. Propagate every value change to actual readers while allowing unrelated application content to remain composed. Keep luminance ownership, callbacks, animation clocks and material interpolation unchanged.
 
 On API 36 and later, sheet and menu windows follow the presenting window's color mode and requested HDR headroom. This keeps a live source drawn across the window boundary in the same working space. Sheet cells read animated vibrancy in drawing. Composition observes the fully vibrant and opaque boundaries, and palette readers still receive the interpolated table color. The layout uses the current detent height throughout a drag.

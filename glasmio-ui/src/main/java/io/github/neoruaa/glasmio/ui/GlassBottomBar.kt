@@ -1349,12 +1349,12 @@ private fun <T> FullTabContent(
         val edges = expandedTabs.contentEdges
         if (edges != null) {
             val progress = compactProgress.value
-            val boundaries = edges.mapIndexed { index, edge ->
-                lerp(edge, index * compactTabWidthPx, progress).roundToInt().coerceIn(0, constraints.maxWidth)
+            val boundaries = IntArray(edges.size) { index ->
+                lerp(edges[index], index * compactTabWidthPx, progress).roundToInt().coerceIn(0, constraints.maxWidth)
             }
-            val placeables = measurables.mapIndexed { index, measurable ->
+            val placeables = Array(measurables.size) { index ->
                 val right = if (index == measurables.lastIndex) constraints.maxWidth else boundaries[index + 1]
-                measurable.measure(androidx.compose.ui.unit.Constraints.fixed(right - boundaries[index], constraints.maxHeight))
+                measurables[index].measure(androidx.compose.ui.unit.Constraints.fixed(right - boundaries[index], constraints.maxHeight))
             }
             return@Layout layout(constraints.maxWidth, constraints.maxHeight) {
                 placeables.forEachIndexed { index, placeable -> placeable.placeRelative(boundaries[index], 0) }
@@ -1367,7 +1367,7 @@ private fun <T> FullTabContent(
         } else 0f
         // Keep targets inside both the visual item and the neighboring center midpoints.
         val starts = IntArray(measurables.size)
-        val placeables = measurables.mapIndexed { index, measurable ->
+        val placeables = Array(measurables.size) { index ->
             val visualStart = (index * step).roundToInt()
             val slotStart = if (index == 0) 0 else {
                 (itemWidth / 2f + (index - 0.5f) * step).roundToInt()
@@ -1378,7 +1378,7 @@ private fun <T> FullTabContent(
             val hitStart = maxOf(slotStart, visualStart)
             val hitEnd = minOf(slotEnd, visualStart + itemWidth)
             starts[index] = hitStart
-            measurable.measure(
+            measurables[index].measure(
                 androidx.compose.ui.unit.Constraints.fixed(
                     (hitEnd - hitStart).coerceAtLeast(0), constraints.maxHeight,
                 ),
