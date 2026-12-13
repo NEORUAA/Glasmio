@@ -1,5 +1,6 @@
 package io.github.neoruaa.glasmio.scaffold
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.lazy.LazyListState
@@ -12,6 +13,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -28,6 +30,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.floor
+import kotlinx.coroutines.flow.collectLatest
 
 /**
  * UIKit's scroll-away driver and its two independent presentation clocks. The driver supplies a
@@ -270,14 +273,18 @@ fun rememberGlasmioNavigationScrollState(
         animationSpec = nativeNavigationSpring(response = .3f),
         label = "GlasmioNavigationCompact",
     )
-    val interior = state.progress > 0f && state.progress < 1f
-    state.scrollHintProgress = animateFloatAsState(
-        targetValue = if (interior) state.progress else 0f,
-        animationSpec = nativeNavigationSpring(
-            response = if (!interior) .3f else if (state.isTracking) .1f else .5f,
-        ),
-        label = "GlasmioNavigationScrollHint",
-    )
+    // The hint target moves on every scroll delta; reading it here would recompose the caller,
+    // usually the whole screen, on each of those frames. Retargeting keeps the spring velocity.
+    val scrollHint = remember(state) { Animatable(0f) }
+    LaunchedEffect(scrollHint) {
+        snapshotFlow { state.progress.let { if (it > 0f && it < 1f) it else 0f } }.collectLatest { target ->
+            scrollHint.animateTo(
+                target,
+                nativeNavigationSpring(response = if (target == 0f) .3f else if (state.isTracking) .1f else .5f),
+            )
+        }
+    }
+    state.scrollHintProgress = scrollHint.asState()
     return state
 }
 
