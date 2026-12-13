@@ -255,6 +255,7 @@ fun GlasmioPinnedListPage(
     backgroundColor: Color? = null,
     backgroundBrush: Brush? = null,
     bottomPaddingValues: PaddingValues? = null,
+    showScrollBar: Boolean = true,
     content: LazyListScope.() -> Unit,
 ) {
     // The title collapses on a breakpoint, while the material keeps fading with the scroll offset.
@@ -285,6 +286,7 @@ fun GlasmioPinnedListPage(
         topBarBlurProgressProvider = scrollEdgeProvider,
         backgroundColor = backgroundColor,
         backgroundBrush = backgroundBrush,
+        showScrollBar = showScrollBar,
     ) { contentPadding ->
         val listContentPadding = remember(contentPadding, horizontalContentPadding) {
             object : PaddingValues by contentPadding {
@@ -415,6 +417,7 @@ fun GlasmioPinnedPage(
     background: (@Composable BoxScope.() -> Unit)? = null,
     bottomPaddingValues: PaddingValues? = null,
     reverseScrolling: Boolean = false,
+    showScrollBar: Boolean = true,
     content: @Composable BoxScope.(PaddingValues) -> Unit,
 ) {
     val pageBackdrop = rememberLayerBackdrop()
@@ -447,6 +450,7 @@ fun GlasmioPinnedPage(
                 backgroundBrush = backgroundBrush,
                 background = background,
                 backdrop = pageBackdrop,
+                showScrollBar = showScrollBar,
                 content = content,
             )
             CompositionLocalProvider(LocalGlassBackdrop provides pageBackdrop) {

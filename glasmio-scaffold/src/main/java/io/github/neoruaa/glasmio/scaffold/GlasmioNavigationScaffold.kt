@@ -588,6 +588,7 @@ fun GlasmioPageBody(
     backdrop: LayerBackdrop? = null,
     background: (@Composable BoxScope.() -> Unit)? = null,
     reverseScrolling: Boolean = false,
+    showScrollBar: Boolean = true,
     content: @Composable BoxScope.(PaddingValues) -> Unit,
 ) {
     val enclosingScrollBar = LocalPageScrollBarState.current
@@ -636,7 +637,7 @@ fun GlasmioPageBody(
                     Modifier.graphicsLayer { alpha = topBarBlurProgress().coerceIn(0f, 1f) }.background(backgroundColor.copy(alpha = 1f))
                 }),
         )
-        if (scrollBarState != null && scrollBarState !== enclosingScrollBar) {
+        if (showScrollBar && scrollBarState != null && scrollBarState !== enclosingScrollBar) {
             PageScrollBar(scrollBarState, contentPadding, reverseScrolling)
         }
     }
