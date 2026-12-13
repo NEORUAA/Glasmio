@@ -129,6 +129,8 @@ A calibrated five-level Compute13Tap pyramid for progressive blur on opaque page
 
 Every blurred native material whose capture scale is at most 0.5 uses the two-rate optical stage, including small controls with weak rim blur: their full-rate optical completion dominated GPU time on control-heavy pages, and low-rate optics differ only by a few levels at the rim. Clear and full-resolution captures stay full-rate. A cumulative mip chain that let the consumer draw only the last tile, and skipping shadow and ring evaluation for interior completion pixels, did not reduce GPU time and were not kept.
 
+A bar morph replays the same spring samples each run, so its navigation union contours repeat exactly. `LiquidMenuNativeField` keeps up to 1 MB of solved contours keyed by the complete geometry. One collapse and expand cycle touches about 160 contours of about 1,100 floats, so an LRU sized by entry count below that would never hit.
+
 Do not defer all effect invalidation to drawing: `nativeMaterialCompleted` changes the owning layout layer's clip and compositing strategy. A path clip may already be recorded before the draw callback runs, so a draw-time update can leave the first frame using the previous material's clipping.
 
 ## Device measurement

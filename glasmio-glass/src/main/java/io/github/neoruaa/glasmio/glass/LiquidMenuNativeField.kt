@@ -43,16 +43,43 @@ object LiquidMenuNativeField {
     fun buildNavigationPath(geometry: FloatArray, path: android.graphics.Path): Boolean {
         if (!available) return false
         synchronized(this) {
+            val key = NavigationGeometry(geometry.copyOf())
+            navigationPaths[key]?.let { contours ->
+                appendContours(path, contours, contours.size)
+                return true
+            }
             var count = buildNavigationPathNative(geometry, navigationContours)
             if (count < 0) {
                 navigationContours = FloatArray(-count)
                 count = buildNavigationPathNative(geometry, navigationContours)
             }
             if (count <= 0) return false
+            navigationPathFloats += count
+            navigationPaths[key] = navigationContours.copyOf(count)
             appendContours(path, navigationContours, count)
             return true
         }
     }
+
+    private class NavigationGeometry(val values: FloatArray) {
+        private val hash = values.contentHashCode()
+        override fun hashCode() = hash
+        override fun equals(other: Any?) = other is NavigationGeometry && values.contentEquals(other.values)
+    }
+
+    // A bar morph replays the same spring samples each time it runs, so its contours repeat
+    // exactly; the native result is a pure function of the geometry. One collapse and expand
+    // cycle touches about 160 contours of about 1100 floats: an LRU smaller than that cycle
+    // never hits.
+    private var navigationPathFloats = 0
+    private val navigationPaths = object : LinkedHashMap<NavigationGeometry, FloatArray>(256, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<NavigationGeometry, FloatArray>): Boolean {
+            if (navigationPathFloats <= MaximumNavigationPathFloats) return false
+            navigationPathFloats -= eldest.value.size
+            return true
+        }
+    }
+    private const val MaximumNavigationPathFloats = 256 * 1024 // 1 MB
 
     private fun appendContours(path: android.graphics.Path, contours: FloatArray, count: Int) {
         var index = 0
