@@ -521,7 +521,8 @@ fun GlasmioCard(
                     }
                 } else {
                     val shape = ContinuousRoundedRectangle(LocalGlassDimensions.current.regularCornerRadius)
-                    Modifier.clip(shape).then(
+                    // A sheet cell samples the moving sheet, so a retained layer would re-render every frame.
+                    (if (sheetMaterial != null) Modifier.clip(shape) else Modifier.clipShapeInLayer(shape)).then(
                         if (sheetMaterial != null) {
                             Modifier.sheetCellBackground(sheetMaterial, LocalIosSheetBackdrop.current, shape)
                         } else {

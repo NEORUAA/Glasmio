@@ -40,6 +40,10 @@ live capture -> Gaussian H/V -> scene image -> spectral lens output
                                   +--- sampled once --+
 ```
 
+## Path clips
+
+Ganesh rasterizes antialiased clip masks for non-rrect paths, such as G2 continuous corners, on CPU worker threads and uploads them on every frame the clip is drawn; its clip-stack keys do not survive across frames. `GlasmioCard` and framed grouped lists therefore clip with `Modifier.clipShapeInLayer`, which applies the same `clip(shape)` inside a retained offscreen layer: the mask is rebuilt only when the content changes, not when the layer moves. Cards and groups inside a sheet clip directly, because their cells sample the moving sheet and the layer would re-render every frame. Tiling the clip into corner masks is slower: each tile re-walks every path edge and replays the content.
+
 ## Capture and effect ownership
 
 `layerBackdrop(backdrop)` retains independent visible and capture draws, including content that reads `drawContext.graphicsLayer`. The explicit `layerBackdrop(backdrop, reuseContent = true)` overload may record content once and replay that live display list only when the capture uses the default callback **by identity**, its public `GraphicsLayer` has exactly one attached recording owner, and the layer preserves ordinary content drawing. Recheck ownership and properties after recording: a drawing callback can mutate the public layer. Custom captures, shared layers, clipping, transforms, opacity, filters and non-default blending retain direct visible drawing followed by independent capture. Opt in only for content audited to draw identically in both scopes. Preserve ancestor transforms, overflow and destination blending in both paths.

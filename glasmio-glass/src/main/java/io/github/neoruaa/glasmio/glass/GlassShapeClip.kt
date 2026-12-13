@@ -3,8 +3,12 @@ package io.github.neoruaa.glasmio.glass
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.icons.*
 
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -43,6 +47,14 @@ fun DrawScope.clipGlassShape(
     drawClipTile(bounds.left, bottom, left, bounds.bottom, outline, draw)
     drawClipTile(right, bottom, bounds.right, bounds.bottom, outline, draw)
 }
+
+/**
+ * [Modifier.clip] rendered inside a retained offscreen layer. Ganesh rasterizes non-rrect
+ * antialiased clip masks on the CPU and uploads them on every frame the clip is drawn; inside
+ * the layer that only happens when the content changes, not when the layer moves.
+ */
+fun Modifier.clipShapeInLayer(shape: Shape): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.clip(shape)
 
 private inline fun DrawScope.drawClipTile(
     left: Float,
