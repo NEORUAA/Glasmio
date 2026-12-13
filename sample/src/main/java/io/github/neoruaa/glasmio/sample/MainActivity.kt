@@ -1504,7 +1504,7 @@ private fun NavigationDemo(layout: SamplePageLayout) {
     var compact by rememberSaveable { mutableStateOf(false) }
     val compactProgress = animateFloatAsState(
         targetValue = if (compact) 1f else 0f,
-        animationSpec = spring(dampingRatio = .8f, stiffness = 438.64908f),
+        animationSpec = spring(dampingRatio = .8f, stiffness = 438.64908f, visibilityThreshold = .0001f),
         label = "Navigation compact progress",
     )
     var style by rememberSaveable { mutableIntStateOf(0) }
@@ -1520,20 +1520,21 @@ private fun NavigationDemo(layout: SamplePageLayout) {
             }
         }
         item {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                GlasmioNavigationBar(
-                    items = listOf(
-                        GlasmioTabItem(0, "Home", SfSymbol.House),
-                        GlasmioTabItem(1, "Favorites", SfSymbol.Heart),
-                        GlasmioTabItem(2, "Search", SfSymbol.Search),
-                    ),
-                    selectedKey = selected,
-                    onSelected = { selected = it },
-                    onExpand = { compact = false },
-                    compactProgress = compactProgress,
-                    compactSize = 48.dp,
-                )
-            }
+            GlasmioNavigationBarWithTrailingItem(
+                items = listOf(
+                    GlasmioTabItem(0, "Home", SfSymbol.House),
+                    GlasmioTabItem(1, "Favorites", SfSymbol.Heart),
+                ),
+                trailingItem = GlasmioTabItem(2, "Search", SfSymbol.Search),
+                selectedKey = selected,
+                onSelected = { selected = it },
+                onExpand = { compact = false },
+                compactProgress = compactProgress,
+                style = GlasmioNavigationBarStyle.Portrait,
+                detachTrailingItem = false,
+                compactSize = 48.dp,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         item {
             Section("Toolbars") {
