@@ -34,7 +34,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.emptyBackdrop
-import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import com.kyant.capsule.ContinuousRoundedRectangle
@@ -147,7 +146,7 @@ internal fun GlasmioSheetSurface(
         usesLightSurfaceFill -> lightSheetTableFill(0f)
         else -> Color.White
     }
-    val solidBackdrop = rememberCanvasBackdrop(systemBackground)
+    val solidBackdrop = rememberControlLensColorBackdrop(systemBackground)
     val exportsMaterial = contentMaterial.hasVibrancy && !opaqueSheet
     // Provide a Sheet-colored sample beyond the material's rounded outline as lenses lift past it.
     val lensBackdrop = if (exportsMaterial) rememberCombinedBackdrop(solidBackdrop, materialBackdrop) else solidBackdrop
@@ -223,7 +222,6 @@ internal fun GlasmioSheetSurface(
                         LocalIosSheetMaterialContext provides contentMaterial,
                         LocalIosSheetBackdrop provides materialBackdrop,
                         LocalControlLensBackdrop provides lensBackdrop,
-                        LocalGlassBackdrop provides lensBackdrop,
                         LocalBottomControlContact provides null,
                         LocalIosToolbarActionGroup provides null,
                         LocalToolbarActionSeparation provides null,

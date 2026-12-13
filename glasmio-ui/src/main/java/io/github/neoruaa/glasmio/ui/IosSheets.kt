@@ -99,7 +99,6 @@ import androidx.core.view.WindowCompat
 import io.github.neoruaa.glasmio.glass.LocalControlLensBackdrop
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.conditionalLayerBackdrop
-import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.drawDirectBackdrop
@@ -463,7 +462,7 @@ fun GlasmioBottomSheet(
             }
             onDispose { }
         }
-        val loupeFill = rememberCanvasBackdrop(if (colors.isDark) Color(0xFF1C1C1E) else Color.White)
+        val loupeFill = rememberControlLensColorBackdrop(if (colors.isDark) Color(0xFF1C1C1E) else Color.White)
         GlasmioTextEditingWindow(backdrop, loupeFallback = loupeFill) {
             BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
                 val density = LocalDensity.current
@@ -794,7 +793,7 @@ fun GlasmioBottomSheet(
                     val surfaceLensBackdrop = requireNotNull(LocalControlLensBackdrop.current)
                     val appearance = LocalGlassAppearance.current
                     val bodyLensBackdrop = if (topBar != null) {
-                        val bodyFill = rememberCanvasBackdrop(chromeColors.groupedBackground)
+                        val bodyFill = rememberControlLensColorBackdrop(chromeColors.groupedBackground)
                         rememberCombinedBackdrop(surfaceLensBackdrop, bodyFill)
                     } else surfaceLensBackdrop
                     val customBackgroundBackdrop = if (contentBackground != null) rememberLayerBackdrop() else null
@@ -841,7 +840,6 @@ fun GlasmioBottomSheet(
                             LocalGlasmioSheetContentPadding provides chromePadding,
                             LocalOverscrollFactory provides contentOverscrollFactory,
                             LocalControlLensBackdrop provides lensBackdrop,
-                            LocalGlassBackdrop provides lensBackdrop,
                         ) { content() }
                     }
                     Layout(
@@ -938,7 +936,6 @@ fun GlasmioBottomSheet(
                     val lensBackdrop = overlayBackdrop?.value ?: loupeFill
                     CompositionLocalProvider(
                         LocalControlLensBackdrop provides lensBackdrop,
-                        LocalGlassBackdrop provides lensBackdrop,
                         LocalBottomControlContact provides null,
                         LocalIosToolbarActionGroup provides null,
                         LocalToolbarActionSeparation provides null,

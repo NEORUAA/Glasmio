@@ -95,16 +95,21 @@ internal fun Modifier.sheetCellBackground(
     shape: Shape,
 ): Modifier {
     if (!context.isDark || context.groupedListStyle == GlasmioSheetGroupedListStyle.ToolbarTint) {
-        val paintCell: DrawScope.() -> Unit = {
-            drawRect(context.cellColor.copy(alpha = 1f - context.vibrancy * (1f - SheetGroupedListBackgroundAlpha)))
+        val fill: () -> Color = {
+            context.cellColor.copy(alpha = 1f - context.vibrancy * (1f - SheetGroupedListBackgroundAlpha))
         }
-        return drawBehind(paintCell).controlLensBackground(shape) { paintCell() }
+        val paintCell: DrawScope.() -> Unit = {
+            drawRect(fill())
+        }
+        return drawBehind(paintCell).controlLensBackground(shape, captureFill = fill) { paintCell() }
     }
     if (context.fullyVibrant && context.directBackplateVisible) {
         // Over an opaque sheet backplate, BlendMode.Plus with premultiplied (0.06, 0.06, 0.06, 0.06)
         // computes clamp(dst.rgb + 0.06, 0, 1) directly without saveLayer or backdrop DAG edges.
         return drawBehind { drawRect(SheetCellPlusColor, blendMode = BlendMode.Plus) }
-            .controlLensBackground(shape) { drawRect(SheetCellPlusColor, blendMode = BlendMode.Plus) }
+            .controlLensBackground(shape, captureFill = { SheetCellPlusColor }, captureBlendMode = BlendMode.Plus) {
+                drawRect(SheetCellPlusColor, blendMode = BlendMode.Plus)
+            }
     }
     if (context.hasVibrancy && backdrop != null) {
         val capturePaint = remember { Paint() }
@@ -112,7 +117,9 @@ internal fun Modifier.sheetCellBackground(
             drawFilteredSheetCell(context, backdrop, coordinates, Rect(Offset.Zero, size), capturePaint)
         }
     }
-    return drawBehind { drawRect(context.cellColor) }.controlLensBackground(shape) { drawRect(context.cellColor) }
+    return drawBehind { drawRect(context.cellColor) }.controlLensBackground(shape, captureFill = { context.cellColor }) {
+        drawRect(context.cellColor)
+    }
 }
 
 private fun DrawScope.drawFilteredSheetCell(

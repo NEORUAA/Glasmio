@@ -3956,6 +3956,46 @@ half4 main(half4 src, half4 dst) {
     }
 
     @Test
+    fun segmentedControlRegistersItsLiftedIndicatorInTheSheetOverlay() {
+        org.junit.Assume.assumeTrue(io.github.neoruaa.glasmio.core.supportsLiquidGlassShaders())
+        lateinit var lensHost: ControlLensOverlayHost
+        compose.setContent {
+            GlasmioTheme {
+                GlasmioBackdropHost(
+                    modifier = Modifier.fillMaxSize(),
+                    sampledColor = Color.White,
+                    overlayContent = {
+                        GlasmioBottomSheet(
+                            onDismissRequest = {},
+                            topBar = { Box(Modifier.fillMaxWidth().height(54.dp).background(Color.Red)) },
+                        ) {
+                            val host = requireNotNull(currentSheetLensHost())
+                            SideEffect { lensHost = host }
+                            Box(Modifier.padding(LocalGlasmioSheetContentPadding.current)) {
+                                GlasmioSegmentedControl(
+                                    items = listOf(0 to "Grid", 1 to "Spectrum"),
+                                    selected = 0,
+                                    onSelected = {},
+                                    modifier = Modifier.width(200.dp).testTag("sheet-segmented"),
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+        }
+
+        val control = compose.onNodeWithTag("sheet-segmented").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(lensHost.lenses.isEmpty()) }
+        control.performTouchInput { down(Offset(width / 4f, height / 2f)) }
+        compose.mainClock.advanceTimeBy(350)
+        compose.runOnIdle { assertEquals(1, lensHost.lenses.size) }
+        control.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.runOnIdle { assertTrue(lensHost.lenses.isEmpty()) }
+    }
+
+    @Test
     fun sheetControlLensUsesAllPaintedAncestorsAtItsPosition() {
         val card = Color(0xFF272729)
         val outer = Color.Red.copy(alpha = 0.5f)
@@ -4001,8 +4041,8 @@ half4 main(half4 src, half4 dst) {
     }
 
     @Composable
-    private fun ControlLensBackgroundProbe(tag: String) {
-        val source = rememberControlLensSource()
+    private fun ControlLensBackgroundProbe(tag: String, backdrop: Backdrop = emptyBackdrop()) {
+        val source = rememberControlLensSource(backdrop)
         Box(
             Modifier.size(24.dp).testTag(tag).then(source.modifier).clipToBounds()
                 .background(Color.Magenta).drawDirectBackdrop(source.backdrop),
@@ -4014,19 +4054,24 @@ half4 main(half4 src, half4 dst) {
         val outer = Color.Red.copy(alpha = 0.5f)
         val inner = Color.Green.copy(alpha = 0.5f)
         val surface = Color(0xFF884422)
-        val pageFill = Color.Black
+        val pageFill = Color.Blue
         val cardFill = Color(0xFF1C1C1E)
         compose.setContent {
             GlasmioTheme(isDark = true, appearance = GlassAppearance(reduceTransparency = true)) {
+                val explicitBackdrop = rememberCanvasBackdrop(Color.Yellow)
                 GlasmioBackdropHost(
                     modifier = Modifier.fillMaxSize(),
-                    sampledContent = { Box(Modifier.fillMaxSize().background(Color.Blue)) },
+                    sampledContent = { Box(Modifier.fillMaxSize().background(pageFill)) },
                     overlayContent = {
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             ControlLensBackgroundProbe("page-source")
+                            ControlLensBackgroundProbe("page-explicit-source", explicitBackdrop)
+                            Box(Modifier.glasmioControlBackground(outer)) {
+                                ControlLensBackgroundProbe("page-translucent-source")
+                            }
                             GlasmioCard {
                                 Column {
-                                    ControlLensBackgroundProbe("page-card-source")
+                                    ControlLensBackgroundProbe("page-card-source", explicitBackdrop)
                                     Box(Modifier.glasmioControlBackground(outer)) {
                                         Box(Modifier.glasmioControlBackground(inner)) {
                                             ControlLensBackgroundProbe("page-nested-source")
@@ -4051,6 +4096,8 @@ half4 main(half4 src, half4 dst) {
         compose.waitForIdle()
         for ((tag, expected) in listOf(
             "page-source" to pageFill,
+            "page-explicit-source" to Color.Yellow,
+            "page-translucent-source" to outer.compositeOver(pageFill),
             "page-card-source" to cardFill,
             "page-nested-source" to inner.compositeOver(outer.compositeOver(cardFill)),
             "page-grouped-source" to cardFill,

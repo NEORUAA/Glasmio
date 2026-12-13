@@ -75,6 +75,9 @@ val LocalGlassBackdrop = compositionLocalOf<Backdrop> {
 val LocalControlLensBackdrop = compositionLocalOf<Backdrop?> { null }
 
 @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
+val LocalControlLensHostBackdrop = compositionLocalOf<Backdrop?> { null }
+
+@androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
 interface ControlLensPaintedBackground : Backdrop {
     val container: Backdrop?
 }
@@ -126,6 +129,7 @@ fun GlasmioBackdropProvider(
 ) {
     CompositionLocalProvider(
         LocalGlassBackdrop provides backdrop,
+        LocalControlLensHostBackdrop provides backdrop,
         LocalBlurBackdrop provides backdrop,
         content = content,
     )
@@ -178,6 +182,7 @@ private fun BackdropHost(
     backdrop.fillsBoundsUniformly = uniformFill
     CompositionLocalProvider(
         LocalGlassBackdrop provides backdrop,
+        LocalControlLensHostBackdrop provides backdrop,
         LocalBlurBackdrop provides backdrop,
     ) {
         Box(modifier) {

@@ -179,10 +179,7 @@ fun <T> GlasmioTabBar(
     val previewDisplayLayer = rememberGraphicsLayer()
     val labelsBackdrop = rememberLayerBackdrop()
     val trackBackdrop = rememberLayerBackdrop()
-    val lensSource = rememberControlLensSource(active = appearance.usesRefraction)
-    val surfaceBackdrop = if (LocalIosSheetMaterialContext.current != null) lensSource.backdrop else backdrop
-    val indicatorBackdrop = rememberCombinedBackdrop(lensSource.backdrop, trackBackdrop)
-    val lensOverlay = rememberSheetControlLensOverlay()
+    val indicatorBackdrop = rememberCombinedBackdrop(backdrop, trackBackdrop)
     val materialContext = rememberGlassMaterialContext()
     val innerShadows = rememberNavigationInnerShadows(appearance.usesBackdrop, renderScale = .5f)
     val scope = rememberCoroutineScope()
@@ -204,8 +201,6 @@ fun <T> GlasmioTabBar(
 
     BoxWithConstraints(
         modifier.width(naturalWidth).swipeBackExcluded().height(GlasmioTabBarDefaults.Height)
-            .then(lensSource.modifier)
-            .then(lensOverlay?.anchorModifier ?: Modifier)
             .graphicsLayer {
                 // The hidden source must still draw while exporting its unattenuated preview.
                 alpha = if (presentation.capturesPreview) 1f else presentation.contentAlpha().coerceIn(0f, 1f)
@@ -372,7 +367,7 @@ fun <T> GlasmioTabBar(
         }
             .then(if (appearance.usesBackdrop) Modifier.layerBackdrop(trackBackdrop) else Modifier)
             .navigationGlassBackground(
-                backdrop = surfaceBackdrop, shape = { Capsule() }, containerColor = colors.container,
+                backdrop = backdrop, shape = { Capsule() }, containerColor = colors.container,
                 navigationMaterial = appearance.usesBackdrop, innerShadows = innerShadows,
                 isDark = colors.isDark, appearance = appearance, materialContext = materialContext,
                 material = NavigationGlassMaterial.RegularLarge,
@@ -440,7 +435,7 @@ fun <T> GlasmioTabBar(
                 }.then(panelTransform).padding(GlasmioTabBarDefaults.ContentPadding),
         ) { Labels(interactive = false) }
 
-        val indicator: @Composable BoxScope.() -> Unit = {
+        if (selectedIndex >= 0) {
             Box(
                 Modifier.align(AbsoluteAlignment.TopLeft).graphicsLayer {
                     val center = if (isLtr) paddingPx + animation.centerPx else surfaceWidthPx - paddingPx - animation.centerPx
@@ -481,11 +476,6 @@ fun <T> GlasmioTabBar(
                     ))
             }
         }
-        val isLifted by remember(animation) { derivedStateOf { animation.pressProgress > 0f } }
-        PlaceControlLens(
-            lensOverlay.takeIf { appearance.usesRefraction && isInteractive && !presentation.capturesPreview },
-            active = { isLifted }, visible = selectedIndex >= 0, content = indicator,
-        )
         if (isInteractive) Box(
             Modifier.fillMaxSize()
                 .padding(

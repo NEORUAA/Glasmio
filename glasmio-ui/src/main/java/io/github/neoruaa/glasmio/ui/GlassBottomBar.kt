@@ -422,14 +422,9 @@ fun <T> GlasmioNavigationBar(
     val containerColor = colors.container
     val tabsBackdrop = rememberLayerBackdrop()
     val ownBarBackdrop = rememberLayerBackdrop()
-    val sheetLensSource = if (LocalIosSheetMaterialContext.current != null) {
-        rememberControlLensSource(active = appearance.usesRefraction)
-    } else null
-    val surfaceBackdrop = sheetLensSource?.backdrop ?: backdrop
-    val lensOverlay = rememberSheetControlLensOverlay()
     val bottomContact = LocalBottomControlContact.current
     val sourceBackdrop = rememberCombinedBackdrop(
-        surfaceBackdrop,
+        backdrop,
         bottomContact?.materialBackdrop ?: ownBarBackdrop,
     )
     // Background and selected-content portals retain separate, unfiltered source planes.
@@ -454,8 +449,6 @@ fun <T> GlasmioNavigationBar(
     ProvideGlassMaterialContext(materialContext) {
     BoxWithConstraints(
         modifier.then(widthModifier).height(surfaceHeight)
-            .then(sheetLensSource?.modifier ?: Modifier)
-            .then(lensOverlay?.anchorModifier ?: Modifier)
             .onGloballyPositioned { dragCoordinateSpace.value = it },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -796,12 +789,12 @@ fun <T> GlasmioNavigationBar(
         )
         val sharesContactSurface = contactMember?.sharesSurface == true
         val morphLuminanceModifier = remember(
-            surfaceBackdrop, materialContext.luminanceState, morphing, sharesContactSurface, navigationVisualBounds,
+            backdrop, materialContext.luminanceState, morphing, sharesContactSurface, navigationVisualBounds,
             navigationSurfaceSize,
         ) {
             val luminance = materialContext.luminanceState
             if (morphing && !sharesContactSurface && luminance != null) Modifier.sampleBackdropLuminance(
-                backdrop = surfaceBackdrop, luminanceState = luminance,
+                backdrop = backdrop, luminanceState = luminance,
                 sampleBounds = {
                     val size = navigationSurfaceSize.value
                     if (size.isEmpty()) Rect.Zero else navigationVisualBounds(size)
@@ -813,7 +806,7 @@ fun <T> GlasmioNavigationBar(
             { panelPressScale.value }
         }
         val morphingNavigationGlass = rememberMorphingNavigationGlass(
-            backdrop = surfaceBackdrop,
+            backdrop = backdrop,
             active = morphing && !sharesContactSurface,
             shape = Capsule(),
             tint = containerColor,
@@ -825,7 +818,7 @@ fun <T> GlasmioNavigationBar(
         )
         val navigationGlassModifier = if (sharesContactSurface) Modifier.graphicsLayer(pressLayerBlock)
         else if (morphing) morphingNavigationGlass else remember(
-            surfaceBackdrop,
+            backdrop,
             containerColor,
             isLight,
             navigationInnerShadows,
@@ -835,7 +828,7 @@ fun <T> GlasmioNavigationBar(
             materialContext,
         ) {
             Modifier.navigationGlassBackground(
-                backdrop = surfaceBackdrop,
+                backdrop = backdrop,
                 shape = { Capsule() },
                 containerColor = containerColor,
                 navigationMaterial = appearance.usesBackdrop,
@@ -1160,7 +1153,7 @@ fun <T> GlasmioNavigationBar(
             }
         }
 
-        val indicator: @Composable BoxScope.() -> Unit = {
+        if (hasSelection || compactMode) {
             CompositionLocalProvider(LocalViewConfiguration provides navigationViewConfiguration) {
                 Box(
                     modifier = Modifier
@@ -1181,13 +1174,6 @@ fun <T> GlasmioNavigationBar(
                 }
             }
         }
-        val isLifted by remember(selectionPressProgressState) {
-            derivedStateOf { selectionPressProgressState.value > 0f }
-        }
-        PlaceControlLens(
-            lensOverlay.takeIf { appearance.usesRefraction }, active = { hasSelection && isLifted },
-            visible = hasSelection || compactMode, content = indicator,
-        )
         if (!compactMode) CompositionLocalProvider(LocalViewConfiguration provides navigationViewConfiguration) {
             // Keep input stationary and full-width while the lens moves to the pressed tab.
             // Per-item click semantics and keyboard activation remain in the content row.

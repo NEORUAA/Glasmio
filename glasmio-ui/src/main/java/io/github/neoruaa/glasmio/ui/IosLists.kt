@@ -248,7 +248,7 @@ private fun Modifier.groupedListMaterial(shape: Shape): Modifier {
     val sheetBackdrop = LocalIosSheetBackdrop.current
     if (sheetMaterial != null) return sheetCellBackground(sheetMaterial, sheetBackdrop, shape)
     val fill = colors.elevatedBackground.copy(alpha = LocalGroupedListBackgroundAlpha.current.coerceIn(0f, 1f))
-    return background(fill).controlLensBackground(shape) { drawRect(fill) }
+    return background(fill).controlLensCardBackground(shape, fill)
 }
 
 /** Figma node 781:15374 grouped-list container. Use ordinary rows inside for GPU efficiency. */

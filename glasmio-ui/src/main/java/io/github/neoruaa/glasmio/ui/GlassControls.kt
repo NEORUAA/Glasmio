@@ -526,7 +526,7 @@ fun GlasmioCard(
                             Modifier.sheetCellBackground(sheetMaterial, LocalIosSheetBackdrop.current, shape)
                         } else {
                             Modifier.background(colors.elevatedBackground)
-                                .controlLensBackground(shape) { drawRect(colors.elevatedBackground) }
+                                .controlLensCardBackground(shape, colors.elevatedBackground)
                         },
                     )
                 },
@@ -586,14 +586,15 @@ fun <T> GlasmioSegmentedControl(
     val trackBackdrop = rememberLayerBackdrop()
     val lensSource = rememberControlLensSource(backdrop, active = appearance.usesRefraction)
     val indicatorBackdrop = rememberCombinedBackdrop(lensSource.backdrop, trackBackdrop)
+    val lensOverlay = if (appearance.usesRefraction) rememberSheetControlLensOverlay() else null
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val trackColor = colors.segmentedControlBackground.let {
         if (appearance.reduceTransparency) it.compositeOver(colors.elevatedBackground) else it
     }
     val indicatorHeight = height - 4.dp
     val indicatorColor = if (isLight) Color.White else Color(0xFF636366)
-    val lensOverlay = rememberSheetControlLensOverlay()
 
+    // The native background and lifted label planes have independent recordings.
     val dragCoordinateSpace = remember { mutableStateOf<LayoutCoordinates?>(null) }
     BoxWithConstraints(
         modifier.swipeBackExcluded(enabled).height(height).selectableGroup().alpha(if (enabled) 1f else 0.45f)
@@ -657,12 +658,20 @@ fun <T> GlasmioSegmentedControl(
                 }
             }
         }
-        val useGlass by remember(motion, appearance.usesRefraction) {
-            derivedStateOf { appearance.usesRefraction && motion.pressProgress > 0f }
+        val isLifted by remember(motion) { derivedStateOf { motion.pressProgress > 0.0001f } }
+        val useGlass = appearance.usesRefraction && isLifted
+        val lensOpacity = remember(motion, lensOverlay) {
+            { if (lensOverlay != null) (motion.pressProgress / 0.15f).coerceIn(0f, 1f) else 1f }
         }
-        // Hand off the original resting fill early in the lens's lift spring.
-        val glassOpacity = { (motion.pressProgress / 0.15f).coerceIn(0f, 1f) }
-
+        val isHandingOff by remember(lensOpacity) { derivedStateOf { lensOpacity() < 1f } }
+        // Reintroduce the inline indicator before the Sheet overlay stops drawing its sampled labels.
+        val showRestingIndicator = !useGlass || isHandingOff
+        val indicatorFlex = Modifier.graphicsLayer {
+            if (useGlass) alpha = 1f - lensOpacity()
+            scaleX = motion.scaleX
+            scaleY = motion.scaleY
+            translationX = if (isLtr) motion.flexOffsetPx else -motion.flexOffsetPx
+        }
         Box(
             Modifier.fillMaxSize()
                 .then(if (useGlass) Modifier.layerBackdrop(trackBackdrop, reuseContent = true) else Modifier)
@@ -682,66 +691,49 @@ fun <T> GlasmioSegmentedControl(
                 val child = measurable.measure(Constraints.fixed(width, constraints.maxHeight))
                 layout(width, child.height) { child.place(0, 0) }
             }
-        if (selectedIndex >= 0) {
-            Box(Modifier.align(AbsoluteAlignment.TopLeft).then(indicatorPosition).graphicsLayer {
-                if (appearance.usesRefraction) alpha = 1f - glassOpacity()
-                scaleX = motion.scaleX
-                scaleY = motion.scaleY
-                translationX = if (isLtr) motion.flexOffsetPx else -motion.flexOffsetPx
-            }.background(indicatorColor, Capsule()))
+        if (selectedIndex >= 0 && showRestingIndicator) {
+            Box(Modifier.align(AbsoluteAlignment.TopLeft).then(indicatorPosition).then(indicatorFlex)
+                .background(indicatorColor, Capsule()))
         }
-        Row(
-            Modifier.fillMaxSize().clip(Capsule()).padding(vertical = 2.dp),
-        ) {
-            SegmentedTabContent(items, selectedIndex, pressedIndex, onUserSelected, enabled, itemContent)
+        Row(Modifier.fillMaxSize().clip(Capsule()).padding(vertical = 2.dp)) {
+            SegmentedTabContent(items, selectedIndex, onUserSelected, enabled, itemContent, pressedIndex = pressedIndex)
         }
         if (useGlass) {
             Row(
-                Modifier.fillMaxSize()
-                    .clearAndSetSemantics { }
-                    .alpha(0f)
-                    .layerBackdrop(tabsBackdrop)
-                    .drawWithContent {
-                        if (drawContext.graphicsLayer === tabsBackdrop.graphicsLayer) drawContent()
-                    }
+                Modifier.align(Alignment.Center).fillMaxWidth().height(height)
+                    .clearAndSetSemantics { }.alpha(0f).layerBackdrop(tabsBackdrop)
                     .padding(vertical = 2.dp),
             ) {
-                SegmentedTabContent(
-                    items, selectedIndex, pressedIndex, onUserSelected, enabled = false, itemContent,
-                    interactive = false,
+                SegmentedTabContent(items, selectedIndex, onUserSelected, enabled = false, itemContent, interactive = false)
+            }
+        }
+        PlaceControlLens(lensOverlay, active = { useGlass }, visible = useGlass && selectedIndex >= 0) {
+            Box(Modifier.align(AbsoluteAlignment.TopLeft).then(indicatorPosition).clearAndSetSemantics { }) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .nativeControlLensGeometry(NativeControlLensStyle.SegmentedIndicator, { motion.pressProgress })
+                        .drawPlainBackdrop(
+                            backdrop = indicatorBackdrop,
+                            shape = { Capsule() },
+                            effects = {
+                                nativeControlLens(
+                                    style = NativeControlLensStyle.SegmentedIndicator,
+                                    liftProgress = motion.pressProgress,
+                                    isDark = !isLight,
+                                    liftedContent = tabsBackdrop,
+                                    restingColor = indicatorColor,
+                                )
+                            },
+                            layerBlock = {
+                                alpha = lensOpacity()
+                                scaleX = motion.scaleX
+                                scaleY = motion.scaleY
+                                translationX = if (isLtr) motion.flexOffsetPx else -motion.flexOffsetPx
+                            },
+                        ),
                 )
             }
         }
-        val lens: @Composable BoxScope.() -> Unit = {
-            if (useGlass) {
-                Box(Modifier.align(AbsoluteAlignment.TopLeft).then(indicatorPosition).clearAndSetSemantics { }) {
-                    Box(
-                        Modifier.fillMaxSize()
-                            .nativeControlLensGeometry(NativeControlLensStyle.TabBarIndicator, { motion.pressProgress })
-                            .drawPlainBackdrop(
-                                backdrop = indicatorBackdrop,
-                                shape = { Capsule() },
-                                effects = {
-                                    nativeControlLens(
-                                        style = NativeControlLensStyle.TabBarIndicator,
-                                        liftProgress = motion.pressProgress,
-                                        isDark = !isLight,
-                                        liftedContent = tabsBackdrop,
-                                    )
-                                },
-                                layerBlock = {
-                                    alpha = glassOpacity()
-                                    scaleX = motion.scaleX
-                                    scaleY = motion.scaleY
-                                    translationX = if (isLtr) motion.flexOffsetPx else -motion.flexOffsetPx
-                                },
-                            ),
-                    )
-                }
-            }
-        }
-        PlaceControlLens(lensOverlay.takeIf { appearance.usesRefraction }, active = { useGlass }, content = lens)
-        if (appearance.usesRefraction && enabled) NavigationIndicatorLensWarmup(isDark = !isLight)
         if (enabled) {
             // Input stays stationary while the selection previews, stretches and settles.
             val canTrackFrom: (Offset) -> Boolean = remember(motion) {
@@ -765,11 +757,11 @@ fun <T> GlasmioSegmentedControl(
 private fun <T> androidx.compose.foundation.layout.RowScope.SegmentedTabContent(
     items: List<Pair<T, String>>,
     selectedIndex: Int,
-    pressedIndex: Int,
     onSelected: (T) -> Unit,
     enabled: Boolean,
     itemContent: (@Composable BoxScope.(value: T, selected: Boolean) -> Unit)?,
     interactive: Boolean = true,
+    pressedIndex: Int = -1,
 ) {
     val colors = LocalGlassColors.current
     items.forEachIndexed { index, (key, label) ->
