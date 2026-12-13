@@ -361,6 +361,10 @@ class GlasmioSheetState(
         if (releaseNudge && velocity != 0f && offset == requireNotNull(anchors).offsetOf(value)) {
             // HyperAnimator disambiguates a zero-distance release by one millisecond of motion.
             offset += velocity * 0.001f
+        } else if (releaseNudge) {
+            // The spring's first frame is at play time zero and would hold the sheet for a frame
+            // after release; start it one 120 Hz frame along the release velocity instead.
+            offset += velocity * ReleaseLeadSeconds
         }
         if (presentationMotion) {
             controllerDetent = restingDetent ?: visibleRestingDetent()
@@ -453,3 +457,5 @@ fun rememberGlasmioSheetState(
         GlasmioSheetState(skipPartiallyExpanded, initialValue) { confirm(it) }
     }
 }
+
+private const val ReleaseLeadSeconds = 1f / 120f

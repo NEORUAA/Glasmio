@@ -365,6 +365,19 @@ class SheetMotionTest {
         assertEquals(GlasmioSheetValue.Large, state.currentValue)
     }
 
+    @Test fun releaseMovesOnItsFirstFrame() = runBlocking(SheetFrameClock()) {
+        val state = GlasmioSheetState()
+        state.updateAnchors(anchors, safeAreaTop = 50f)
+        state.show()
+        state.beginDrag()
+        state.dragBy(120f)
+        val released = state.offset
+        val release = launch(start = CoroutineStart.UNDISPATCHED) { state.endDrag(-1200f) }
+        assertEquals(released - 10f, state.offset, .01f)
+        release.join()
+        assertEquals(GlasmioSheetValue.Large, state.currentValue)
+    }
+
     @Test fun deniedDismissalRubberBandsThenReturnsToVisibleDetent() = runBlocking(SheetFrameClock()) {
         val state = GlasmioSheetState(skipPartiallyExpanded = false) { it != GlasmioSheetValue.Hidden }
         state.updateAnchors(anchors, safeAreaTop = 50f)
