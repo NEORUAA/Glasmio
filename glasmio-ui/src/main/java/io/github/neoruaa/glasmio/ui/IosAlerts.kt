@@ -430,7 +430,7 @@ fun GlasmioAlertButton(
     Row(
         modifier
             .height(48.dp)
-            .clip(Capsule())
+            .clip(ConvexCapsule)
             .background(fill)
             .clickable(
                 enabled = enabled,
@@ -458,7 +458,7 @@ fun GlasmioAlertFieldGroup(
         modifier
             .fillMaxWidth()
             .padding(bottom = 19.dp)
-            .clip(shape)
+            .clip(SkiaConvexShape(shape))
             .background(fill)
             .controlLensBackground(shape) { drawRect(fill) },
         content = content,

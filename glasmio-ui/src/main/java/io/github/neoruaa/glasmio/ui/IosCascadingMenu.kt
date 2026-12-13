@@ -782,7 +782,7 @@ private fun MenuHeaderAction(
     val highlight = rememberMenuItemHighlight()
     val shape = ContinuousRoundedRectangle(34.dp - 10.dp)
     Column(
-        modifier.fillMaxHeight().clip(shape).menuSelection(action.checked)
+        modifier.fillMaxHeight().clip(SkiaConvexShape(shape)).menuSelection(action.checked)
             .menuDragTarget(enabled && LocalIosPopupMenuInteractive.current, onClick, shape) {
                 highlight.pressProgress
             }

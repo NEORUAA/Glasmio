@@ -159,7 +159,7 @@ fun GlasmioVolumeSlider(
                     }
                 }
             }
-            .clip(Capsule())
+            .clip(ConvexCapsule)
             .drawBehind {
                 drawRect(track)
                 val width = size.width * displayedValue

@@ -1,5 +1,7 @@
 package io.github.neoruaa.glasmio.ui
 
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.draw.drawWithCache
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.*
@@ -257,8 +259,10 @@ fun GlasmioSwitch(
         Box(
             Modifier
                 .then(if (appearance.usesRefraction && isLifted) Modifier.layerBackdrop(trackBackdrop, reuseContent = true) else Modifier)
-                .clip(Capsule())
-                .drawBehind { drawRect(colorLerp(track, onColor, animation.value)) }
+                .drawWithCache {
+                    val outline = ConvexCapsule.createOutline(size, layoutDirection, this)
+                    onDrawBehind { drawOutline(outline, colorLerp(track, onColor, animation.value)) }
+                }
                 .size(width = 63.dp, height = 28.dp),
         )
         val thumb: @Composable BoxScope.() -> Unit = {
@@ -428,15 +432,13 @@ fun GlasmioSlider(
         ) {
             Box(
                 Modifier
-                    .clip(Capsule())
-                    .background(track)
+                    .background(track, ConvexCapsule)
                     .height(6.dp)
                     .fillMaxWidth(),
             )
             Box(
                 Modifier
-                    .clip(Capsule())
-                    .background(accent)
+                    .background(accent, ConvexCapsule)
                     .height(6.dp)
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints)
@@ -667,8 +669,7 @@ fun <T> GlasmioSegmentedControl(
         Box(
             Modifier.fillMaxSize()
                 .then(if (useGlass) Modifier.layerBackdrop(trackBackdrop, reuseContent = true) else Modifier)
-                .clip(Capsule())
-                .background(trackColor),
+                .background(trackColor, ConvexCapsule),
         )
         val indicatorPosition = Modifier
             .graphicsLayer {
@@ -692,7 +693,7 @@ fun <T> GlasmioSegmentedControl(
             }.background(indicatorColor, Capsule()))
         }
         Row(
-            Modifier.fillMaxSize().clip(Capsule()).padding(vertical = 2.dp),
+            Modifier.fillMaxSize().clip(ConvexCapsule).padding(vertical = 2.dp),
         ) {
             SegmentedTabContent(items, selectedIndex, pressedIndex, onUserSelected, enabled, itemContent)
         }
@@ -785,7 +786,7 @@ private fun <T> androidx.compose.foundation.layout.RowScope.SegmentedTabContent(
             Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .clip(Capsule())
+                .clip(ConvexCapsule)
                 .then(if (interactive) Modifier.selectable(
                     selected = isSelected,
                     enabled = enabled,
@@ -814,3 +815,6 @@ private fun <T> androidx.compose.foundation.layout.RowScope.SegmentedTabContent(
         }
     }
 }
+
+// A plain fill in this shape needs no clip mask; Capsule() alone is non-convex to Skia.
+internal val ConvexCapsule = SkiaConvexShape(Capsule())

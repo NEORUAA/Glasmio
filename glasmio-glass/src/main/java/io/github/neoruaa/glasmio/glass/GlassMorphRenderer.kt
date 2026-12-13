@@ -1208,7 +1208,7 @@ fun rememberMorphingNavigationGlass(
             drawContent()
         }
         // Match drawBackdrop's descendant clip. The renderer's exterior shadow stays outside it.
-        .clip(shape)
+        .clip(SkiaConvexShape(shape))
 }
 
 private class MorphCaptureBand {

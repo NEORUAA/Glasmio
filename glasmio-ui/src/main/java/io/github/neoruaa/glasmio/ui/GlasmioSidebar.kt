@@ -167,7 +167,7 @@ fun GlasmioSidebarRow(
     } else {
         Modifier.semantics { this.selected = selected }
     }
-    Row(modifier.fillMaxWidth().heightIn(min = 44.dp).clip(Capsule())
+    Row(modifier.fillMaxWidth().heightIn(min = 44.dp).clip(ConvexCapsule)
         .background(if (selected) colors.content.copy(alpha = .1f) else Color.Transparent)
         .then(selection)
         .padding(start = 10.dp, end = 16.dp),
@@ -218,7 +218,7 @@ fun GlasmioSidebarSearchField(
 ) {
     val colors = LocalGlassColors.current
     Row(modifier.fillMaxWidth().padding(bottom = 20.dp).height(LocalGlassDimensions.current.iconButtonSize)
-        .clip(Capsule()).background(colors.segmentedControlBackground).padding(horizontal = 11.dp),
+        .clip(ConvexCapsule).background(colors.segmentedControlBackground).padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SfIcon(SfSymbol.Search, null, size = 16.dp, tint = colors.secondaryContent)

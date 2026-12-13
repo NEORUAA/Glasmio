@@ -54,7 +54,7 @@ fun DrawScope.clipGlassShape(
  * the layer that only happens when the content changes, not when the layer moves.
  */
 fun Modifier.clipShapeInLayer(shape: Shape): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.clip(shape)
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.clip(SkiaConvexShape(shape))
 
 private inline fun DrawScope.drawClipTile(
     left: Float,

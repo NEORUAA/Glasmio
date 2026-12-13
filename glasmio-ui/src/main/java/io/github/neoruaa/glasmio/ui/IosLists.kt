@@ -546,7 +546,7 @@ fun GlasmioListValuePill(
     val colors = LocalGlassColors.current
     Box(
         Modifier.offset(x = if (LocalOptionTrailing.current) 2.dp else 0.dp).then(modifier)
-            .height(34.dp).clip(Capsule()).background(colors.segmentedControlBackground)
+            .height(34.dp).clip(ConvexCapsule).background(colors.segmentedControlBackground)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 11.dp),
         contentAlignment = Alignment.Center,
@@ -612,7 +612,7 @@ fun GlasmioListSwipeActions(
                 modifier = Modifier
                     .fillMaxWidth()
                     .absoluteOffset { IntOffset(offset.roundToInt(), 0) }
-                    .clip(Capsule())
+                    .clip(ConvexCapsule)
                     .background(rowBackground)
                     .controlLensBackground(Capsule()) { drawRect(rowBackground) }
                     .draggable(
@@ -703,7 +703,7 @@ fun GlasmioListSwipeAction(
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Box(
-                Modifier.fillMaxWidth().height(38.dp).clip(Capsule()).background(containerColor),
+                Modifier.fillMaxWidth().height(38.dp).clip(ConvexCapsule).background(containerColor),
                 contentAlignment = Alignment.Center,
             ) { symbol() }
             Text(
@@ -719,7 +719,7 @@ fun GlasmioListSwipeAction(
     } else {
         Row(
             modifier.height(44.dp).width(if (style == GlasmioSwipeActionStyle.SymbolOnly) 60.dp else 84.dp)
-                .clip(Capsule()).background(containerColor)
+                .clip(ConvexCapsule).background(containerColor)
                 .clickable(role = Role.Button, onClick = onClick)
                 .then(descriptionModifier)
                 .padding(horizontal = if (style == GlasmioSwipeActionStyle.SymbolOnly) 8.dp else 4.dp),

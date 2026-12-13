@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Outline
+import io.github.neoruaa.glasmio.glass.SkiaConvexShape
+import io.github.neoruaa.glasmio.glass.createSkiaConvexOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
@@ -499,8 +501,9 @@ private class DrawBackdropNode(
         // The native background owns its SDF coverage, including the exterior key/fill strip.
         // Clip foreground explicitly below instead of cropping the entire control layer.
         clip = !completedLayout &&
-            !shapeProvider.shape.createOutline(size, requireLayoutDirection(), this).needsConcaveClip()
-        shape = shapeProvider.shape
+            !resolveOutline(shapeProvider.shape, size, requireLayoutDirection(), this).needsConcaveClip()
+        // The layer clip must use the same Skia-convex outline that decided it is convex.
+        shape = SkiaConvexShape(shapeProvider.shape)
         compositingStrategy = if (completedLayout) androidx.compose.ui.graphics.CompositingStrategy.Auto
             else androidx.compose.ui.graphics.CompositingStrategy.Offscreen
     }
@@ -912,7 +915,7 @@ private class DrawBackdropNode(
         ) {
             return existing
         }
-        return shape.createOutline(size, layoutDirection, density).also {
+        return shape.createSkiaConvexOutline(size, layoutDirection, density).also {
             cachedOutlineShape = shape
             cachedOutlineSize = size
             cachedOutlineDensity = density.density
