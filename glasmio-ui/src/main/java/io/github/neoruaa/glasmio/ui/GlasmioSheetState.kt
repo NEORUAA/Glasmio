@@ -91,6 +91,9 @@ class GlasmioSheetState(
         private set
     var isAnimationRunning by mutableStateOf(false)
         private set
+    /** The running animation settles on a visible detent from above it. */
+    internal var settlesFromAbove by mutableStateOf(false)
+        private set
     /**
      * A presentation controller translates the chosen platter without traversing other detents.
      * A finished dismissal retains this value until the presenter removes its window.
@@ -356,6 +359,7 @@ class GlasmioSheetState(
             (value != GlasmioSheetValue.Large || anchors?.medium == null)
         isAnimationRunning = true
         requestedDetent = value
+        settlesFromAbove = value != GlasmioSheetValue.Hidden && offset < requireNotNull(anchors).offsetOf(value)
         expandedForKeyboard = keyboardExpansion
         velocity = initialVelocity
         if (releaseNudge && velocity != 0f && offset == requireNotNull(anchors).offsetOf(value)) {

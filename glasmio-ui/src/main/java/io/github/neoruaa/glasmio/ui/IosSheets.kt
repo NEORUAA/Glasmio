@@ -555,9 +555,13 @@ fun GlasmioBottomSheet(
                 }
                 val frame = remember(layout, sheetState, anchors, fixedLayoutTop, canFullyExpand) {
                     derivedStateOf {
+                        val offset = fixedLayoutTop.value ?: if (sheetState.hasAnchors) sheetState.offset else anchors.hidden
+                        // A settle spring overshooting its detent keeps the bottom edge attached, as UIKit
+                        // resizes the sheet; only drags and dismissals move the whole platter down.
+                        val settling = sheetState.isAnimationRunning && sheetState.settlesFromAbove
                         layout.frame(
-                            fixedLayoutTop.value ?: if (sheetState.hasAnchors) sheetState.offset else anchors.hidden,
-                            restingTop,
+                            offset,
+                            if (settling && offset < layout.containerHeight) max(restingTop, offset) else restingTop,
                             fullHeightDetentAvailable = canFullyExpand,
                         )
                     }
