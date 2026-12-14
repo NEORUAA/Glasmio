@@ -271,6 +271,8 @@ with `true` around any surface that must always retain its existing safe-area be
 
 Both `GlasmioListPage` and `GlasmioPinnedListPage` display a draggable indicator while scrolling. Drag its thumb to move through a long list. For a custom vertical list, grid or column, pass its state to `GlasmioPageBody(scrollBarState = state, …)` or `GlasmioPinnedPage(scrollBarState = state, …)`. For a standalone scrollable, overlay `GlasmioVerticalScrollBar(state, Modifier.align(Alignment.CenterEnd))` in its bounding `Box`. Use `trackPadding` to clear fixed bars and `reverseScrolling = true` for a reversed `ScrollState`. Lazy lists and grids supply their own direction.
 
+Set `showScrollBar = false` on `GlasmioPinnedListPage` or on a `GlasmioPageBody` or `GlasmioPinnedPage` bound to `scrollBarState` to hide the indicator. A nested `GlasmioListPage` sharing that state follows the page's setting. Scrolling and title collapse continue to work.
+
 The large title collapses on a breakpoint rather than tracking the finger: it expands below `collapseExitBreakpoint` (24 dp by default) and collapses once the list passes `collapseEnterBreakpoint` (56 dp by default), playing one spring between the two states. The gap between the thresholds is hysteresis, so a scroll resting near the boundary cannot retrigger the motion. The top bar material stays continuous and still fades with the scroll offset.
 
 ```kotlin

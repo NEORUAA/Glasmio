@@ -256,6 +256,56 @@ fun GlasmioPinnedListPage(
     backgroundBrush: Brush? = null,
     bottomPaddingValues: PaddingValues? = null,
     content: LazyListScope.() -> Unit,
+) = GlasmioPinnedListPage(
+    title = title,
+    bottomPadding = bottomPadding,
+    horizontalContentPadding = horizontalContentPadding,
+    modifier = modifier,
+    subtitle = subtitle,
+    listState = listState,
+    showsLargeTitle = showsLargeTitle,
+    collapseEnterBreakpoint = collapseEnterBreakpoint,
+    collapseExitBreakpoint = collapseExitBreakpoint,
+    collapseAnimationSpec = collapseAnimationSpec,
+    largeTitleHorizontalPadding = largeTitleHorizontalPadding,
+    verticalArrangement = verticalArrangement,
+    onNavigateBack = onNavigateBack,
+    navigateBackContentDescription = navigateBackContentDescription,
+    actions = actions,
+    actionsStyle = actionsStyle,
+    actionsSeparationProgress = actionsSeparationProgress,
+    backgroundColor = backgroundColor,
+    backgroundBrush = backgroundBrush,
+    bottomPaddingValues = bottomPaddingValues,
+    showScrollBar = true,
+    content = content,
+)
+
+/** Set [showScrollBar] to false to hide the draggable indicator while keeping list scrolling and title collapse. */
+@Composable
+fun GlasmioPinnedListPage(
+    title: String,
+    bottomPadding: Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+    horizontalContentPadding: Dp = IosPageHorizontalPadding,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    listState: LazyListState = rememberLazyListState(),
+    showsLargeTitle: Boolean = true,
+    collapseEnterBreakpoint: Dp = GlasmioHeaderCollapseDefaults.EnterBreakpoint,
+    collapseExitBreakpoint: Dp = GlasmioHeaderCollapseDefaults.ExitBreakpoint,
+    collapseAnimationSpec: AnimationSpec<Float> = GlasmioHeaderCollapseDefaults.Spring,
+    largeTitleHorizontalPadding: Dp = 4.dp,
+    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(10.dp),
+    onNavigateBack: (() -> Unit)? = null,
+    navigateBackContentDescription: String = "Back",
+    actions: @Composable RowScope.() -> Unit = {},
+    actionsStyle: GlasmioToolbarActionStyle = GlasmioToolbarActionStyle.Merged,
+    actionsSeparationProgress: Float? = null,
+    backgroundColor: Color? = null,
+    backgroundBrush: Brush? = null,
+    bottomPaddingValues: PaddingValues? = null,
+    showScrollBar: Boolean,
+    content: LazyListScope.() -> Unit,
 ) {
     // The title collapses on a breakpoint, while the material keeps fading with the scroll offset.
     val animatedCollapseState = rememberGlasmioHeaderCollapseState(
@@ -285,6 +335,7 @@ fun GlasmioPinnedListPage(
         topBarBlurProgressProvider = scrollEdgeProvider,
         backgroundColor = backgroundColor,
         backgroundBrush = backgroundBrush,
+        showScrollBar = showScrollBar,
     ) { contentPadding ->
         val listContentPadding = remember(contentPadding, horizontalContentPadding) {
             object : PaddingValues by contentPadding {
@@ -416,6 +467,54 @@ fun GlasmioPinnedPage(
     bottomPaddingValues: PaddingValues? = null,
     reverseScrolling: Boolean = false,
     content: @Composable BoxScope.(PaddingValues) -> Unit,
+) = GlasmioPinnedPage(
+    title = title,
+    scrollBarState = scrollBarState,
+    bottomPadding = bottomPadding,
+    modifier = modifier,
+    subtitle = subtitle,
+    onNavigateBack = onNavigateBack,
+    navigateBackContentDescription = navigateBackContentDescription,
+    actions = actions,
+    actionsStyle = actionsStyle,
+    actionsSeparationProgress = actionsSeparationProgress,
+    collapseProgress = collapseProgress,
+    collapseProgressProvider = collapseProgressProvider,
+    backgroundColor = backgroundColor,
+    topBarBlurProgress = topBarBlurProgress,
+    topBarBlurProgressProvider = topBarBlurProgressProvider,
+    backgroundBrush = backgroundBrush,
+    background = background,
+    bottomPaddingValues = bottomPaddingValues,
+    reverseScrolling = reverseScrolling,
+    showScrollBar = true,
+    content = content,
+)
+
+/** Set [showScrollBar] to false to hide the indicator for [scrollBarState], including a nested list using the same state. */
+@Composable
+fun GlasmioPinnedPage(
+    title: String,
+    scrollBarState: ScrollableState?,
+    bottomPadding: Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    onNavigateBack: (() -> Unit)? = null,
+    navigateBackContentDescription: String = "Back",
+    actions: @Composable RowScope.() -> Unit = {},
+    actionsStyle: GlasmioToolbarActionStyle = GlasmioToolbarActionStyle.Merged,
+    actionsSeparationProgress: Float? = null,
+    collapseProgress: Float = 1f,
+    collapseProgressProvider: (() -> Float)? = null,
+    backgroundColor: Color? = null,
+    topBarBlurProgress: Float = 0f,
+    topBarBlurProgressProvider: (() -> Float)? = null,
+    backgroundBrush: Brush? = null,
+    background: (@Composable BoxScope.() -> Unit)? = null,
+    bottomPaddingValues: PaddingValues? = null,
+    reverseScrolling: Boolean = false,
+    showScrollBar: Boolean,
+    content: @Composable BoxScope.(PaddingValues) -> Unit,
 ) {
     val pageBackdrop = rememberLayerBackdrop()
     val colors = LocalGlassColors.current
@@ -447,6 +546,7 @@ fun GlasmioPinnedPage(
                 backgroundBrush = backgroundBrush,
                 background = background,
                 backdrop = pageBackdrop,
+                showScrollBar = showScrollBar,
                 content = content,
             )
             CompositionLocalProvider(LocalGlassBackdrop provides pageBackdrop) {
