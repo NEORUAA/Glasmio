@@ -348,6 +348,7 @@ fun GlasmioPinnedListPage(
         key(listState) {
             LazyColumn(
                 state = listState,
+                flingBehavior = rememberGlasmioFlingBehavior(),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = listContentPadding,
                 verticalArrangement = verticalArrangement,
