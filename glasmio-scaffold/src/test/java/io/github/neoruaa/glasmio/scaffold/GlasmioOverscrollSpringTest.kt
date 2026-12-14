@@ -1,10 +1,13 @@
 package io.github.neoruaa.glasmio.scaffold
 
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,22 +45,31 @@ class GlasmioOverscrollSpringTest {
     }
 
     @Test
-    fun edgeBounceUsesOnlyTheRemainderAfterNestedFling() = runBlocking {
+    fun edgeBounceStartsOnTheEdgeFrameAndYieldsToAParent() = runBlocking {
         val effect = GlasmioOverscrollEffect().apply { y.range = 2400f }
         val starts = mutableListOf<Float>()
-        effect.launchAnimation = { starts += effect.y.offset; Job() }
+        val jobs = mutableListOf<Job>()
+        effect.launchAnimation = { starts += effect.y.offset; Job().also { jobs += it } }
         effect.applyToFling(Velocity(0f, -6000f)) { velocity ->
             val consumed = effect.applyToScroll(Offset(0f, -50f), NestedScrollSource.SideEffect) { Offset(0f, -20f) }
             assertEquals(-20f, consumed.y)
+            // The rebound runs before the fling returns.
+            assertEquals(listOf(-30f), starts)
             // A parent sheet owns the remaining velocity.
             velocity
         }
-        assertTrue(starts.isEmpty())
+        // The rebound restarts without the parent's velocity.
+        assertEquals(listOf(-30f, -30f), starts)
+        assertTrue(jobs[0].isCancelled)
+        // These springs never run; rest the edge before the next fling.
+        effect.y.reset()
         effect.applyToFling(Velocity(0f, -6000f)) {
             effect.applyToScroll(Offset(0f, -50f), NestedScrollSource.SideEffect) { Offset(0f, -20f) }
             Velocity(0f, -2700f)
         }
-        assertEquals(listOf(-30f), starts)
+        // Left to this edge, the edge frame's rebound keeps running.
+        assertEquals(listOf(-30f, -30f, -30f), starts)
+        assertTrue(jobs[2].isActive)
     }
 
     @Test
@@ -79,14 +91,50 @@ class GlasmioOverscrollSpringTest {
     }
 
     @Test
+    fun flingFirstFrameHasOneDisplayPeriodOfPlayTime() = runBlocking {
+        val period = 8_333_333L
+        val frames = object : MonotonicFrameClock {
+            var next = System.nanoTime() + 2_000_000L
+            override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R = onFrame(next).also { next += period }
+        }
+        val effect = GlasmioOverscrollEffect().apply { framePeriodSeconds = 1f / 120f }
+        suspend fun firstFrames(scrolls: Boolean): List<Long> {
+            val times = mutableListOf<Long>()
+            withContext(frames) {
+                effect.applyToFling(Velocity(0f, -6000f)) { velocity ->
+                    repeat(3) {
+                        times += withFrameNanos { time ->
+                            if (scrolls) effect.applyToScroll(Offset.Zero, NestedScrollSource.SideEffect) { it }
+                            time
+                        }
+                    }
+                    velocity
+                }
+            }
+            return times
+        }
+        // Released 2 ms before the next frame, the fling still moves a full period on it.
+        val (start, first, second) = firstFrames(scrolls = true)
+        assertEquals(period.toDouble(), (first - start).toDouble(), 10.0)
+        assertEquals(period, second - first)
+        // A parent's settle that does not scroll starts on its first frame as before.
+        val (parentStart, parentFirst, parentSecond) = firstFrames(scrolls = false)
+        assertEquals(0L, parentFirst - parentStart)
+        assertEquals(period, parentSecond - parentFirst)
+    }
+
+    @Test
     fun newDragTakesOverBeforeParentFlingReturns() = runBlocking {
         val effect = GlasmioOverscrollEffect().apply { y.range = 2400f }
-        effect.launchAnimation = { error("Old fling restarted the spring") }
+        var dragged = false
+        effect.launchAnimation = { check(!dragged) { "Old fling restarted the spring" }; Job() }
         effect.applyToFling(Velocity(0f, -6000f)) {
             effect.applyToScroll(Offset(0f, -50f), NestedScrollSource.SideEffect) { Offset.Zero }
+            val stretched = effect.y.offset
+            dragged = true
             effect.applyToScroll(Offset(0f, 32f), NestedScrollSource.UserInput) { Offset.Zero }
+            assertTrue(effect.y.offset > stretched)
             Velocity.Zero
         }
-        assertTrue(effect.y.offset > 0f)
     }
 }
