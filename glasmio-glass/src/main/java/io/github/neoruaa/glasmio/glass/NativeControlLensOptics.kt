@@ -57,33 +57,6 @@ private const val NativeControlSpectralAccumulate = """        float3 s = native
 }
 """
 
-internal const val NativeControlTabForegroundFunctions = NativeControlStraightColor + """
-float4 nativeControlTabForeground(float2 p, float3 field, float4 center, float height,
-    float amount, float pixelScale) {
-    float edge = -height / 5.0;
-    float opacity = mix(1.0, 0.0, clamp((field.x - edge) / (0.0 - edge), 0.0, 1.0));
-    float attenuation = 1.0 - opacity;
-    if (attenuation <= 0.0) return float4(0.0);
-    float aa = max((abs(field.y) + abs(field.z)) * pixelScale, .0001);
-    float coverage = clamp(.5 - field.x / aa, 0.0, 1.0);
-    // The spectral foreground has zero premultiplied color outside its coverage.
-    if (coverage == 0.0) return float4(0.0);
-    // Refraction is zero. A fragment with nonzero attenuation is shallower than
-    // height/5, so its zero-height aberration profile is still at full amplitude.
-    float2 delta = float2(dot(float2(-.2588190451025207, .9659258262890683), field.yz),
-        dot(float2(.9659258262890683, .2588190451025207), field.yz)) * amount;
-    bool dispersed = any(notEqual(delta, float2(0.0)));
-    float colorGain = 1.0;
-    float3 color = float3(0.0);
-    float alpha = 0.0;
-    for (int band = 0; band < 7; ++band) {
-        float4 sampled = center;
-        if (dispersed && band != 3) {
-            float offset = (3.0 - float(band)) * (1.0 / 3.0);
-            sampled = nativeControlForegroundSource(p + delta * offset);
-        }
-""" + NativeControlSpectralAccumulate
-
 internal const val NativeControlForegroundFunctions = """
 float2 nativeControlForegroundDirection(float2 gradient, float4 matrix, float2 direction) {
     return float2(dot(float2(dot(matrix.xy, direction), direction.x * matrix.y - direction.y * matrix.x), gradient),
@@ -104,6 +77,7 @@ float nativeControlForegroundProfile(float sd, float amount, float inverseHeight
     if (attenuation <= 0.0) return float4(0.0);
     float aa = max((abs(field.y) + abs(field.z)) * pixelScale, .0001);
     float coverage = clamp(.5 - field.x / aa, 0.0, 1.0) * field.a;
+    if (coverage == 0.0) return float4(0.0);
     float2 refracted = p + nativeControlForegroundDirection(field.yz, matrix, refractionDirection)
         * nativeControlForegroundProfile(field.x, refraction.x, refraction.y, refraction.z);
     float2 delta = nativeControlForegroundDirection(field.yz, matrix, aberrationDirection).yx

@@ -58,9 +58,9 @@ fun BackdropEffectScope.sidebarGlass(
         maximumLod, NativeGlassMipKernel.Compute13Tap,
         colorManaged = storage.colorManagedNativeGlass, nativeGammaStorage = false,
         allowHardwareLinearSampling = storage.supportsNativeGlassHardwareLinearSampling)
-    val program = atlas.samplingFunctions + SidebarFaceShader
-    val shader = obtainRuntimeShader("Glasmio.Sidebar.Face.${atlas.samplingLayoutKey}.${atlas.colorManaged}", program)
-        .asAndroidRuntimeShader()
+    val key = "Glasmio.Sidebar.Face.${atlas.samplingLayoutKey}.${atlas.colorManaged}"
+    val program = storage.cachedResource("$key.source") { atlas.samplingFunctions + SidebarFaceShader }
+    val shader = obtainRuntimeShader(key, program).asAndroidRuntimeShader()
     atlas.configure(shader)
     val fillWeights = sidebarGlassDiffusionWeights(isDark, diffusion)
     val black = sidebarGlassDiffusionBlack(isDark, diffusion)

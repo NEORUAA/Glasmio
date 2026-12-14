@@ -2,11 +2,19 @@ package io.github.neoruaa.glasmio.glass
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Shape
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+
+internal val Shape.navigationOpticalDimension: Float?
+    get() = when (this) {
+        is LiquidContactShape -> nativeUnion?.opticalDimension ?: first.size.minDimension
+        is NavigationGlassUnionShape -> minimumDimension
+        else -> null
+    }
 
 /** Native control/panel measurements expressed in points before host-density conversion. */
 internal data class NavigationGlassGeometryProfile(

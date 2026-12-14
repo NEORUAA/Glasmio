@@ -81,7 +81,7 @@ class LayerBackdrop @JvmOverloads internal constructor(
     internal var fillsBoundsUniformly: Boolean = false
 
     private val sourceToConsumer = Matrix()
-    private val screenToConsumer = Matrix()
+    private var screenMatrix: Matrix? = null
     private val sourceObservers = LinkedHashSet<() -> Unit>()
     private var sourceObserverSnapshot = emptyList<() -> Unit>()
 
@@ -149,6 +149,7 @@ class LayerBackdrop @JvmOverloads internal constructor(
             // A full screen transform preserves independent window/ancestor scale and rotation.
             sourceToConsumer.reset()
             source.transformToScreen(sourceToConsumer)
+            val screenToConsumer = screenMatrix ?: Matrix().also { screenMatrix = it }
             screenToConsumer.reset()
             consumer.transformToScreen(screenToConsumer)
             screenToConsumer.invert()

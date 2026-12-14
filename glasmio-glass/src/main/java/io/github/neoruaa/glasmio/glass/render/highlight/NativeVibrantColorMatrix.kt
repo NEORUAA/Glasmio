@@ -16,7 +16,7 @@ internal class NativeVibrantColorMatrix(
     private val clamp = floatArrayOf(clampLimit, if (preserveHue) 1f else 0f)
 
     fun configure(set: (String, FloatArray) -> Unit) {
-        rows.forEachIndexed { index, row -> set("nativeVibrantRow$index", row) }
+        rows.forEachIndexed { index, row -> set(rowNames[index], row) }
         set("nativeVibrantBias", bias)
         set("nativeVibrantClamp", clamp)
     }
@@ -26,7 +26,6 @@ internal class NativeVibrantColorMatrix(
         private val rows = Array(4) { FloatArray(4) }
         private val bias = FloatArray(4)
         private val clamp = FloatArray(2)
-        private val names = arrayOf("nativeVibrantRow0", "nativeVibrantRow1", "nativeVibrantRow2", "nativeVibrantRow3")
         private var fraction = Float.NaN
 
         fun configure(clearFraction: Float, set: (String, FloatArray) -> Unit) {
@@ -43,13 +42,15 @@ internal class NativeVibrantColorMatrix(
                 for (index in 0..1) clamp[index] = from.clamp[index] + (to.clamp[index] - from.clamp[index]) * t
                 fraction = t
             }
-            for (row in 0..3) set(names[row], rows[row])
+            for (row in 0..3) set(rowNames[row], rows[row])
             set("nativeVibrantBias", bias)
             set("nativeVibrantClamp", clamp)
         }
     }
 
     companion object {
+        private val rowNames = arrayOf("nativeVibrantRow0", "nativeVibrantRow1", "nativeVibrantRow2", "nativeVibrantRow3")
+
         val RegularHighlight = NativeVibrantColorMatrix(floatArrayOf(
             1.1201999187f, -.1894000024f, -.0189999994f, 0f, .1471000016f,
             -.0562999994f, .9870999455f, -.0190999992f, 0f, .1471000016f,

@@ -61,7 +61,7 @@ connection state follows that field rather than rectangle overlap.
 to switch between individual and shared material backgrounds. The sample's
 bottom navigation shows the complete arrangement.
 
-The container's stable material backdrop records its actual visible background before glyphs and the selection lens. The tab lens reads that backplate over its local container. Page pixels reach the lens through the rendered bar material.
+The container's stable material backdrop records its actual visible background before glyphs and the selection lens. The tab lens reads that backplate together with the page; it does not recreate a hidden special material or sample its own completed foreground.
 
 This follows Apple's shared-container organization, described in
 [GlassEffectContainer](https://developer.apple.com/documentation/swiftui/glasseffectcontainer)
@@ -70,9 +70,13 @@ The Android shader and its stable optical reference are Glasmio's implementation
 
 ## Control lens sources
 
-Built-in controls sample their own track or rendered bar backplate over the painted backgrounds of their enclosing components. Cards, grouped lists, and Sheet backplates participate automatically. A standalone control falls back to the theme's grouped background fill. Use `Modifier.glasmioControlBackground` for a custom color or brush that descendant lenses should sample. An explicit control `backdrop` should record only the surrounding surface.
+Bottom navigation and wide-landscape top tabs sample the page and their own rendered bar background. Other built-in controls sample their track over the painted background of their enclosing component. Cards, grouped lists, and Sheet backplates participate automatically. Without such a background, controls use an explicit backdrop or the recorded backdrop from `GlasmioBackdropHost` or `GlasmioBackdropProvider`. A standalone control fills the sampled area with the theme's grouped background color. Use `Modifier.glasmioControlBackground` for a custom color or brush that descendant lenses should sample.
 
 A segmented or tab lens also receives an independent transparent glyph source through `nativeControlLens(..., liftedContent = source)`. Text magnifiers record the active field and selection handles over the same local background.
+
+Sheet base colors and solid card backgrounds fill the lens capture margin. The visible rounded clips still apply to the Sheet and Card themselves.
+
+The standard segmented control for labels or icons combines the resolved background with the recorded track. Its lifted indicator draws in the enclosing Sheet's lens overlay when available, while the track and labels are recorded in place.
 
 Keep the glyph recording separate from the natural plane. The lens owns its selected-content output at rest and while lifted, including the role's source suppression and punchout relationship. Flattening the ordinary and selected glyph rows into the sampled background causes duplicate content and changes the refraction. A custom recording must keep its real position and per-item transforms; do not apply an extra whole-row scale to approximate a portal.
 

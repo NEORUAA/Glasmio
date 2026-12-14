@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.SnapshotMutationPolicy
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
@@ -114,8 +115,8 @@ private fun NavigationContactContainer(
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
-    val renderedSurface = remember { mutableStateOf<BottomContactSurface?>(null) }
-    val renderedLensSurface = remember { mutableStateOf<BottomContactSurface?>(null) }
+    val renderedSurface = remember { mutableStateOf<BottomContactSurface?>(null, ContactSurfacePolicy) }
+    val renderedLensSurface = remember { mutableStateOf<BottomContactSurface?>(null, ContactSurfacePolicy) }
     val renderedLensTransform = remember { mutableStateOf<BottomContactLensTransform?>(null) }
     val renderedLensPress = remember { mutableStateOf(0f) }
     val contact = remember(density) {
@@ -194,7 +195,8 @@ private fun NavigationContactContainer(
                     .layout { measurable, constraints ->
                         // Publish one geometry snapshot for measurement, placement and every draw
                         // pass. Child layout callbacks may already describe the next morph frame.
-                        val surface = contact.surface.value
+                        val surface = contact.surface.value?.inCaptureSpace(
+                            constraints.maxWidth, constraints.maxHeight, 8.dp.roundToPx())
                         renderedSurface.value = surface
                         val bounds = surface?.bounds ?: Rect.Zero
                         val placeable = measurable.measure(Constraints.fixed(
@@ -254,7 +256,8 @@ private fun NavigationContactContainer(
             Box(Modifier.matchParentSize().alpha(0f)) {
                 Box(Modifier.matchParentSize()
                     .layout { measurable, constraints ->
-                        val surface = contact.lensSurface.value
+                        val surface = contact.lensSurface.value?.inCaptureSpace(
+                            constraints.maxWidth, constraints.maxHeight, 8.dp.roundToPx())
                         renderedLensSurface.value = surface
                         renderedLensTransform.value = contact.lensTransform.value
                         renderedLensPress.value = contact.lensSourcePressProgress()
@@ -421,6 +424,27 @@ data class BottomContactSurface(
     val shape: Shape,
 )
 
+internal object ContactSurfacePolicy : SnapshotMutationPolicy<BottomContactSurface?> {
+    override fun equivalent(a: BottomContactSurface?, b: BottomContactSurface?): Boolean =
+        a === b || (a == b && (a?.shape as? LiquidContactShape)?.nativeUnion ===
+            (b?.shape as? LiquidContactShape)?.nativeUnion)
+}
+
+internal fun BottomContactSurface.inCaptureSpace(width: Int, height: Int, outset: Int): BottomContactSurface {
+    val contour = shape as? LiquidContactShape ?: return this
+    if (contour.nativeUnion == null || width <= 0 || height <= 0) return this
+    val capture = Rect(
+        minOf(-outset.toFloat(), bounds.left),
+        minOf(-outset.toFloat(), bounds.top),
+        maxOf((width + outset).toFloat(), bounds.right),
+        maxOf((height + outset).toFloat(), bounds.bottom),
+    )
+    if (capture == bounds) return this
+    return BottomContactSurface(capture, contour.withOutlineTransform(
+        contour.outlineScale, contour.outlineTranslation + (bounds.topLeft - capture.topLeft),
+    ))
+}
+
 data class BottomContactLensTransform(val scale: Offset, val pivot: Offset) {
     fun point(value: Offset) = Offset(
         pivot.x + (value.x - pivot.x) * scale.x,
@@ -467,7 +491,7 @@ class BottomControlContact(
         (surface.value?.shape as? LiquidContactShape)?.isConnected == true
     }
     val lensTransform = derivedStateOf(structuralEqualityPolicy()) { members.firstNotNullOfOrNull { it.lensTransform() } }
-    val lensSurface = derivedStateOf {
+    val lensSurface = derivedStateOf(ContactSurfacePolicy) {
         val source = surface.value ?: return@derivedStateOf null
         val transform = lensTransform.value ?: return@derivedStateOf null
         val transformedBounds = transform.bounds(source.bounds)

@@ -154,8 +154,8 @@ private fun overflowItems(
 
 private data class HeaderEndpointKey(val group: Any, val actions: List<LayerKey>)
 private fun endpointKeys(groups: List<GlasmioHeaderGroup>): List<HeaderEndpointKey> =
-    groups.filter { it.actions.isNotEmpty() }.map { group ->
-        HeaderEndpointKey(group.key, group.actions.map { LayerKey(it.key, it.visualKey) })
+    groups.mapNotNull { group ->
+        if (group.actions.isEmpty()) null else HeaderEndpointKey(group.key, group.actions.map { LayerKey(it.key, it.visualKey) })
     }
 
 private data class PageTitleSpec(
@@ -787,26 +787,33 @@ private fun HeaderSide(
     val origins = remember { mutableMapOf<Any, Int>() }
     val density = LocalDensity.current
     fun total(groups: List<GlasmioHeaderGroup>, old: Boolean): Int? {
-        val active = groups.filter { it.actions.isNotEmpty() }
-        if (active.isEmpty()) return 0
-        var width = with(density) { 8.dp.roundToPx() } * (active.size - 1)
-        active.forEach { group ->
+        var width = 0
+        var count = 0
+        for (group in groups) {
+            if (group.actions.isEmpty()) continue
             val endpoint = measured[group.key] ?: return null
             if (endpoint.density != density.density || endpoint.fontScale != density.fontScale) return null
-            val keys = group.actions.map { LayerKey(it.key, it.visualKey) }
-            if ((if (old) endpoint.oldKeys else endpoint.newKeys) != keys) return null
+            val keys = if (old) endpoint.oldKeys else endpoint.newKeys
+            if (keys.size != group.actions.size) return null
+            group.actions.forEachIndexed { index, action ->
+                if (keys[index].action != action.key || keys[index].visual != action.visualKey) return null
+            }
             width += if (old) endpoint.oldWidth else endpoint.newWidth
+            count++
         }
-        return width
+        return if (count == 0) 0 else width + with(density) { 8.dp.roundToPx() } * (count - 1)
     }
     fun publish() { onEndpointWidths(total(from, true), total(to, false)) }
     SideEffect { publish() }
     retainedRevision
-    (from + to).forEach { retained[it.key] = it }
-    val orderedKeys = buildList {
-        (owner + to + from).map { it.key }.distinct().forEach(::add)
-        retained.keys.filterNot { it in this }.forEach(::add)
-    }
+    from.forEach { retained[it.key] = it }
+    to.forEach { retained[it.key] = it }
+    val orderedKeys = buildSet {
+        owner.forEach { add(it.key) }
+        to.forEach { add(it.key) }
+        from.forEach { add(it.key) }
+        addAll(retained.keys)
+    }.toList()
     Layout(modifier = modifier.fillMaxWidth(), content = {
         orderedKeys.forEach { groupKey ->
             val fallback = retained.getValue(groupKey)
@@ -832,33 +839,43 @@ private fun HeaderSide(
             }
         }
     }) { measurables, constraints ->
-        val children = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
-        val childrenByKey = orderedKeys.zip(children).toMap()
+        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val children = Array(measurables.size) { measurables[it].measure(childConstraints) }
+        val widths = HashMap<Any, Int>(orderedKeys.size)
+        orderedKeys.forEachIndexed { index, key -> widths[key] = children[index].width }
         val gap = 8.dp.roundToPx()
         val width = constraints.maxWidth
         fun positions(groups: List<GlasmioHeaderGroup>): Map<Any, Int> {
-            val active = groups.filter { it.actions.isNotEmpty() }
-            fun groupWidth(key: Any): Int = childrenByKey[key]?.width ?: 0
-            val total = active.sumOf { groupWidth(it.key) } + gap * (active.size - 1).coerceAtLeast(0)
-            var x = if (leading) 0 else width - total
-            return active.associate { group ->
-                (group.key to x).also { x += groupWidth(group.key) + gap }
+            if (groups.isEmpty()) return emptyMap()
+            val positions = HashMap<Any, Int>(groups.size)
+            var start = if (leading) 0 else width
+            if (!leading) {
+                for (group in groups) {
+                    if (group.actions.isNotEmpty()) start -= (widths[group.key] ?: 0) + gap
+                }
+                start += gap
             }
+            for (group in groups) {
+                if (group.actions.isEmpty()) continue
+                positions[group.key] = start
+                start += (widths[group.key] ?: 0) + gap
+            }
+            return positions
         }
-        val activePositions = positions(owner)
         val oldPositions = positions(from)
-        val newPositions = positions(to)
+        val destination = if (tracking) to else owner
+        val targetPositions = if (destination === from) oldPositions else positions(destination)
         val height = children.maxOfOrNull { it.height } ?: constraints.minHeight
         layout(width, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
             orderedKeys.forEachIndexed { index, groupKey ->
                 val x = if (tracking) {
-                    val oldX = oldPositions[groupKey] ?: newPositions[groupKey] ?: origins[groupKey] ?: 0
-                    val newX = newPositions[groupKey] ?: oldX
+                    val oldX = oldPositions[groupKey] ?: targetPositions[groupKey] ?: origins[groupKey] ?: 0
+                    val newX = targetPositions[groupKey] ?: oldX
                     (oldX + (newX - oldX) * progress).roundToInt()
                 } else {
                     // An outgoing group stays in its last screen position while fading.
                     // It neither joins the target row nor consumes the target's space.
-                    activePositions[groupKey] ?: origins[groupKey] ?: oldPositions[groupKey] ?: 0
+                    targetPositions[groupKey] ?: origins[groupKey] ?: oldPositions[groupKey] ?: 0
                 }
                 origins[groupKey] = x
                 children[index].placeRelative(x, 0)
@@ -886,7 +903,7 @@ private fun HeaderGroup(
     var layoutRevision by remember { mutableIntStateOf(0) }
     val targetActions = to?.actions.orEmpty()
     val fromKeys = from?.actions.orEmpty().map { LayerKey(it.key, it.visualKey) }
-    val toKeys = to?.actions.orEmpty().map { LayerKey(it.key, it.visualKey) }
+    val toKeys = if (from === to) fromKeys else to?.actions.orEmpty().map { LayerKey(it.key, it.visualKey) }
     val signature = if (progress == 0f && !tracking) fromKeys else toKeys
     val reduced = remember { mutableStateOf(false) }
     val changed = state.signature != signature
@@ -1106,7 +1123,8 @@ private fun HeaderGroup(
         },
     ) { measurables, constraints ->
         widthRevision // Re-measure only when the rounded pill width actually changes or structure recomposes.
-        val visualPlaceables = layerEntries.mapIndexed { index, (identity, layer) ->
+        val visualPlaceables = Array(layerEntries.size) { index ->
+            val (identity, layer) = layerEntries[index]
             measurables[index].measure(if (layer.visibility.target == 0f && layer.width > 0) {
                 Constraints.fixed(layer.width, height.roundToInt())
             } else Constraints(maxWidth = constraints.maxWidth, maxHeight = height.roundToInt()))
@@ -1122,8 +1140,9 @@ private fun HeaderGroup(
             }
             return x to positions
         }
-        val (oldWidth, oldX) = endpoint(fromKeys)
-        val (newWidth, newX) = endpoint(toKeys)
+        val oldEndpoint = endpoint(fromKeys)
+        val (oldWidth, oldX) = oldEndpoint
+        val (newWidth, newX) = if (fromKeys == toKeys) oldEndpoint else endpoint(toKeys)
         onEndpoints(oldWidth.roundToInt(), newWidth.roundToInt())
         if (state.kickRequested) {
             // Compatibility policy: only semantic matches contribute local member offsets.
@@ -1160,7 +1179,8 @@ private fun HeaderGroup(
             state.initialized = true
         }
         if (layoutChanged) layoutRevision++
-        val hitPlaceables = hitActions.mapIndexed { index, action ->
+        val hitPlaceables = Array(hitActions.size) { index ->
+            val action = hitActions[index]
             val layer = state.layers[LayerKey(action.key, action.visualKey)]
             val placeable = measurables[visualCount + index].measure(
                 Constraints.fixed(layer?.width ?: 44.dp.roundToPx(), height.roundToInt()),

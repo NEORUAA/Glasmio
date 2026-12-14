@@ -232,7 +232,7 @@ class NavigationDropShadowRenderer(
             }.asAndroidPath()
         }
         val bodyExtent = (shape as? NavigationGlassOutlineShape)?.bodyDimension(size, scope)
-            ?: ((shape as? NavigationGlassUnionShape)?.minimumDimension ?: size.minDimension) / scope.density
+            ?: (shape.navigationOpticalDimension ?: size.minDimension) / scope.density
         val profile = profileOverride ?: if (useNativeShader) navigationNativeShadowProfile(bodyExtent, nativeMaterial) else null
         val radiusPoints = profile?.radius ?: shadowRadius.value
         activeAlpha = if (profile != null) profile.opacity * 0.3f else shadowAlpha

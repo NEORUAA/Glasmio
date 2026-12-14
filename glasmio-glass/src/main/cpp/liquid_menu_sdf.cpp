@@ -409,6 +409,46 @@ inline void sample4(const FieldLanes<Float4> &incoming, const FieldLanes<Float4>
 }
 #endif
 
+template <int Channels, typename SampleAt>
+inline void blurChannels(float *output, int first, const float *weights, int radius, SampleAt sampleAt) {
+    const float *center = sampleAt(0) + first;
+    float sums[Channels];
+    for (int channel = 0; channel < Channels; ++channel)
+        sums[channel] = center[channel] * weights[0];
+    for (int offset = 1; offset <= radius; ++offset) {
+        const float *before = sampleAt(-offset) + first;
+        const float *after = sampleAt(offset) + first;
+        for (int channel = 0; channel < Channels; ++channel)
+            sums[channel] += (before[channel] + after[channel]) * weights[offset];
+    }
+    std::copy_n(sums, Channels, output + first);
+}
+
+template <typename SampleAt>
+inline void blurRow(float *output, int width, const float *weights, int radius, SampleAt sampleAt) {
+    int column = 0;
+#if defined(__aarch64__)
+    for (; column + 4 <= width; column += 4) {
+        const int first = column * 3;
+        auto sums = vld1q_f32_x3(sampleAt(0) + first);
+        for (auto &sum : sums.val) sum = vmulq_n_f32(sum, weights[0]);
+        for (int offset = 1; offset <= radius; ++offset) {
+            const auto before = vld1q_f32_x3(sampleAt(-offset) + first);
+            const auto after = vld1q_f32_x3(sampleAt(offset) + first);
+            for (int group = 0; group < 3; ++group)
+                sums.val[group] = vaddq_f32(sums.val[group],
+                    vmulq_n_f32(vaddq_f32(before.val[group], after.val[group]), weights[offset]));
+        }
+        vst1q_f32_x3(output + first, sums);
+    }
+#else
+    for (; column + 4 <= width; column += 4)
+        blurChannels<12>(output, column * 3, weights, radius, sampleAt);
+#endif
+    for (; column < width; ++column)
+        blurChannels<3>(output, column * 3, weights, radius, sampleAt);
+}
+
 Sample sample(const RoundedField &incoming, const RoundedField &outgoing, bool hasOutgoing, float smoothing,
               float x, float y) {
     const float a = incoming.distance(x, y);
@@ -427,6 +467,7 @@ Sample sample(const RoundedField &incoming, const RoundedField &outgoing, bool h
 }
 struct Scratch {
     std::vector<float> raw, horizontal;
+    std::vector<const float *> rows;
     std::vector<float> contactEdges, contactColumns;
 };
 thread_local Scratch scratch;
@@ -458,19 +499,23 @@ extern "C" void liquid_menu_sdf_build(const float *geometry, float originX, floa
     const bool hasOutgoing = geometry[13] != 0.0f;
     const float smoothing = std::max(geometry[12], 0.0f);
     const int paddedWidth = width + 2 * radius, paddedHeight = height + 2 * radius;
-    const size_t rawSize = static_cast<size_t>(paddedWidth) * paddedHeight * 3;
-    const size_t horizontalSize = static_cast<size_t>(width) * paddedHeight * 3;
+    const int window = 2 * radius + 1;
+    const size_t rawSize = static_cast<size_t>(paddedWidth) * 3;
+    const size_t rowSize = static_cast<size_t>(width) * 3;
+    const size_t horizontalSize = rowSize * window;
     if (scratch.raw.size() < rawSize)
         scratch.raw.resize(rawSize);
     if (scratch.horizontal.size() < horizontalSize)
         scratch.horizontal.resize(horizontalSize);
+    if (scratch.rows.size() < static_cast<size_t>(paddedHeight))
+        scratch.rows.resize(paddedHeight);
     float *raw = scratch.raw.data();
-    float *horizontal = scratch.horizontal.data();
+    const float **rows = scratch.rows.data();
 #if defined(__aarch64__) || defined(__SSE2__)
     const auto incoming4 = fieldBroadcast(incoming), outgoing4 = fieldBroadcast(outgoing);
 #endif
-    for (int row = 0; row < paddedHeight; row++) {
-        const float y = originY + (row - radius) * step;
+    for (int inputRow = 0; inputRow < paddedHeight; inputRow++) {
+        const float y = originY + (inputRow - radius) * step;
         int column = 0;
 #if defined(__aarch64__) || defined(__SSE2__)
         for (; column + 4 <= paddedWidth; column += 4) {
@@ -478,94 +523,31 @@ extern "C" void liquid_menu_sdf_build(const float *geometry, float originX, floa
                 originX + (column + 1 - radius) * step,
                 originX + (column + 2 - radius) * step,
                 originX + (column + 3 - radius) * step};
-            sample4(incoming4, outgoing4, hasOutgoing, smoothing, load4(xs), Lanes<Float4>::dup(y),
-                    raw + (static_cast<size_t>(row) * paddedWidth + column) * 3);
+            sample4(incoming4, outgoing4, hasOutgoing, smoothing, load4(xs), Lanes<Float4>::dup(y), raw + column * 3);
         }
 #endif
         for (; column < paddedWidth; column++) {
             const Sample s =
                 sample(incoming, outgoing, hasOutgoing, smoothing, originX + (column - radius) * step, y);
-            const size_t output = (static_cast<size_t>(row) * paddedWidth + column) * 3;
+            const size_t output = static_cast<size_t>(column) * 3;
             raw[output] = s.distance;
             raw[output + 1] = s.nx;
             raw[output + 2] = s.ny;
         }
-    }
-    for (int row = 0; row < paddedHeight; row++) {
-        const float *source = raw + (static_cast<size_t>(row) * paddedWidth + radius) * 3;
-        float *output = horizontal + static_cast<size_t>(row) * width * 3;
-        int channel = 0;
-#if defined(__aarch64__) || defined(__SSE2__)
-        // Four independent channel sums preserve every tap's Float32 operation order.
-        // Keep field channels interleaved, including partial four-pixel groups.
-        for (; channel + 4 <= width * 3; channel += 4) {
-            using L = Lanes<Float4>;
-            Float4 value = L::mul(load4(source + channel), L::dup(weights[0]));
-            for (int offset = 1; offset <= radius; offset++) {
-                const Float4 left = load4(source + channel - offset * 3);
-                const Float4 right = load4(source + channel + offset * 3);
-                value = L::add(value, L::mul(L::add(left, right), L::dup(weights[offset])));
-            }
-            store4(output + channel, value);
-        }
-#endif
-        for (; channel < width * 3; channel++) {
-            float value = source[channel] * weights[0];
-            for (int offset = 1; offset <= radius; offset++)
-                value += (source[channel - offset * 3] + source[channel + offset * 3]) * weights[offset];
-            output[channel] = value;
-        }
-    }
-    for (int row = 0; row < height; row++) {
-        int column = 0;
-#if defined(__SSE2__)
-        // After the horizontal pass the raw halo is dead. Reuse its first row for
-        // interleaved vertical sums, keeping SSE loads contiguous and taps in order.
-        const float *source = horizontal + static_cast<size_t>(row + radius) * width * 3;
-        int channel = 0;
-        for (; channel + 4 <= width * 3; channel += 4) {
-            using L = Lanes<Float4>;
-            Float4 value = L::mul(load4(source + channel), L::dup(weights[0]));
-            for (int offset = 1; offset <= radius; ++offset) {
-                const Float4 above = load4(source + channel - offset * width * 3);
-                const Float4 below = load4(source + channel + offset * width * 3);
-                value = L::add(value, L::mul(L::add(above, below), L::dup(weights[offset])));
-            }
-            store4(raw + channel, value);
-        }
-        for (; channel < width * 3; ++channel) {
-            float value = source[channel] * weights[0];
-            for (int offset = 1; offset <= radius; ++offset)
-                value += (source[channel - offset * width * 3] + source[channel + offset * width * 3]) * weights[offset];
-            raw[channel] = value;
-        }
-        for (; column < width; ++column) {
-            const float nx = raw[column * 3 + 1], ny = raw[column * 3 + 2];
-            const float length = std::sqrt(nx * nx + ny * ny);
-            const size_t output = (static_cast<size_t>(row) * width + column) * 4;
-            rgba[output] = raw[column * 3];
-            rgba[output + 1] = length > 0.000001f ? nx / length : 0.0f;
-            rgba[output + 2] = length > 0.000001f ? ny / length : 0.0f;
-            rgba[output + 3] = 1.0f;
-        }
-#endif
+        float *filtered = scratch.horizontal.data() + (inputRow % window) * rowSize;
+        rows[inputRow] = filtered;
+        blurRow(filtered, width, weights, radius, [&](int offset) { return raw + (radius + offset) * 3; });
+        if (inputRow < 2 * radius) continue;
+        const int row = inputRow - 2 * radius;
+        const auto *centerRow = rows + inputRow - radius;
+        blurRow(raw, width, weights, radius, [&](int offset) { return centerRow[offset]; });
+        column = 0;
 #if defined(__aarch64__)
         // Resolve four pixels together with exact square roots and division, not
         // reciprocal estimates. This matches the portable normal at every lane.
         for (; column + 4 <= width; column += 4) {
-            const size_t center = (static_cast<size_t>(row + radius) * width + column) * 3;
-            const float32x4x3_t values = vld3q_f32(horizontal + center);
-            float32x4_t d = vmulq_n_f32(values.val[0], weights[0]);
-            float32x4_t nx = vmulq_n_f32(values.val[1], weights[0]);
-            float32x4_t ny = vmulq_n_f32(values.val[2], weights[0]);
-            for (int offset = 1; offset <= radius; offset++) {
-                const float32x4x3_t above = vld3q_f32(horizontal + center - offset * width * 3);
-                const float32x4x3_t below = vld3q_f32(horizontal + center + offset * width * 3);
-                const float weight = weights[offset];
-                d = vaddq_f32(d, vmulq_n_f32(vaddq_f32(above.val[0], below.val[0]), weight));
-                nx = vaddq_f32(nx, vmulq_n_f32(vaddq_f32(above.val[1], below.val[1]), weight));
-                ny = vaddq_f32(ny, vmulq_n_f32(vaddq_f32(above.val[2], below.val[2]), weight));
-            }
+            const auto values = vld3q_f32(raw + column * 3);
+            const Float4 d = values.val[0], nx = values.val[1], ny = values.val[2];
             const float32x4_t length = vsqrtq_f32(vaddq_f32(vmulq_f32(nx, nx), vmulq_f32(ny, ny)));
             const uint32x4_t valid = vcgtq_f32(length, vdupq_n_f32(0.000001f));
             const float32x4_t safeLength = vbslq_f32(valid, length, vdupq_n_f32(1.0f));
@@ -575,19 +557,10 @@ extern "C" void liquid_menu_sdf_build(const float *geometry, float originX, floa
         }
 #endif
         for (; column < width; column++) {
-            const size_t center = (static_cast<size_t>(row + radius) * width + column) * 3;
-            float d = horizontal[center] * weights[0], nx = horizontal[center + 1] * weights[0],
-                  ny = horizontal[center + 2] * weights[0];
-            for (int offset = 1; offset <= radius; offset++) {
-                const size_t above = center - offset * width * 3, below = center + offset * width * 3;
-                const float weight = weights[offset];
-                d += (horizontal[above] + horizontal[below]) * weight;
-                nx += (horizontal[above + 1] + horizontal[below + 1]) * weight;
-                ny += (horizontal[above + 2] + horizontal[below + 2]) * weight;
-            }
+            const float nx = raw[column * 3 + 1], ny = raw[column * 3 + 2];
             const float length = std::sqrt(nx * nx + ny * ny);
             const size_t output = (static_cast<size_t>(row) * width + column) * 4;
-            rgba[output] = d;
+            rgba[output] = raw[column * 3];
             rgba[output + 1] = length > 0.000001f ? nx / length : 0.0f;
             rgba[output + 2] = length > 0.000001f ? ny / length : 0.0f;
             rgba[output + 3] = 1.0f;
@@ -625,6 +598,7 @@ extern "C" void liquid_menu_contact_field_build(const float *edges, int edgeFloa
         const int right = std::min(gridIndex(std::ceil(static_cast<double>((maximumX + reach - originX) / step))), width - 1);
         const int top = std::max(gridIndex(std::floor(static_cast<double>((minimumY - reach - originY) / step))), 0);
         const int bottom = std::min(gridIndex(std::ceil(static_cast<double>((maximumY + reach - originY) / step))), height - 1);
+        if (left > right || top > bottom) continue;
         for (int x = left; x <= right; x++) {
             const float pointX = originX + x * step;
             const float outsideX = javaMax(javaMax(minimumX - pointX, pointX - maximumX), 0.0f);
@@ -639,7 +613,33 @@ extern "C" void liquid_menu_contact_field_build(const float *edges, int edgeFloa
             const float py = pointY - ay;
             const float yProjection = py * dy;
             const size_t row = static_cast<size_t>(y) * width * 4;
-            for (int x = left; x <= right; x++) {
+            int x = left;
+#if defined(__aarch64__)
+            for (; x <= right - 3; x += 4) {
+                float *target = rgba + row + static_cast<size_t>(x) * 4;
+                auto previous = vld4q_f32(target);
+                const Float4 bound = vaddq_f32(load4(outsideXSquared + x), vdupq_n_f32(outsideYSquared));
+                const auto outside = vcgeq_f32(bound, previous.val[0]);
+                if (all4(outside)) continue;
+                const Float4 projection = vaddq_f32(load4(xProjection + x), vdupq_n_f32(yProjection));
+                const Float4 fraction = FieldLanes<Float4>::saturateLanes(vmulq_n_f32(projection, inverseLengthSquared));
+                const Float4 nx = vsubq_f32(load4(xOffset + x), vmulq_n_f32(fraction, dx));
+                const Float4 ny = vsubq_f32(vdupq_n_f32(py), vmulq_n_f32(fraction, dy));
+                const Float4 squared = vaddq_f32(vmulq_f32(nx, nx), vmulq_f32(ny, ny));
+                const auto keep = vorrq_u32(outside, vcgeq_f32(squared, previous.val[0]));
+                if (all4(keep)) continue;
+                const Float4 normalX = vdupq_n_f32(edges[edge + 4]), normalY = vdupq_n_f32(edges[edge + 5]);
+                const Float4 dot = vaddq_f32(vmulq_f32(nx, normalX), vmulq_f32(ny, normalY));
+                const Float4 direction = vbslq_f32(vcgezq_f32(dot), vdupq_n_f32(1.0f), vdupq_n_f32(-1.0f));
+                const auto valid = vcgtq_f32(squared, vdupq_n_f32(0.00000001f));
+                previous.val[0] = vbslq_f32(keep, previous.val[0], squared);
+                previous.val[1] = vbslq_f32(keep, previous.val[1], vbslq_f32(valid, vmulq_f32(nx, direction), normalX));
+                previous.val[2] = vbslq_f32(keep, previous.val[2], vbslq_f32(valid, vmulq_f32(ny, direction), normalY));
+                previous.val[3] = vbslq_f32(keep, previous.val[3], direction);
+                vst4q_f32(target, previous);
+            }
+#endif
+            for (; x <= right; x++) {
                 const size_t output = row + static_cast<size_t>(x) * 4;
                 if (outsideXSquared[x] + outsideYSquared >= rgba[output]) continue;
                 const float t = saturate((xProjection[x] + yProjection) * inverseLengthSquared);
@@ -752,6 +752,7 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_neoruaa_glasmio_glass_LiquidMen
                                                                                                  jobject) {
     std::vector<float>().swap(scratch.raw);
     std::vector<float>().swap(scratch.horizontal);
+    std::vector<const float *>().swap(scratch.rows);
     std::vector<float>().swap(scratch.contactEdges);
     std::vector<float>().swap(scratch.contactColumns);
 }
