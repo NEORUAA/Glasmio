@@ -1,10 +1,25 @@
 package io.github.neoruaa.glasmio.ui
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.Density
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MessageContextMotionTest {
+    @Test fun dismissalOmitsTailLobesThatRoundToEmptyPixelBounds() {
+        val density = Density(3f)
+        val center = Offset(300f, 75f)
+        // Just after the spring crosses zero, only the smaller coordinate retains the radius.
+        val radius = 3.96f * MessageContextMotion.value(MessageContextMotion.Channel.TailSize, 760_300_000L, false)
+        assertTrue(radius > 0f && center.y + radius > center.y)
+        assertNull(reactionLobeBounds(center, radius, density))
+        assertNull(reactionLobeBounds(Offset(center.y, center.x), radius, density))
+        assertNull(reactionLobeBounds(center, 0f, density))
+        assertEquals(23.76f, reactionLobeBounds(center, 3.96f, density)!!.width, .001f)
+    }
+
     @Test fun tapbackPartsKeepTheirNativeIndependentDelaysAndSettleExactly() {
         fun at(channel: MessageContextMotion.Channel, millis: Long) =
             MessageContextMotion.value(channel, millis * 1_000_000, true)

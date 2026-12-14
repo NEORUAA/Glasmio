@@ -255,19 +255,19 @@ private fun reactionGeometry(width: Float, height: Float, x: Float, right: Boole
     )
 }
 
-private fun ReactionGeometry.lobeBounds(density: Density): List<Rect> =
-    listOf(emoji to emojiRadius, medium to mediumRadius, small to smallRadius)
-        .mapNotNull { (center, radius) -> reactionLobeBounds(center, radius, density) }
+private inline fun ReactionGeometry.forEachLobe(density: Density, draw: (Rect) -> Unit) {
+    reactionLobeBounds(emoji, emojiRadius, density)?.let(draw)
+    reactionLobeBounds(medium, mediumRadius, density)?.let(draw)
+    reactionLobeBounds(small, smallRadius, density)?.let(draw)
+}
 
-/**
- * The pixel box of one round lobe, or null when it has no area. Animated radii pass through tiny
- * positive values, which round to an empty box next to large coordinates; like the pill, such a
- * lobe is left out, since [NavigationGlassUnionShape] rejects empty capsules.
- */
+/** A positive animated radius can still round to an empty pixel box far from the origin. */
 internal fun reactionLobeBounds(center: Offset, radius: Float, density: Density): Rect? = with(density) {
     if (radius <= 0f) return null
-    Rect((center.x - radius).dp.toPx(), (center.y - radius).dp.toPx(), (center.x + radius).dp.toPx(), (center.y + radius).dp.toPx())
-        .takeIf { it.width > 0f && it.height > 0f }
+    Rect(
+        (center.x - radius).dp.toPx(), (center.y - radius).dp.toPx(),
+        (center.x + radius).dp.toPx(), (center.y + radius).dp.toPx(),
+    ).takeIf { it.width > 0f && it.height > 0f }
 }
 
 private fun reactionMaterialShape(geometry: ReactionGeometry, bridges: ReactionBridgeBuilder, density: Density, pillHeight: Float): Shape = with(density) {
@@ -275,7 +275,7 @@ private fun reactionMaterialShape(geometry: ReactionGeometry, bridges: ReactionB
     val capsules = buildList {
         val pill = geometry.pill.pixels()
         if (pill.width > 0f && pill.height > 0f) add(LiquidContactCapsule(pill.size, pill))
-        for (bounds in geometry.lobeBounds(density)) add(LiquidContactCapsule(bounds.size, bounds))
+        geometry.forEachLobe(density) { bounds -> add(LiquidContactCapsule(bounds.size, bounds)) }
     }
     NavigationGlassUnionShape(ReactionBalloonShape(geometry, bridges), capsules,
         geometry.smoothness.dp.toPx().coerceAtLeast(0f), pillHeight.dp.toPx())
@@ -301,7 +301,7 @@ private data class ReactionBalloonShape(val geometry: ReactionGeometry, val brid
                 }
             }
         }
-        for (bounds in geometry.lobeBounds(density)) {
+        geometry.forEachLobe(density) { bounds ->
             elements.add(bounds)
             val circle = Path().apply { addOval(bounds) }
             path = Path.combine(PathOperation.Union, path, circle)
