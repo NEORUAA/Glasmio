@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -23,6 +24,28 @@ import kotlin.math.roundToInt
 
 @RunWith(AndroidJUnit4::class)
 class MessageBubbleRenderingTest {
+
+    @Test fun tapbackBridgeUnionPreservesThePillAndLobes() {
+        val outline = Path().apply { addOval(Rect(0f, 0f, 64f, 64f)) }
+        val lobe = Path().apply { addOval(Rect(24f, 58f, 40f, 74f)) }
+        assertTrue(outline.unionReactionContour(lobe))
+        val before = outline.asAndroidPath().approximate(.1f)
+        // A nearly flat curve with a distant control point triggers a failed union on
+        // Android 17. Other Skia versions may resolve the intersections successfully.
+        val bridge = Path().apply {
+            moveTo(24f, 58f)
+            quadraticTo(1e11f, 65f, 32f, 80f)
+            lineTo(40f, 58f)
+            close()
+        }
+        if (!outline.unionReactionContour(bridge)) {
+            assertTrue(before.contentEquals(outline.asAndroidPath().approximate(.1f)))
+            val tail = Path().apply { addOval(Rect(30f, 78f, 34f, 82f)) }
+            assertTrue(outline.unionReactionContour(tail))
+            assertEquals(82f, outline.getBounds().bottom, .01f)
+        }
+        assertTrue(outline.getBounds().height >= 74f)
+    }
 
     @Test fun everyNativeTapbackDecodesAsAnAnimatedImageAtItsOriginalResolution() {
         val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources

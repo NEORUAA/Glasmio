@@ -283,6 +283,10 @@ private fun reactionMaterialShape(geometry: ReactionGeometry, bridges: ReactionB
 
 private val ReactionPillShape = ContinuousRoundedRectangle(50)
 
+// Skia can reject a union even for nonempty animated contours. In-place op
+// preserves the previous outline on failure, including all completed lobes.
+internal fun Path.unionReactionContour(contour: Path): Boolean = op(this, contour, PathOperation.Union)
+
 private data class ReactionBalloonShape(val geometry: ReactionGeometry, val bridges: ReactionBridgeBuilder) : Shape {
     private var cachedDensity = Float.NaN
     private var cachedOutline: Outline? = null
@@ -292,7 +296,7 @@ private data class ReactionBalloonShape(val geometry: ReactionGeometry, val brid
         val pill = geometry.pill.pixels()
         val elements = ArrayList<Rect>(4)
         if (pill.width > 0f && pill.height > 0f) elements.add(pill)
-        var path = Path().apply {
+        val path = Path().apply {
             if (pill.width > 0f && pill.height > 0f) {
                 when (val outline = ReactionPillShape.createOutline(pill.size, layoutDirection, Density(1f))) {
                     is Outline.Generic -> addPath(outline.path, pill.topLeft)
@@ -302,14 +306,13 @@ private data class ReactionBalloonShape(val geometry: ReactionGeometry, val brid
             }
         }
         geometry.forEachLobe(density) { bounds ->
-            elements.add(bounds)
             val circle = Path().apply { addOval(bounds) }
-            path = Path.combine(PathOperation.Union, path, circle)
+            if (path.unionReactionContour(circle)) elements.add(bounds)
         }
         val smoothness = geometry.smoothness.dp.toPx().coerceAtLeast(0f)
         for (i in elements.indices) for (j in i + 1 until elements.size) {
-            bridges.patch(elements[i], elements[j], smoothness)?.let {
-                path = Path.combine(PathOperation.Union, path, it)
+            bridges.patch(elements[i], elements[j], smoothness)?.let { patch ->
+                path.unionReactionContour(patch)
             }
         }
         Outline.Generic(path).also { cachedDensity = density.density; cachedOutline = it }
