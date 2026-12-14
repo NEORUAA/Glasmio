@@ -98,6 +98,8 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarWithTrailingItem
 import io.github.neoruaa.glasmio.scaffold.GlasmioVerticalScrollBar
 import io.github.neoruaa.glasmio.scaffold.GlasmioListPage
 import io.github.neoruaa.glasmio.scaffold.GlasmioPageBody
+import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
+import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedPage
 import io.github.neoruaa.glasmio.scaffold.GlasmioScaffold
 import io.github.neoruaa.glasmio.icons.GlasmioIconProvider
 import io.github.neoruaa.glasmio.icons.GlasmioIconResolver
@@ -1375,6 +1377,40 @@ class ComponentBehaviorTest {
             }
         } finally {
             increase.performTouchInput { up() }
+        }
+    }
+
+    @Test fun pinnedPagesCanHideAndRestoreTheScrollBarWithoutMovingTheList() {
+        var show by mutableStateOf(false)
+        var nested by mutableStateOf(false)
+        lateinit var list: LazyListState
+        content {
+            list = rememberLazyListState()
+            if (nested) {
+                GlasmioPinnedPage(title = "Items", scrollBarState = list, showScrollBar = show) { padding ->
+                    GlasmioListPage(state = list, contentPadding = padding) {
+                        items(100) { Spacer(Modifier.height(48.dp)) }
+                    }
+                }
+            } else {
+                GlasmioPinnedListPage(title = "Items", listState = list, showScrollBar = show) {
+                    items(100) { Spacer(Modifier.height(48.dp)) }
+                }
+            }
+        }
+        val bar = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        val body = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
+        for (useNestedList in listOf(false, true)) {
+            rule.runOnIdle { nested = useNestedList }
+            bar.assertDoesNotExist()
+            body.performScrollToIndex(if (useNestedList) 50 else 20)
+            bar.assertDoesNotExist()
+            val position = rule.runOnIdle { list.firstVisibleItemIndex.also { assertTrue(it > 0) } }
+            rule.runOnIdle { show = true }
+            bar.assertExists()
+            rule.runOnIdle { show = false }
+            bar.assertDoesNotExist()
+            rule.runOnIdle { assertEquals(position, list.firstVisibleItemIndex) }
         }
     }
 
