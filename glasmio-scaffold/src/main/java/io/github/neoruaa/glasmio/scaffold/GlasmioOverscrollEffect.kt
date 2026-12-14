@@ -2,13 +2,12 @@
 // Copyright 2025, compose-miuix-ui contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Glasmio carries the edge crossing and the unconsumed velocity into the rebound, starting it on
-// the frame that crosses the edge. Springs advance on their first frame, and flings start at release.
+// Glasmio carries the edge crossing and the unconsumed velocity into the rebound.
+// Springs advance on their first frame.
 
 package io.github.neoruaa.glasmio.scaffold
 
 import androidx.compose.foundation.OverscrollEffect
-import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -32,7 +31,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.min
@@ -50,7 +48,6 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
     internal var framePeriodSeconds = 1f / 60f
     private var activeFling: Job? = null
     private var edgeRemainder = Offset.Zero
-    private var releaseClock: ReleaseFrameClock? = null
 
     override val isInProgress: Boolean get() = x.active || y.active
     override val node: DelegatableNode = GlasmioOverscrollNode(this)
@@ -71,7 +68,6 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
         private var raw = 0f
         private val spring = SpringEngine()
         private var job: Job? = null
-        private var reboundAtEdge = false
 
         val active: Boolean get() = abs(offset) > OffsetThreshold
         private val animating: Boolean get() = job?.isActive == true
@@ -91,7 +87,6 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
         fun takeOverSpring() {
             if (animating) raw = sign(offset) * SpringMath.touchDistance(offset, range)
             job?.cancel()
-            reboundAtEdge = false
         }
 
         fun cancel() {
@@ -112,7 +107,6 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
 
         fun release(velocity: Float): Float {
             cancel()
-            reboundAtEdge = false
             if (!active) {
                 reset()
                 return velocity
@@ -122,26 +116,7 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
             return if (returning) velocity / ReleaseScrollRatio else 0f
         }
 
-        /**
-         * Rebounds on the frame a fling crosses the edge. Waiting for the fling to return resumes
-         * through several dispatches and holds the edge for a frame.
-         */
-        fun reboundOnEdgeFrame(remainder: Float, velocity: Float) {
-            if (animating || abs(remainder) <= .5f || sign(remainder) != sign(velocity)) return
-            rebound(remainder, velocity)
-            reboundAtEdge = true
-        }
-
         fun rebound(remainder: Float, velocity: Float) {
-            if (reboundAtEdge) {
-                reboundAtEdge = false
-                // A parent took the velocity after the edge frame: return without it.
-                if (velocity == 0f && animating) {
-                    cancel()
-                    settle(0f)
-                }
-                return
-            }
             if (animating || velocity == 0f) return
             // Compose tolerates up to half a pixel of rounding in a consumed fling step.
             if (abs(remainder) > .5f && sign(remainder) == sign(velocity)) {
@@ -166,14 +141,9 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
         performScroll: (Offset) -> Offset,
     ): Offset {
         if (source != NestedScrollSource.UserInput) {
-            releaseClock?.scrolled = true
             // A snap or a parent may already have reduced the requested distance.
             val consumed = performScroll(delta)
-            if (activeFling != null) {
-                edgeRemainder = delta - consumed
-                y.reboundOnEdgeFrame(edgeRemainder.y, delta.y / framePeriodSeconds)
-                x.reboundOnEdgeFrame(edgeRemainder.x, delta.x / framePeriodSeconds)
-            }
+            if (activeFling != null) edgeRemainder = delta - consumed
             return consumed
         }
         activeFling = null
@@ -194,17 +164,7 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
         try {
             // Nested scrolling and sheets get first use of the velocity. A new drag can
             // take ownership while the parent is still settling.
-            val clock = currentCoroutineContext()[MonotonicFrameClock]
-            val consumed = if (clock == null) performFling(offered) else {
-                val release = ReleaseFrameClock(clock, (framePeriodSeconds * 1e9f).toLong())
-                releaseClock = release
-                try {
-                    withContext(release) { performFling(offered) }
-                } finally {
-                    if (releaseClock === release) releaseClock = null
-                }
-            }
-            val remaining = offered - consumed
+            val remaining = offered - performFling(offered)
             if (activeFling !== owner || !owner.isActive) return
             y.rebound(edgeRemainder.y, remaining.y)
             x.rebound(edgeRemainder.x, remaining.x)
@@ -343,26 +303,3 @@ internal class SpringEngine {
 private const val OffsetThreshold = 1f
 private const val ReleaseScrollRatio = 2.13333f
 private const val PostFlingRatio = 1.53333f
-
-/**
- * Starts a fling's animation one display period before its first frame. The animation otherwise
- * starts on that frame at play time zero and holds the content for the frame after release.
- * Every frame keeps its spacing, so the distance is unchanged.
- */
-private class ReleaseFrameClock(private val clock: MonotonicFrameClock, private val periodNanos: Long) : MonotonicFrameClock {
-    /** Set when the first animation frame scrolls; a parent's settle (a sheet) keeps its own start. */
-    var scrolled = false
-    private var start = Long.MIN_VALUE
-    private var shift = Long.MIN_VALUE
-
-    override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
-        if (start == Long.MIN_VALUE) {
-            start = System.nanoTime()
-            return onFrame(start)
-        }
-        return clock.withFrameNanos {
-            if (shift == Long.MIN_VALUE) shift = if (scrolled) maxOf(0L, start + periodNanos - it) else start - it
-            onFrame(it + shift)
-        }
-    }
-}

@@ -179,6 +179,7 @@ internal fun LiquidGlassDemo(
     val enabled = !appearance.reduceTransparency
     LazyColumn(
         state = listState,
+        flingBehavior = rememberGlasmioFlingBehavior(),
         modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge().consumeWindowInsets(contentPadding),
         contentPadding = glasmioHorizontalContentPadding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(20.dp),

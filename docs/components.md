@@ -273,6 +273,8 @@ Both `GlasmioListPage` and `GlasmioPinnedListPage` display a draggable indicator
 
 Set `showScrollBar = false` on `GlasmioPinnedListPage` or on a `GlasmioPageBody` or `GlasmioPinnedPage` bound to `scrollBarState` to hide the indicator. A nested `GlasmioListPage` sharing that state follows the page's setting. Scrolling and title collapse continue to work.
 
+`GlasmioListPage` and `GlasmioPinnedListPage` advance the Android fling curve on the first frame after release. For a custom `LazyColumn` or `LazyVerticalGrid` inside `GlasmioPageBody`, `GlasmioPinnedPage` or `GlasmioOverscrollHost`, pass `flingBehavior = rememberGlasmioFlingBehavior()` inside the content lambda to use the same timing. Keep the existing `flingBehavior` on lists that snap to items.
+
 The large title collapses on a breakpoint rather than tracking the finger: it expands below `collapseExitBreakpoint` (24 dp by default) and collapses once the list passes `collapseEnterBreakpoint` (56 dp by default), playing one spring between the two states. The gap between the thresholds is hysteresis, so a scroll resting near the boundary cannot retrigger the motion. The top bar material stays continuous and still fades with the scroll offset.
 
 ```kotlin

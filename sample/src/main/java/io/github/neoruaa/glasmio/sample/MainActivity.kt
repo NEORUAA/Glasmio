@@ -904,6 +904,7 @@ private fun SampleLargeTitle(title: String, collapse: State<Float>) {
 private fun DemoList(layout: SamplePageLayout, content: LazyListScope.() -> Unit) {
     LazyColumn(
         state = layout.listState,
+        flingBehavior = rememberGlasmioFlingBehavior(),
         modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge()
             .consumeWindowInsets(layout.padding),
         contentPadding = glasmioHorizontalContentPadding(layout.padding),
@@ -1612,6 +1613,7 @@ private fun ListDemo(bottomPadding: Dp) {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(150.dp),
                     state = gridState,
+                    flingBehavior = rememberGlasmioFlingBehavior(),
                     modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge()
                         .testTag("lists-demo-grid")
                         .consumeWindowInsets(padding),
@@ -1629,6 +1631,7 @@ private fun ListDemo(bottomPadding: Dp) {
             } else {
                 LazyColumn(
                     state = listState,
+                    flingBehavior = rememberGlasmioFlingBehavior(),
                     modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge()
                         .consumeWindowInsets(padding),
                     contentPadding = glasmioHorizontalContentPadding(padding),
@@ -1865,6 +1868,7 @@ private fun SearchResults(query: String, padding: PaddingValues, onOpen: (String
         }
     }
     LazyColumn(
+        flingBehavior = rememberGlasmioFlingBehavior(),
         modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge()
             .consumeWindowInsets(padding),
         contentPadding = glasmioHorizontalContentPadding(padding),

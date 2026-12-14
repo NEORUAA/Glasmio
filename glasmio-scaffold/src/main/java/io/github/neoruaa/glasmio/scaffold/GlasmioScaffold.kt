@@ -161,6 +161,7 @@ fun GlasmioListPage(
             LazyColumn(
                 modifier = Modifier.fillMaxSize().consumeWindowInsets(contentPadding),
                 state = state,
+                flingBehavior = rememberGlasmioFlingBehavior(),
                 contentPadding = contentPadding,
                 content = content,
             )
