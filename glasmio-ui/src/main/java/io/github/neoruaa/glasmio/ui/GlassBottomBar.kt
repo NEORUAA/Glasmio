@@ -1023,7 +1023,7 @@ fun <T> GlasmioNavigationBar(
                     .then(if (compactMode) Modifier.clearAndSetSemantics {} else Modifier)
                     .padding(horizontal = NavigationBarContentInset)
                     .navigationContentPadding { NavigationBarContentInset }
-                    .clip(Capsule()),
+                    .clip(ConvexCapsule),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -1290,7 +1290,7 @@ private fun <T> FullTabContent(
                             compactProgress = compactProgress,
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .clip(Capsule())
+                                .clip(ConvexCapsule)
                                 .graphicsLayer {
                                     this.alpha = if (selected && hideSelectedItem) 0f else alpha()
                                     val contentScale = scale()

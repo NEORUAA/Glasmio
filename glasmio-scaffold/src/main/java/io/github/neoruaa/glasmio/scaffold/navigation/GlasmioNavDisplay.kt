@@ -42,6 +42,7 @@ import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
 import io.github.neoruaa.glasmio.glass.navigationGlassDropShadow
+import io.github.neoruaa.glasmio.glass.SkiaConvexShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -812,7 +813,7 @@ fun <T : Any> GlasmioNavDisplay(
 
                 val hasMovingPageEdge = isTopScene && motion.operation != GlasmioNavigationOperation.Tab
                 val roundedModifier = if (transitionEffects.enableCornerClip && hasMovingPageEdge) {
-                    Modifier.clip(windowShape)
+                    Modifier.clip(SkiaConvexShape(windowShape))
                 } else {
                     Modifier
                 }

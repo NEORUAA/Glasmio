@@ -4,6 +4,7 @@ import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.icons.*
 
 import androidx.annotation.Keep
+import androidx.collection.LruCache
 import java.nio.ByteBuffer
 
 /** Native numerical fast path; local JVM tests retain the identical Kotlin reference. */
@@ -43,15 +44,37 @@ object LiquidMenuNativeField {
     fun buildNavigationPath(geometry: FloatArray, path: android.graphics.Path): Boolean {
         if (!available) return false
         synchronized(this) {
-            var count = buildNavigationPathNative(geometry, navigationContours)
+            if (geometry.size != 14) return false
+            val key = NavigationGeometry(geometry.copyOf())
+            navigationPaths[key]?.let { contours ->
+                appendContours(path, contours, contours.size)
+                return true
+            }
+            var count = buildNavigationPathNative(key.values, navigationContours)
             if (count < 0) {
                 navigationContours = FloatArray(-count)
-                count = buildNavigationPathNative(geometry, navigationContours)
+                count = buildNavigationPathNative(key.values, navigationContours)
             }
             if (count <= 0) return false
+            if (count <= MaximumNavigationPathFloats - key.values.size) {
+                navigationPaths.put(key, navigationContours.copyOf(count))
+            }
             appendContours(path, navigationContours, count)
             return true
         }
+    }
+
+    private class NavigationGeometry(val values: FloatArray) {
+        private val hash = values.contentHashCode()
+        override fun hashCode() = hash
+        override fun equals(other: Any?) = other is NavigationGeometry && values.contentEquals(other.values)
+    }
+
+    // A repeated spring sample has the same contour. Bound the combined geometry and vertex
+    // payload even when a large contour replaces several smaller paths.
+    private const val MaximumNavigationPathFloats = 1024 * 1024 / Float.SIZE_BYTES
+    private val navigationPaths = object : LruCache<NavigationGeometry, FloatArray>(MaximumNavigationPathFloats) {
+        override fun sizeOf(key: NavigationGeometry, value: FloatArray) = key.values.size + value.size
     }
 
     private fun appendContours(path: android.graphics.Path, contours: FloatArray, count: Int) {

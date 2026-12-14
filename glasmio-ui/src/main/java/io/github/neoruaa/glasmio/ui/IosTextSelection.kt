@@ -1,5 +1,6 @@
 package io.github.neoruaa.glasmio.ui
 
+import io.github.neoruaa.glasmio.glass.SkiaConvexShape
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -216,7 +217,7 @@ fun GlasmioTextSelectionMenu(
                 primaryActions.forEachIndexed { index, action ->
                     if (index > 0) Box(Modifier.width(1.dp).height(18.dp).background(colors.content.copy(alpha = 0.18f)))
                     Box(
-                        Modifier.height(44.dp).clip(ContinuousRoundedRectangle(20.dp)).menuSelection(action.checked)
+                        Modifier.height(44.dp).clip(SkiaConvexShape(ContinuousRoundedRectangle(20.dp))).menuSelection(action.checked)
                             .clickable(enabled = expanded && action.enabled, interactionSource = null, indication = null, role = Role.Button, onClick = action.onClick)
                             .padding(start = if (index > 0) 16.dp else 0.dp, end = if (additionalItems.isNotEmpty() || index < primaryActions.lastIndex) 16.dp else 0.dp),
                         contentAlignment = Alignment.Center,
@@ -229,7 +230,7 @@ fun GlasmioTextSelectionMenu(
                 }
                 if (additionalItems.isNotEmpty()) {
                     Box(
-                        Modifier.size(36.dp).clip(ContinuousRoundedRectangle(18.dp))
+                        Modifier.size(36.dp).clip(SkiaConvexShape(ContinuousRoundedRectangle(18.dp)))
                             .background(if (colors.isDark) Color(0xFF373737) else Color(0xFFEDEDED))
                             .clickable(enabled = expanded, interactionSource = null, indication = null, role = Role.Button) {
                                 editingHost?.menuOwnsFocus = true
@@ -289,7 +290,7 @@ private fun TextSelectionQuickActions(actions: List<GlasmioCascadingMenuItem>, o
             val highlight = remember(scope) { InteractiveHighlight(scope) }
             val shape = ContinuousRoundedRectangle(20.dp)
             Column(
-                Modifier.weight(1f).height(56.dp).clip(shape).menuSelection(action.checked)
+                Modifier.weight(1f).height(56.dp).clip(SkiaConvexShape(shape)).menuSelection(action.checked)
                     .background(Color.Black.copy(alpha = 0.15f * highlight.pressProgress), shape)
                     .clickable(enabled = action.enabled, interactionSource = null, indication = null, role = Role.Button) { onClick(action) }
                     .then(if (action.enabled) highlight.gestureModifier else Modifier)

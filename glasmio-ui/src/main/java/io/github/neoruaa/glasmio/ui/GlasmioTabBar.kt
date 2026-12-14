@@ -379,7 +379,7 @@ fun <T> GlasmioTabBar(
         @Composable
         fun RowScope.Labels(interactive: Boolean) {
             if (onSidebarToggle != null) Box(
-                Modifier.weight(sidebarWidthPx).fillMaxHeight().clip(Capsule())
+                Modifier.weight(sidebarWidthPx).fillMaxHeight().clip(ConvexCapsule)
                     .then(if (interactive && isInteractive) Modifier
                         .semantics { contentDescription = sidebarToggleLabel }
                         .clickable(interactionSource = null, indication = null, role = Role.Button,
@@ -393,7 +393,7 @@ fun <T> GlasmioTabBar(
             tabs.forEachIndexed { index, item ->
                 val selected = index == selectedIndex
                 Box(
-                    Modifier.weight(widthsPx[index]).fillMaxHeight().clip(Capsule())
+                    Modifier.weight(widthsPx[index]).fillMaxHeight().clip(ConvexCapsule)
                         .then(if (interactive) Modifier else Modifier.graphicsLayer {
                             val scale = 1f + .16f * animation.pressProgress
                             scaleX = scale
@@ -425,7 +425,7 @@ fun <T> GlasmioTabBar(
             }
         }
         Row(Modifier.fillMaxSize()
-            .padding(GlasmioTabBarDefaults.ContentPadding).clip(Capsule())
+            .padding(GlasmioTabBarDefaults.ContentPadding).clip(ConvexCapsule)
             .then(panelTransform)) { Labels(interactive = true) }
 
         if (selectedIndex >= 0 && appearance.usesRefraction) Row(

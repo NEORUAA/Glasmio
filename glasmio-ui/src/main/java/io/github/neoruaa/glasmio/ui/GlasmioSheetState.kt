@@ -91,6 +91,10 @@ class GlasmioSheetState(
         private set
     var isAnimationRunning by mutableStateOf(false)
         private set
+    /** Only a downward settle between visible detents resizes through the overshoot. */
+    internal var settlingToMedium by mutableStateOf(false)
+        private set
+    internal var displayFrameNanos = 16_666_667L
     /**
      * A presentation controller translates the chosen platter without traversing other detents.
      * A finished dismissal retains this value until the presenter removes its window.
@@ -224,6 +228,7 @@ class GlasmioSheetState(
         animationJob?.cancel()
         animationJob = null
         isAnimationRunning = false
+        settlingToMedium = false
         isDragging = true
         controllerDetent = null
         controllerDimmingActive = false
@@ -356,11 +361,25 @@ class GlasmioSheetState(
             (value != GlasmioSheetValue.Large || anchors?.medium == null)
         isAnimationRunning = true
         requestedDetent = value
+        val destination = requireNotNull(anchors).offsetOf(targetValue)
+        settlingToMedium = !presentationMotion && targetValue == GlasmioSheetValue.Medium &&
+            !rubberBandsAtRestingDetent && offset < destination
         expandedForKeyboard = keyboardExpansion
         velocity = initialVelocity
-        if (releaseNudge && velocity != 0f && offset == requireNotNull(anchors).offsetOf(value)) {
-            // HyperAnimator disambiguates a zero-distance release by one millisecond of motion.
-            offset += velocity * 0.001f
+        val motionDurationScale = coroutineContext[MotionDurationScale]
+        if (releaseNudge && velocity != 0f) {
+            if (offset == destination) {
+                // HyperAnimator disambiguates a zero-distance release by one millisecond of motion.
+                offset += velocity * 0.001f
+            } else {
+                // Start at the first spring sample, preserving both position and velocity.
+                val scale = motionDurationScale?.scaleFactor ?: 1f
+                val time = if (scale > 0f) (displayFrameNanos / scale).toLong() else 0L
+                val spring = IosSheetMotion.springSpec(highSpeed)
+                val start = offset
+                offset = spring.getValueFromNanos(time, start, destination, initialVelocity)
+                velocity = spring.getVelocityFromNanos(time, start, destination, initialVelocity)
+            }
         }
         if (presentationMotion) {
             controllerDetent = restingDetent ?: visibleRestingDetent()
@@ -375,7 +394,6 @@ class GlasmioSheetState(
             controllerDimmingVelocity = 0f
         }
         val dimmingTarget = if (value == GlasmioSheetValue.Hidden) 0f else 1f
-        val motionDurationScale = coroutineContext[MotionDurationScale]
         try {
             do {
                 val revision = anchorsRevision
@@ -424,6 +442,7 @@ class GlasmioSheetState(
         } finally {
             if (token == generation) {
                 isAnimationRunning = false
+                settlingToMedium = false
                 rubberBandsAtRestingDetent = false
                 animationJob = null
             }

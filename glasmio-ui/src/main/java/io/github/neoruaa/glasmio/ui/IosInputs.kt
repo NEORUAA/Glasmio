@@ -42,7 +42,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.kyant.shapes.Capsule
 import kotlinx.coroutines.flow.first
 
 
@@ -152,7 +151,7 @@ fun GlasmioStepper(
         Modifier.offset(x = if (LocalOptionTrailing.current) 2.dp else 0.dp).then(modifier)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .height(32.dp)
-            .clip(Capsule())
+            .clip(ConvexCapsule)
             .background(fill)
             .drawWithContent {
                 drawContent()

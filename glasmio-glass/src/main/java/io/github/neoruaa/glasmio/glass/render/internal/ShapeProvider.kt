@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import io.github.neoruaa.glasmio.glass.createSkiaConvexOutline
 
 @Immutable
 internal class ShapeProvider(val shapeBlock: () -> Shape) {
@@ -24,6 +25,7 @@ internal class ShapeProvider(val shapeBlock: () -> Shape) {
     private var _size: Size = Size.Unspecified
     private var _layoutDirection: LayoutDirection? = null
     private var _density: Float? = null
+    private var _fontScale: Float? = null
 
     val innerShape
         get() = shapeBlock()
@@ -40,11 +42,14 @@ internal class ShapeProvider(val shapeBlock: () -> Shape) {
                 _shape = shape
                 _outline = null
             }
-            if (_outline == null || _size != size || _layoutDirection != layoutDirection || _density != density.density) {
+            if (_outline == null || _size != size || _layoutDirection != layoutDirection ||
+                _density != density.density || _fontScale != density.fontScale
+            ) {
                 _size = size
                 _layoutDirection = layoutDirection
                 _density = density.density
-                _outline = shape.createOutline(size, layoutDirection, density)
+                _fontScale = density.fontScale
+                _outline = shape.createSkiaConvexOutline(size, layoutDirection, density)
             }
 
             return _outline!!

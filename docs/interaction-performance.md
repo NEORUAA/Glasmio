@@ -44,6 +44,14 @@ live capture -> Gaussian H/V -> scene image -> spectral lens output
                                   +--- sampled once --+
 ```
 
+## Path clips and scrolling
+
+`GlasmioCard` and framed groups can retain the clipped content in a bounded offscreen layer while it moves. Sheet materials sample a moving backdrop and use direct clips, as do virtual rows, custom group shapes and oversized groups. Fill-only tracks draw the capsule directly.
+
+For `Capsule` and `RoundedRectangularShape`, Float rounding at tangent junctions can give a convex path a tiny inward turn. `createSkiaConvexOutline` moves those points outward by at most 0.001 px and uses the result only if the platform verifies convexity. The backdrop, foreground clip and highlights share the outline through `ShapeProvider`. Contact and navigation unions keep their original paths.
+
+`LiquidMenuNativeField` caches solved navigation contours for repeated geometry. The LRU budget covers 1 MiB of geometry and vertex data. The scroll hint retargets its spring outside composition. The page rebound uses the unconsumed velocity after nested scrolling has completed, preserving the distances requested by snap flings.
+
 ## Capture and effect ownership
 
 `layerBackdrop(backdrop)` retains independent visible and capture draws, including content that reads `drawContext.graphicsLayer`. The explicit `layerBackdrop(backdrop, reuseContent = true)` overload may record content once and replay that live display list only when the capture uses the default callback **by identity**, its public `GraphicsLayer` has exactly one attached recording owner, and the layer preserves ordinary content drawing. Recheck ownership and properties after recording: a drawing callback can mutate the public layer. Custom captures, shared layers, clipping, transforms, opacity, filters and non-default blending retain direct visible drawing followed by independent capture. Opt in only for content audited to draw identically in both scopes. Preserve ancestor transforms, overflow and destination blending in both paths.
@@ -126,9 +134,11 @@ Explicit `noinline` boundaries on atlas samplers or control-scene functions did 
 
 A header-sized saveLayer for the scroll-edge content fade was evaluated and rejected. Drawing below the band directly rounds once instead of through the 8-bit offscreen, which changes text edges by up to three levels. Restricting continuous-corner card clips to their corner bands replayed content three times without a GPU gain. Neither is part of the implementation; see the [Controls comparison](../.local-research/perf-20261105/README.md).
 
-Three attempts to reduce the button-section cost were rejected. Wrapping cards and grouped lists in offscreen layers to keep their clip masks in layer space ran slower (RenderThread p50 9.5 to 10.9 ms, GPU 14.1 to 15.9 ms) and changed glass inside the cards by one level through the extra 8-bit composite. Rendering header captures through an independent `HardwareRenderer` snapshot differed by up to 40 levels because of its different color mode, was unstable between snapshots and disturbed the main window's RenderNode state. A shared top-strip layer for both header buttons still referenced the page once per consumer and added a layer (RenderThread 8.6 to 9.7 ms). Sharing one sampling and mip chain between the two buttons is also not pixel-identical, because their capture grids diverge from the second mip level.
+Three attempts to reduce the button-section cost were rejected. Wrapping cards and grouped lists in offscreen layers to keep their clip masks in layer space ran slower (RenderThread p50 9.5 to 10.9 ms, GPU 14.1 to 15.9 ms) and changed glass inside the cards by one level through the extra 8-bit composite. That experiment predates the bounded layers, convexity correction and direct capsule fills described under [Path clips and scrolling](#path-clips-and-scrolling). Rendering header captures through an independent `HardwareRenderer` snapshot differed by up to 40 levels because of its different color mode, was unstable between snapshots and disturbed the main window's RenderNode state. A shared top-strip layer for both header buttons still referenced the page once per consumer and added a layer (RenderThread 8.6 to 9.7 ms). Sharing one sampling and mip chain between the two buttons is also not pixel-identical, because their capture grids diverge from the second mip level.
 
 A calibrated five-level Compute13Tap pyramid for progressive blur on opaque page backgrounds was also reverted. Materials return scrolling increased all RenderThread CPU per frame from 15.41 to 17.05 ms and whole cold pipeline creation from 2562 to 2828 ms on the AVD. Fewer samples did not offset the extra atlas/layer passes. The original two-axis Gaussian remains; see the [progressive mip experiment](../.local-research/performance/renderer-20261106/progressive-mip-candidate/RESULTS.md).
+
+Small controls with weak rim blur keep full-rate optical evaluation. In the [MIX Flip 2 comparison](../.local-research/pr-review-22-24/), evaluating these rims at the capture resolution softened high-contrast reflections and gave little additional improvement on the Controls page.
 
 Do not defer all effect invalidation to drawing: `nativeMaterialCompleted` changes the owning layout layer's clip and compositing strategy. A path clip may already be recorded before the draw callback runs, so a draw-time update can leave the first frame using the previous material's clipping.
 

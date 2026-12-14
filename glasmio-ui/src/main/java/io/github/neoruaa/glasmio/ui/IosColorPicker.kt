@@ -79,7 +79,7 @@ data class GlasmioColorPickerLabels(
     val opacity: String = "Opacity",
 )
 
-private val ColorPickerSwatchShape = ContinuousRoundedRectangle(16.dp)
+private val ColorPickerSwatchShape = SkiaConvexShape(ContinuousRoundedRectangle(16.dp))
 
 private val IosColorGrid = listOf(
     listOf(0xFFFEFFFE, 0xFFEBEBEB, 0xFFD6D6D6, 0xFFC2C2C2, 0xFFADADAD, 0xFF999999, 0xFF858585, 0xFF707070, 0xFF5C5C5C, 0xFF474747, 0xFF333333, 0xFF000000),

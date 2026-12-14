@@ -1236,7 +1236,7 @@ fun GlassSurface(
     val glassModifier = if (sharesToolbarSurface) {
         Modifier.graphicsLayer { toolbarMember?.applyPressTransform(this) }
     } else if (sharesContactSurface) {
-        Modifier.graphicsLayer(dragScaleLayerBlock).clip(shape)
+        Modifier.graphicsLayer(dragScaleLayerBlock).clip(SkiaConvexShape(shape))
     } else if (morphing && morphGlassModifier != null) {
         morphGlassModifier
     } else {

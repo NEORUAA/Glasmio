@@ -501,7 +501,11 @@ fun GlasmioBottomSheet(
                     sheetState.skipPartiallyExpanded,
                     measuredContentHeight.takeIf { contentSized && it > 0 }?.toFloat(),
                 ).copy(hidden = heightPx)
-                SideEffect { sheetState.updateAnchors(anchors, density.density, topInset) }
+                SideEffect {
+                    val refreshRate = view.display?.refreshRate?.takeIf { it > 1f } ?: 60f
+                    sheetState.displayFrameNanos = (1_000_000_000.0 / refreshRate).toLong()
+                    sheetState.updateAnchors(anchors, density.density, topInset)
+                }
                 val ready = sheetState.hasAnchors && (!contentSized || measuredContentHeight > 0)
                 LaunchedEffect(visible, sheetState, ready) {
                     if (visible && ready && (!shown || sheetState.targetValue == GlasmioSheetValue.Hidden)) {
@@ -554,10 +558,12 @@ fun GlasmioBottomSheet(
                 }
                 val frame = remember(layout, sheetState, anchors, fixedLayoutTop, canFullyExpand) {
                     derivedStateOf {
+                        val offset = fixedLayoutTop.value ?: if (sheetState.hasAnchors) sheetState.offset else anchors.hidden
                         layout.frame(
-                            fixedLayoutTop.value ?: if (sheetState.hasAnchors) sheetState.offset else anchors.hidden,
+                            offset,
                             restingTop,
                             fullHeightDetentAvailable = canFullyExpand,
+                            settlingToMedium = anchors.medium != null && sheetState.settlingToMedium,
                         )
                     }
                 }

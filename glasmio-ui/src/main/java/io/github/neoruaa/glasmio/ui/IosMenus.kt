@@ -619,7 +619,7 @@ fun GlasmioContextMenu(
                 } else if (morphMotion != null) {
                     // Invisible 1-frame measurement host before LiquidMenuMorphSurface initializes.
                     // Skip backdrop capture and glass shader compilation on this discarded frame.
-                    val contents = Modifier.clip(menuShape).padding(contentInset)
+                    val contents = Modifier.clip(SkiaConvexShape(menuShape)).padding(contentInset)
                         .graphicsLayer { alpha = contentAlpha.coerceIn(0f, 1f) }
                         .then(selection?.modifier ?: Modifier)
                     Column(Modifier.fillMaxSize().then(contents)) {
@@ -646,7 +646,7 @@ fun GlasmioContextMenu(
                         layerBlock = menuLayerBlock,
                     )
                     val contentClip = remember(menuShape, reveal) { reveal?.contentClip(menuShape) ?: menuShape }
-                    val contents = Modifier.clip(contentClip).padding(contentInset)
+                    val contents = Modifier.clip(SkiaConvexShape(contentClip)).padding(contentInset)
                         .then(
                             if (reveal != null) Modifier.wrapContentWidth(androidx.compose.ui.AbsoluteAlignment.Left, unbounded = true)
                                 .width(reveal.contentWidth)

@@ -174,6 +174,25 @@ class SheetMotionTest {
         assertTrue(hidden.visibleTop > layout.containerHeight)
     }
 
+    @Test fun mediumOvershootResizesTheViewportUntilADragTakesOver() = runBlocking(SheetFrameClock()) {
+        val layout = IosSheetLayout(375f, 800f, fullTop = 60f, safeBottom = 0f, density = 1f)
+        val medium = requireNotNull(anchors.medium)
+        val state = GlasmioSheetState(skipPartiallyExpanded = false, initialValue = GlasmioSheetValue.Large)
+        state.updateAnchors(anchors)
+        state.show()
+        val settling = launch(start = CoroutineStart.UNDISPATCHED) {
+            state.animateTo(GlasmioSheetValue.Medium, initialVelocity = 2000f)
+        }
+        while (settling.isActive && state.offset <= medium) yield()
+        assertTrue(state.offset > medium && state.settlingToMedium)
+        val frame = layout.frame(state.offset, medium, settlingToMedium = state.settlingToMedium)
+        assertEquals(layout.containerHeight - frame.bottomInset, frame.visibleTop + frame.visibleHeight, .001f)
+        assertTrue(frame.naturalHeight < layout.containerHeight - medium)
+        state.beginDrag()
+        settling.join()
+        assertFalse(state.settlingToMedium)
+    }
+
     @Test fun tabletPageWidthAndBottomEdgeAgreeWithNativeLandscapeFrames() {
         val layout = IosSheetLayout.page(
             width = 2316f, height = 1512f, safeTop = 20f, safeLeft = 0f, safeBottom = 40f,
@@ -363,6 +382,24 @@ class SheetMotionTest {
         release.join()
         assertEquals(60f, state.offset, 0f)
         assertEquals(GlasmioSheetValue.Large, state.currentValue)
+    }
+
+    @Test fun releaseStartsAtTheFirstSpringSampleForTheDisplay() = runBlocking(SheetFrameClock()) {
+        for (rate in listOf(60, 90, 120)) {
+            val state = GlasmioSheetState()
+            state.displayFrameNanos = 1_000_000_000L / rate
+            state.updateAnchors(anchors, safeAreaTop = 50f)
+            state.show()
+            state.beginDrag()
+            state.dragBy(120f)
+            val released = state.offset
+            val release = launch(start = CoroutineStart.UNDISPATCHED) { state.endDrag(-1200f) }
+            val spring = IosSheetMotion.springSpec(highSpeed = true)
+            assertEquals(spring.getValueFromNanos(state.displayFrameNanos, released, anchors.large, -1200f), state.offset, .01f)
+            assertEquals(spring.getVelocityFromNanos(state.displayFrameNanos, released, anchors.large, -1200f), state.velocity, .01f)
+            release.join()
+            assertEquals(GlasmioSheetValue.Large, state.currentValue)
+        }
     }
 
     @Test fun deniedDismissalRubberBandsThenReturnsToVisibleDetent() = runBlocking(SheetFrameClock()) {

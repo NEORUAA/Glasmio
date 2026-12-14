@@ -442,10 +442,10 @@ private fun <T> AdaptiveSegmentedRenderer(
                         }
                     },
             ) {
-                Box(Modifier.fillMaxSize().clip(Capsule()).background(trackColor))
+                Box(Modifier.fillMaxSize().background(trackColor, ConvexCapsule))
                 Box(
                     Modifier.fillMaxSize().clearAndSetSemantics { }.alpha(0f).layerBackdrop(source)
-                        .clip(Capsule()).background(trackColor),
+                        .clip(ConvexCapsule).background(trackColor),
                 ) {
                     AdaptiveContents(items, selectedIndex, adaptiveIndex, geometry, expansion.value,
                         itemContent, thumbContent, Modifier.fillMaxSize())
@@ -455,7 +455,7 @@ private fun <T> AdaptiveSegmentedRenderer(
                     Box(Modifier.align(AbsoluteAlignment.TopLeft)
                         .absoluteOffset { androidx.compose.ui.unit.IntOffset(ordinaryPhysicalLeft.roundToInt(), with(density) { 2.dp.roundToPx() }) }
                         .width(with(density) { thumbWidth.toDp() }).height(52.dp)
-                        .alpha(ordinaryOpacity.value.coerceIn(0f, 1f)).clip(Capsule()).background(colors.elevatedBackground))
+                        .alpha(ordinaryOpacity.value.coerceIn(0f, 1f)).background(colors.elevatedBackground, ConvexCapsule))
                 }
                 AdaptiveContents(items, selectedIndex, adaptiveIndex, geometry, expansion.value,
                     itemContent, thumbContent, Modifier.fillMaxSize().clearAndSetSemantics { })
@@ -485,7 +485,7 @@ private fun <T> AdaptiveSegmentedRenderer(
                         navigationSurfaceColor = null, onClick = null,
                         pressHighlight = null,
                     ) {
-                        Box(Modifier.fillMaxSize().clip(Capsule()).background(Color.White.copy(alpha = restingFill.value.coerceIn(0f, 1f))))
+                        Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = restingFill.value.coerceIn(0f, 1f)), ConvexCapsule))
                         AdaptiveThumbGlyph(thumbContent, Color.Black)
                     }
                 }
@@ -599,7 +599,7 @@ private fun <T> AdaptiveContents(
     Box(Modifier.fillMaxSize().alpha(if (geometry.cells[index].width > 0f) 1f else 0f), contentAlignment = Alignment.Center) {
         if (index == adaptiveIndex) {
             val alpha = expansion.coerceIn(0f, 1f)
-            Box(Modifier.fillMaxSize().alpha(alpha).clip(Capsule()).background(colors.systemGray4))
+            Box(Modifier.fillMaxSize().alpha(alpha).background(colors.systemGray4, ConvexCapsule))
             if (index != selectedIndex) Box(Modifier.alpha((1f - expansion).coerceIn(0f, 1f))) { AdaptiveThumbGlyph(thumbContent) }
             AdaptiveGlyphAt(geometry.unit / 2f, Modifier.alpha(alpha)) { SfIcon("circle.dotted", null, size = 22.dp, tint = Color(0xFF8E8E93)) }
             AdaptiveGlyphAt(geometry.cells[index].width - geometry.unit / 2f, Modifier.alpha(alpha)) { SfIcon("circle", null, size = 22.dp, tint = Color(0xFF8E8E93)) }

@@ -73,7 +73,6 @@ import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.emptyBackdrop
 import io.github.neoruaa.glasmio.glass.render.shadow.Shadow
 import com.kyant.capsule.ContinuousRoundedRectangle
-import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.glass.InteractiveHighlight
 
 
@@ -430,7 +429,7 @@ fun GlasmioAlertButton(
     Row(
         modifier
             .height(48.dp)
-            .clip(Capsule())
+            .clip(ConvexCapsule)
             .background(fill)
             .clickable(
                 enabled = enabled,
@@ -458,7 +457,7 @@ fun GlasmioAlertFieldGroup(
         modifier
             .fillMaxWidth()
             .padding(bottom = 19.dp)
-            .clip(shape)
+            .clip(SkiaConvexShape(shape))
             .background(fill)
             .controlLensBackground(shape) { drawRect(fill) },
         content = content,

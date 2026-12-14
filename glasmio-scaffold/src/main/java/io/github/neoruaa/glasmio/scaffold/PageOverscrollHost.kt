@@ -20,7 +20,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
-import top.yukonga.miuix.kmp.utils.MiuixOverscrollFactory
 
 val LocalPageOverscrollFactory = staticCompositionLocalOf<OverscrollFactory?> { null }
 
@@ -48,7 +47,7 @@ fun GlasmioOverscrollHost(
 }
 
 private class PageOverscrollScope {
-    val effect = MiuixOverscrollFactory.createOverscrollEffect()
+    val effect = GlasmioOverscrollEffect()
     var nativeScrollDepth = 0
     var nativeFlingDepth = 0
     private var hasFallbackDrag = false
@@ -85,7 +84,7 @@ private class PageOverscrollScope {
 
 private data class PageOverscrollFactory(private val page: PageOverscrollScope) : OverscrollFactory {
     override fun createOverscrollEffect(): OverscrollEffect =
-        TrackedPageOverscrollEffect(page, MiuixOverscrollFactory.createOverscrollEffect())
+        TrackedPageOverscrollEffect(page, GlasmioOverscrollEffect())
 }
 
 /** Track only the original effect's dispatch; its drawing node and physics stay intact. */
