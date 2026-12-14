@@ -1,5 +1,6 @@
 package io.github.neoruaa.glasmio.glass
 
+import androidx.annotation.RestrictTo
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -28,8 +29,15 @@ internal fun Path.withSkiaConvexity(): Path {
     for (segment in this) {
         val p = segment.points
         when (segment.type) {
-            PathSegment.Type.Move -> { moves++; coords += p[0]; coords += p[1] }
-            PathSegment.Type.Line -> { coords += p[2]; coords += p[3] }
+            PathSegment.Type.Move -> {
+                moves++
+                coords += p[0]
+                coords += p[1]
+            }
+            PathSegment.Type.Line -> {
+                coords += p[2]
+                coords += p[3]
+            }
             PathSegment.Type.Quadratic -> for (i in 2 until 6) coords += p[i]
             PathSegment.Type.Cubic -> for (i in 2 until 8) coords += p[i]
             PathSegment.Type.Close -> Unit
@@ -44,7 +52,11 @@ internal fun Path.withSkiaConvexity(): Path {
     fun same(a: Int, b: Int) = coords[a * 2] == coords[b * 2] && coords[a * 2 + 1] == coords[b * 2 + 1]
     for (slot in 0 until coords.size / 2) {
         val last = polygon.lastOrNull()
-        if (last != null && same(last.first(), slot)) last += slot else polygon += mutableListOf(slot)
+        if (last != null && same(last.first(), slot)) {
+            last += slot
+        } else {
+            polygon += mutableListOf(slot)
+        }
     }
     if (polygon.size > 1 && same(polygon.first().first(), polygon.last().first())) {
         polygon.first() += polygon.removeAt(polygon.lastIndex)
@@ -61,27 +73,44 @@ internal fun Path.withSkiaConvexity(): Path {
     var changed = false
     for (i in 0 until n) {
         if (cross[i] * orientation >= 0f) continue
-        val l0 = hypot(x(i) - x(i - 1), y(i) - y(i - 1))
-        val l1 = hypot(x(i + 1) - x(i), y(i + 1) - y(i))
-        if (abs(cross[i]) > 1e-4f * l0 * l1) return this // a real concavity
+        val incomingLength = hypot(x(i) - x(i - 1), y(i) - y(i - 1))
+        val outgoingLength = hypot(x(i + 1) - x(i), y(i + 1) - y(i))
+        if (abs(cross[i]) > 1e-4f * incomingLength * outgoingLength) return this // a real concavity
         val dx = x(i + 1) - x(i - 1)
         val dy = y(i + 1) - y(i - 1)
         val length = hypot(dx, dy).takeIf { it > 0f } ?: return this
         val nx = orientation * dy / length * ConvexityNudge
         val ny = -orientation * dx / length * ConvexityNudge
-        for (slot in polygon[i]) { moved[slot * 2] += nx; moved[slot * 2 + 1] += ny }
+        for (slot in polygon[i]) {
+            moved[slot * 2] += nx
+            moved[slot * 2 + 1] += ny
+        }
         changed = true
     }
     if (!changed) return this
     val result = Path().apply { fillType = this@withSkiaConvexity.fillType }
-    var c = 0
+    var index = 0
     for (verb in verbs) {
         when (verb) {
-            PathSegment.Type.Move -> { result.moveTo(moved[c], moved[c + 1]); c += 2 }
-            PathSegment.Type.Line -> { result.lineTo(moved[c], moved[c + 1]); c += 2 }
-            PathSegment.Type.Quadratic -> { result.quadraticTo(moved[c], moved[c + 1], moved[c + 2], moved[c + 3]); c += 4 }
+            PathSegment.Type.Move -> {
+                result.moveTo(moved[index], moved[index + 1])
+                index += 2
+            }
+            PathSegment.Type.Line -> {
+                result.lineTo(moved[index], moved[index + 1])
+                index += 2
+            }
+            PathSegment.Type.Quadratic -> {
+                result.quadraticTo(moved[index], moved[index + 1], moved[index + 2], moved[index + 3])
+                index += 4
+            }
             PathSegment.Type.Cubic -> {
-                result.cubicTo(moved[c], moved[c + 1], moved[c + 2], moved[c + 3], moved[c + 4], moved[c + 5]); c += 6
+                result.cubicTo(
+                    moved[index], moved[index + 1],
+                    moved[index + 2], moved[index + 3],
+                    moved[index + 4], moved[index + 5],
+                )
+                index += 6
             }
             PathSegment.Type.Close -> result.close()
             else -> Unit
@@ -107,6 +136,7 @@ internal fun Shape.createSkiaConvexOutline(size: Size, layoutDirection: LayoutDi
  * [base] with outlines Skia accepts as convex, so fills avoid stencil paths and clips can skip
  * masks for contained draws. Use it where a shape is drawn, not where callers type-check it.
  */
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
 data class SkiaConvexShape(val base: Shape) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
         base.createSkiaConvexOutline(size, layoutDirection, density)

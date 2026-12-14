@@ -3,6 +3,7 @@ package io.github.neoruaa.glasmio.glass
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.icons.*
 
+import androidx.annotation.RestrictTo
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
@@ -53,8 +54,17 @@ fun DrawScope.clipGlassShape(
  * antialiased clip masks on the CPU and uploads them on every frame the clip is drawn; inside
  * the layer that only happens when the content changes, not when the layer moves.
  */
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
 fun Modifier.clipShapeInLayer(shape: Shape): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.clip(SkiaConvexShape(shape))
+    graphicsLayer {
+        // A scrollable column can measure an entire group far beyond the viewport. Avoid
+        // allocating an unbounded render target or exceeding the device's texture size.
+        compositingStrategy = if (size.maxDimension <= 4096f && size.width * size.height <= 4_194_304f) {
+            CompositingStrategy.Offscreen
+        } else {
+            CompositingStrategy.Auto
+        }
+    }.clip(SkiaConvexShape(shape))
 
 private inline fun DrawScope.drawClipTile(
     left: Float,

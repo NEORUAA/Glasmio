@@ -4,6 +4,7 @@ import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.icons.*
 
 import androidx.annotation.Keep
+import androidx.collection.LruCache
 import java.nio.ByteBuffer
 
 /** Native numerical fast path; local JVM tests retain the identical Kotlin reference. */
@@ -43,19 +44,21 @@ object LiquidMenuNativeField {
     fun buildNavigationPath(geometry: FloatArray, path: android.graphics.Path): Boolean {
         if (!available) return false
         synchronized(this) {
+            if (geometry.size != 14) return false
             val key = NavigationGeometry(geometry.copyOf())
             navigationPaths[key]?.let { contours ->
                 appendContours(path, contours, contours.size)
                 return true
             }
-            var count = buildNavigationPathNative(geometry, navigationContours)
+            var count = buildNavigationPathNative(key.values, navigationContours)
             if (count < 0) {
                 navigationContours = FloatArray(-count)
-                count = buildNavigationPathNative(geometry, navigationContours)
+                count = buildNavigationPathNative(key.values, navigationContours)
             }
             if (count <= 0) return false
-            navigationPathFloats += count
-            navigationPaths[key] = navigationContours.copyOf(count)
+            if (count <= MaximumNavigationPathFloats - key.values.size) {
+                navigationPaths.put(key, navigationContours.copyOf(count))
+            }
             appendContours(path, navigationContours, count)
             return true
         }
@@ -67,19 +70,12 @@ object LiquidMenuNativeField {
         override fun equals(other: Any?) = other is NavigationGeometry && values.contentEquals(other.values)
     }
 
-    // A bar morph replays the same spring samples each time it runs, so its contours repeat
-    // exactly; the native result is a pure function of the geometry. One collapse and expand
-    // cycle touches about 160 contours of about 1100 floats: an LRU smaller than that cycle
-    // never hits.
-    private var navigationPathFloats = 0
-    private val navigationPaths = object : LinkedHashMap<NavigationGeometry, FloatArray>(256, .75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<NavigationGeometry, FloatArray>): Boolean {
-            if (navigationPathFloats <= MaximumNavigationPathFloats) return false
-            navigationPathFloats -= eldest.value.size
-            return true
-        }
+    // A repeated spring sample has the same contour. Bound the combined geometry and vertex
+    // payload even when a large contour replaces several smaller paths.
+    private const val MaximumNavigationPathFloats = 1024 * 1024 / Float.SIZE_BYTES
+    private val navigationPaths = object : LruCache<NavigationGeometry, FloatArray>(MaximumNavigationPathFloats) {
+        override fun sizeOf(key: NavigationGeometry, value: FloatArray) = key.values.size + value.size
     }
-    private const val MaximumNavigationPathFloats = 256 * 1024 // 1 MB
 
     private fun appendContours(path: android.graphics.Path, contours: FloatArray, count: Int) {
         var index = 0

@@ -42,37 +42,51 @@ class GlasmioOverscrollSpringTest {
     }
 
     @Test
-    fun edgeFrameStartsBounceBeforeFlingReturns() = runBlocking {
-        val effect = GlasmioOverscrollEffect().apply { framePeriodSeconds = 1f / 120f }
+    fun edgeBounceUsesOnlyTheRemainderAfterNestedFling() = runBlocking {
+        val effect = GlasmioOverscrollEffect().apply { y.range = 2400f }
         val starts = mutableListOf<Float>()
         effect.launchAnimation = { starts += effect.y.offset; Job() }
         effect.applyToFling(Velocity(0f, -6000f)) { velocity ->
-            // The list takes 20 of this frame's 50 px; the rest crosses the edge.
             val consumed = effect.applyToScroll(Offset(0f, -50f), NestedScrollSource.SideEffect) { Offset(0f, -20f) }
             assertEquals(-20f, consumed.y)
-            assertEquals("the bounce must start on the edge frame", listOf(-30f), starts)
+            // A parent sheet owns the remaining velocity.
             velocity
         }
-        assertEquals("the returning fling must not restart the running bounce", listOf(-30f), starts)
+        assertTrue(starts.isEmpty())
+        effect.applyToFling(Velocity(0f, -6000f)) {
+            effect.applyToScroll(Offset(0f, -50f), NestedScrollSource.SideEffect) { Offset(0f, -20f) }
+            Velocity(0f, -2700f)
+        }
+        assertEquals(listOf(-30f), starts)
     }
 
     @Test
-    fun flingFirstFrameMovesOneDisplayPeriod() = runBlocking {
-        val effect = GlasmioOverscrollEffect().apply { framePeriodSeconds = 1f / 120f }
-        val scrolled = mutableListOf<Float>()
-        val starts = mutableListOf<Float>()
-        effect.launchAnimation = { starts += effect.y.offset; Job() }
-        effect.applyToFling(Velocity(0f, -6000f)) { velocity ->
-            // Compose's decay scrolls about 0 px on its first frame, then the next frame's distance.
-            for (delta in listOf(-.1f, -48f)) {
-                val consumed = effect.applyToScroll(Offset(0f, delta), NestedScrollSource.SideEffect) { scrolled += it.y; it }
-                assertEquals("the fling must see its own delta consumed", delta, consumed.y, .001f)
+    fun snapFlingKeepsItsExactDistanceIncludingAZeroFirstStep() = runBlocking {
+        val effect = GlasmioOverscrollEffect()
+        effect.applyToFling(Velocity(6000f, 0f)) { velocity ->
+            var position = 0f
+            for (delta in listOf(0f, 12.5f, 37.5f, -2f)) {
+                val step = Offset(delta, 0f)
+                val consumed = effect.applyToScroll(step, NestedScrollSource.SideEffect) {
+                    position += it.x
+                    it
+                }
+                assertEquals(step, consumed)
             }
-            assertTrue("a fully consumed lead must not start a bounce", starts.isEmpty())
+            assertEquals(48f, position, 0f)
             velocity
         }
-        assertEquals(2, scrolled.size)
-        assertEquals("the first frame scrolls one display period", -50.1f, scrolled[0], .001f)
-        assertEquals(-48f, scrolled[1], .001f)
+    }
+
+    @Test
+    fun newDragTakesOverBeforeParentFlingReturns() = runBlocking {
+        val effect = GlasmioOverscrollEffect().apply { y.range = 2400f }
+        effect.launchAnimation = { error("Old fling restarted the spring") }
+        effect.applyToFling(Velocity(0f, -6000f)) {
+            effect.applyToScroll(Offset(0f, -50f), NestedScrollSource.SideEffect) { Offset.Zero }
+            effect.applyToScroll(Offset(0f, 32f), NestedScrollSource.UserInput) { Offset.Zero }
+            Velocity.Zero
+        }
+        assertTrue(effect.y.offset > 0f)
     }
 }

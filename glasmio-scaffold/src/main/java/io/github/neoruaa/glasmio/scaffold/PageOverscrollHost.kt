@@ -47,7 +47,7 @@ fun GlasmioOverscrollHost(
 }
 
 private class PageOverscrollScope {
-    val effect = GlasmioOverscrollFactory.createOverscrollEffect()
+    val effect = GlasmioOverscrollEffect()
     var nativeScrollDepth = 0
     var nativeFlingDepth = 0
     private var hasFallbackDrag = false
@@ -84,7 +84,7 @@ private class PageOverscrollScope {
 
 private data class PageOverscrollFactory(private val page: PageOverscrollScope) : OverscrollFactory {
     override fun createOverscrollEffect(): OverscrollEffect =
-        TrackedPageOverscrollEffect(page, GlasmioOverscrollFactory.createOverscrollEffect())
+        TrackedPageOverscrollEffect(page, GlasmioOverscrollEffect())
 }
 
 /** Track only the original effect's dispatch; its drawing node and physics stay intact. */

@@ -32,8 +32,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Outline
-import io.github.neoruaa.glasmio.glass.SkiaConvexShape
-import io.github.neoruaa.glasmio.glass.createSkiaConvexOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
@@ -487,12 +485,6 @@ private class DrawBackdropNode(
     }
     private var foregroundClipPath: Path? = null
     private var foregroundClipRoundRect: RoundRect? = null
-    private var cachedOutlineShape: Shape? = null
-    private var cachedOutlineSize = Size.Unspecified
-    private var cachedOutlineDensity = Float.NaN
-    private var cachedOutlineFontScale = Float.NaN
-    private var cachedOutlineDirection: LayoutDirection? = null
-    private var cachedOutline: Outline? = null
     private var completedLayout by mutableStateOf(false)
     private var effectRevision by mutableIntStateOf(0)
     private var appliedEffectRevision = -1
@@ -501,9 +493,8 @@ private class DrawBackdropNode(
         // The native background owns its SDF coverage, including the exterior key/fill strip.
         // Clip foreground explicitly below instead of cropping the entire control layer.
         clip = !completedLayout &&
-            !resolveOutline(shapeProvider.shape, size, requireLayoutDirection(), this).needsConcaveClip()
-        // The layer clip must use the same Skia-convex outline that decided it is convex.
-        shape = SkiaConvexShape(shapeProvider.shape)
+            !shapeProvider.shape.createOutline(size, requireLayoutDirection(), this).needsConcaveClip()
+        shape = shapeProvider.shape
         compositingStrategy = if (completedLayout) androidx.compose.ui.graphics.CompositingStrategy.Auto
             else androidx.compose.ui.graphics.CompositingStrategy.Offscreen
     }
@@ -855,7 +846,7 @@ private class DrawBackdropNode(
                 this@draw.drawContent()
                 onDrawFront?.invoke(this)
             }
-        } else if (resolveOutline(shapeProvider.shape, size, layoutDirection, this).needsConcaveClip()) {
+        } else if (shapeProvider.shape.createOutline(size, layoutDirection, this).needsConcaveClip()) {
             // The hardware outline clip can omit protrusions from concave shapes.
             withForegroundClip {
                 onDrawBehind?.invoke(this)
@@ -899,39 +890,13 @@ private class DrawBackdropNode(
         }
     }
 
-    private fun resolveOutline(
-        shape: Shape,
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        val existing = cachedOutline
-        if (existing != null &&
-            cachedOutlineShape == shape &&
-            cachedOutlineSize == size &&
-            cachedOutlineDensity == density.density &&
-            cachedOutlineFontScale == density.fontScale &&
-            cachedOutlineDirection == layoutDirection
-        ) {
-            return existing
-        }
-        return shape.createSkiaConvexOutline(size, layoutDirection, density).also {
-            cachedOutlineShape = shape
-            cachedOutlineSize = size
-            cachedOutlineDensity = density.density
-            cachedOutlineFontScale = density.fontScale
-            cachedOutlineDirection = layoutDirection
-            cachedOutline = it
-        }
-    }
-
     private fun Outline.needsConcaveClip(): Boolean = this is Outline.Generic && !path.isConvex
 
     private inline fun DrawScope.withForegroundClip(block: DrawScope.() -> Unit) {
         val canvas = drawContext.canvas
         canvas.save()
         try {
-            when (val outline = resolveOutline(shapeProvider.shape, size, layoutDirection, this)) {
+            when (val outline = shapeProvider.shape.createOutline(size, layoutDirection, this)) {
                 is Outline.Rectangle -> canvas.clipRect(outline.rect)
                 is Outline.Rounded -> {
                     val path = foregroundClipPath ?: Path().also { foregroundClipPath = it }

@@ -45,7 +45,6 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
 import io.github.neoruaa.glasmio.glass.sidebarGlass
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.icons.SfSymbol
-import com.kyant.shapes.Capsule
 
 /** Changes when a sidebar transition invalidates transient toolbar press feedback. */
 val LocalGlasmioSidebarPressReset = staticCompositionLocalOf<Any?> { null }

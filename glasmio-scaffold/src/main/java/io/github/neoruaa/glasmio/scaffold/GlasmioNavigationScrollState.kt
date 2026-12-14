@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.floor
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 /**
  * UIKit's scroll-away driver and its two independent presentation clocks. The driver supplies a
@@ -273,15 +273,20 @@ fun rememberGlasmioNavigationScrollState(
         animationSpec = nativeNavigationSpring(response = .3f),
         label = "GlasmioNavigationCompact",
     )
-    // The hint target moves on every scroll delta; reading it here would recompose the caller,
-    // usually the whole screen, on each of those frames. Retargeting keeps the spring velocity.
+    // Read the continuous target outside composition. Let Animatable interrupt its previous
+    // animation so it can carry velocity across successive scroll deltas.
     val scrollHint = remember(state) { Animatable(0f) }
     LaunchedEffect(scrollHint) {
-        snapshotFlow { state.progress.let { if (it > 0f && it < 1f) it else 0f } }.collectLatest { target ->
-            scrollHint.animateTo(
-                target,
-                nativeNavigationSpring(response = if (target == 0f) .3f else if (state.isTracking) .1f else .5f),
-            )
+        snapshotFlow {
+            val progress = state.progress
+            if (progress > 0f && progress < 1f) progress else 0f
+        }.collect { target ->
+            val response = when {
+                target == 0f -> .3f
+                state.isTracking -> .1f
+                else -> .5f
+            }
+            launch { scrollHint.animateTo(target, nativeNavigationSpring(response)) }
         }
     }
     state.scrollHintProgress = scrollHint.asState()

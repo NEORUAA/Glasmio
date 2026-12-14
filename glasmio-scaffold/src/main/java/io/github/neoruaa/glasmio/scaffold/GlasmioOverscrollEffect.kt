@@ -2,15 +2,12 @@
 // Copyright 2025, compose-miuix-ui contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Changed for Glasmio: a fling that reaches an edge keeps moving through the frame that hits it,
-// and its bounce starts at the fling's full velocity on that same frame. Springs advance on their
-// first frame. A fling's first frame moves by one display period of its velocity.
-// Miuix shortened that velocity by 1.53x, dropped the overshoot, and held the edge for one frame.
+// Glasmio carries the edge crossing and the unconsumed velocity into the rebound.
+// Springs advance on their first frame.
 
 package io.github.neoruaa.glasmio.scaffold
 
 import androidx.compose.foundation.OverscrollEffect
-import androidx.compose.foundation.OverscrollFactory
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -32,21 +29,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.round
 import kotlin.math.sign
-
-internal object GlasmioOverscrollFactory : OverscrollFactory {
-    override fun createOverscrollEffect(): OverscrollEffect = GlasmioOverscrollEffect()
-    override fun equals(other: Any?): Boolean = this === other
-    override fun hashCode(): Int = 1
-}
 
 internal class GlasmioOverscrollEffect : OverscrollEffect {
     internal val x = Axis()
@@ -56,9 +46,8 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
     internal var invalidateNodePlacement: (() -> Unit)? = null
     internal var launchAnimation: ((suspend CoroutineScope.() -> Unit) -> Job)? = null
     internal var framePeriodSeconds = 1f / 60f
-    private var flinging = false
-    /** One display period of the fling velocity, until the fling's first scroll frame. */
-    private var flingLead = Offset.Zero
+    private var activeFling: Job? = null
+    private var edgeRemainder = Offset.Zero
 
     override val isInProgress: Boolean get() = x.active || y.active
     override val node: DelegatableNode = GlasmioOverscrollNode(this)
@@ -79,11 +68,9 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
         private var raw = 0f
         private val spring = SpringEngine()
         private var job: Job? = null
-        /** Set when a fling frame crossed the edge; its bounce keeps the full fling velocity. */
-        var flungIntoEdge = false
 
         val active: Boolean get() = abs(offset) > OffsetThreshold
-        val animating: Boolean get() = job?.isActive == true
+        private val animating: Boolean get() = job?.isActive == true
 
         fun reset() {
             offset = 0f
@@ -106,39 +93,44 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
             job?.cancel()
         }
 
-        /** Consumes a drag back toward rest; returns (consumed, remaining for the scroll). */
-        fun pullBack(delta: Float): Pair<Float, Float> {
-            if (!active || delta == 0f || sign(delta) == sign(raw)) return 0f to delta
+        /** Return the drag distance left for the scrollable after unstretching this edge. */
+        fun pullBack(delta: Float): Float {
+            if (!active || delta == 0f || sign(delta) == sign(raw)) return delta
             if (abs(raw) <= abs(delta)) {
-                val consumed = -raw
+                val remainder = delta + raw
                 reset()
-                return consumed to delta - consumed
+                return remainder
             }
             drag(delta)
-            return delta to 0f
+            return 0f
         }
 
-        /**
-         * Starts the bounce on the frame that crosses the edge. Waiting for the fling to return
-         * resumes through several dispatches and held the edge for two frames. The velocity is
-         * this frame's fling distance per display period, so the motion stays continuous.
-         */
-        fun flingIntoEdge(overshoot: Float, velocity: Float) {
-            offset += overshoot
-            flungIntoEdge = true
-            settle(velocity)
-        }
-
-        fun settle(velocity: Float) {
-            if (abs(offset) <= OffsetThreshold && velocity == 0f) {
+        fun release(velocity: Float): Float {
+            cancel()
+            if (!active) {
                 reset()
-                return
+                return velocity
             }
-            job?.cancel()
+            val returning = sign(velocity) != sign(offset)
+            settle(velocity)
+            return if (returning) velocity / ReleaseScrollRatio else 0f
+        }
+
+        fun rebound(remainder: Float, velocity: Float) {
+            if (animating || velocity == 0f) return
+            // Compose tolerates up to half a pixel of rounding in a consumed fling step.
+            if (abs(remainder) > .5f && sign(remainder) == sign(velocity)) {
+                offset = remainder.coerceIn(-range / 3f, range / 3f)
+                settle(velocity)
+            } else {
+                settle(velocity / PostFlingRatio)
+            }
+        }
+
+        private fun settle(velocity: Float) {
             job = launchAnimation?.invoke {
-                spring.run(offset, velocity, framePeriodSeconds, onFrame = { offset = it }) {
-                    if (abs(offset) <= OffsetThreshold) reset()
-                }
+                spring.run(offset, velocity, framePeriodSeconds) { offset = it }
+                reset()
             }
         }
     }
@@ -149,62 +141,46 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
         performScroll: (Offset) -> Offset,
     ): Offset {
         if (source != NestedScrollSource.UserInput) {
-            // The fling animation's first frame is at play time zero and scrolls nothing, which
-            // stalls the frame after release. Scroll one display period of the velocity there.
-            val lead = flingLead.takeIf { flinging && delta.getDistance() < it.getDistance() / 2f } ?: Offset.Zero
-            flingLead = Offset.Zero
-            val step = delta + lead
-            // Exactly zero when the step is fully consumed; subtracting the lead back would not be.
-            val left = step - performScroll(step)
-            // A fling crossing the edge continues into the bounce on this frame. The remainder is
-            // still reported as unconsumed so the fling ends and hands its velocity to applyToFling.
-            if (flinging && left.y != 0f && !y.active && !y.animating) y.flingIntoEdge(left.y, step.y / framePeriodSeconds)
-            if (flinging && left.x != 0f && !x.active && !x.animating) x.flingIntoEdge(left.x, step.x / framePeriodSeconds)
-            return delta - left
+            // A snap or a parent may already have reduced the requested distance.
+            val consumed = performScroll(delta)
+            if (activeFling != null) edgeRemainder = delta - consumed
+            return consumed
         }
+        activeFling = null
         y.takeOverSpring()
         x.takeOverSpring()
-        val (backY, restY) = y.pullBack(delta.y)
-        val (backX, restX) = x.pullBack(delta.x)
-        val adjusted = Offset(restX, restY)
-        val consumed = performScroll(adjusted)
-        val remaining = adjusted - consumed
+        val adjusted = Offset(x.pullBack(delta.x), y.pullBack(delta.y))
+        val remaining = adjusted - performScroll(adjusted)
         y.drag(remaining.y)
         x.drag(remaining.x)
-        return Offset(backX + consumed.x + remaining.x, backY + consumed.y + remaining.y)
+        return delta
     }
 
     override suspend fun applyToFling(velocity: Velocity, performFling: suspend (Velocity) -> Velocity) {
-        val activeY = y.active
-        val activeX = x.active
-        y.cancel()
+        val owner = currentCoroutineContext().job
+        activeFling = owner
+        edgeRemainder = Offset.Zero
+        val offered = Velocity(x.release(velocity.x), y.release(velocity.y))
+        try {
+            // Nested scrolling and sheets get first use of the velocity. A new drag can
+            // take ownership while the parent is still settling.
+            val remaining = offered - performFling(offered)
+            if (activeFling !== owner || !owner.isActive) return
+            y.rebound(edgeRemainder.y, remaining.y)
+            x.rebound(edgeRemainder.x, remaining.x)
+        } finally {
+            if (activeFling === owner) activeFling = null
+        }
+    }
+
+    fun detach() {
+        activeFling = null
+        launchAnimation = null
+        invalidateNodePlacement = null
         x.cancel()
-        y.flungIntoEdge = false
-        x.flungIntoEdge = false
-        var perform = velocity
-        // Released while overscrolled: the spring takes the velocity; a fling back toward the
-        // content also scrolls it at reduced speed.
-        if (activeY && velocity.y != 0f) {
-            y.settle(velocity.y)
-            perform = Velocity(perform.x, if (sign(velocity.y) == sign(y.offset)) 0f else velocity.y / ReleaseScrollRatio)
-        }
-        if (activeX && velocity.x != 0f) {
-            x.settle(velocity.x)
-            perform = Velocity(if (sign(velocity.x) == sign(x.offset)) 0f else velocity.x / ReleaseScrollRatio, perform.y)
-        }
-        flinging = true
-        flingLead = Offset(perform.x, perform.y) * framePeriodSeconds
-        val remaining = try { perform - performFling(perform) } finally {
-            flinging = false
-            flingLead = Offset.Zero
-        }
-        // Like Miuix, the post-fling spring always restarts from the current offset. Only a fling
-        // that crossed the edge keeps its full velocity; other remainders keep Miuix's attenuation.
-        // A bounce started by the edge frame already runs with the fling's velocity.
-        if (!y.flungIntoEdge || !y.animating) y.settle(if (y.flungIntoEdge) remaining.y else remaining.y / PostFlingRatio)
-        if (!x.flungIntoEdge || !x.animating) x.settle(if (x.flungIntoEdge) remaining.x else remaining.x / PostFlingRatio)
-        y.flungIntoEdge = false
-        x.flungIntoEdge = false
+        y.cancel()
+        x.reset()
+        y.reset()
     }
 }
 
@@ -219,14 +195,7 @@ private class GlasmioOverscrollNode(
         effect.invalidateNodePlacement = { invalidatePlacement() }
     }
 
-    override fun onDetach() {
-        effect.launchAnimation = null
-        effect.invalidateNodePlacement = null
-        effect.x.cancel()
-        effect.y.cancel()
-        effect.x.reset()
-        effect.y.reset()
-    }
+    override fun onDetach() = effect.detach()
 
     private fun updateEnvironment() {
         val density = currentValueOf(LocalDensity)
@@ -315,23 +284,18 @@ internal class SpringEngine {
         return settled
     }
 
-    suspend fun run(from: Float, velocity: Float, firstFrameSeconds: Float, onFrame: (Float) -> Unit, onSettle: () -> Unit) {
+    suspend fun run(from: Float, velocity: Float, firstFrameSeconds: Float, onFrame: (Float) -> Unit) {
         start(from, velocity)
         var last = -1L
         var finished = false
-        try {
-            while (!finished && currentCoroutineContext().isActive) {
-                finished = withFrameNanos { now ->
-                    // The first frame advances by one display period instead of holding the edge.
-                    val seconds = if (last < 0L) firstFrameSeconds else (now - last) / 1_000_000_000f
-                    last = now
-                    val done = step(seconds)
-                    onFrame(position.toFloat())
-                    done
-                }
+        while (!finished) {
+            finished = withFrameNanos { now ->
+                val seconds = if (last < 0L) firstFrameSeconds else (now - last) / 1_000_000_000f
+                last = now
+                val done = step(seconds)
+                onFrame(position.toFloat())
+                done
             }
-        } finally {
-            onSettle()
         }
     }
 }

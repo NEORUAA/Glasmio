@@ -129,7 +129,7 @@ fun GlasmioOptionRow(
 }
 
 /** Clips the group's measured bounds once. Paint its children with the no-argument row background. */
-fun Modifier.glasmioGroupedListClip(): Modifier = clipShapeInLayer(GroupedListShape)
+fun Modifier.glasmioGroupedListClip(): Modifier = clip(SkiaConvexShape(GroupedListShape))
 
 /** Paints a row inside a parent that owns the grouped clip. */
 @Composable
@@ -240,7 +240,7 @@ fun Modifier.glasmioGroupedListBackground(
     } else this
     // Virtual slices and plain rows are short-lived per-row clips; only whole groups get a retained layer.
     // A sheet cell samples the moving sheet, so its layer would re-render every frame: clip directly.
-    val retained = LocalIosSheetMaterialContext.current == null && shape !is GroupedListSlice && shape !== RectangleShape
+    val retained = shape === GroupedListShape && LocalIosSheetMaterialContext.current == null
     val clipped = if (retained) row.clipShapeInLayer(shape) else row.clip(shape)
     return clipped.groupedListMaterial(shape)
 }

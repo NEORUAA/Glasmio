@@ -67,6 +67,7 @@ internal data class IosSheetLayout(
         naturalOffset: Float,
         lowestDetentTop: Float,
         fullHeightDetentAvailable: Boolean = true,
+        settlingToMedium: Boolean = false,
     ): IosSheetFrame {
         require(naturalOffset.isFinite() && lowestDetentTop.isFinite()) { "Sheet offsets must be finite." }
         require(lowestDetentTop >= fullTop && lowestDetentTop < containerHeight) {
@@ -84,9 +85,12 @@ internal data class IosSheetLayout(
             if (capsular > 0f) 28f * density else 8f * density * (1f - expansion)
         } else 0f
         val scale = max(0.01f, (naturalWidth - inset * 2f) / naturalWidth)
+        // A descending spring can pass the medium detent briefly. Keep the bottom inset
+        // fixed while the viewport shrinks, preserving the actual detent for material sizing.
+        val bottomLimit = if (settlingToMedium) containerHeight else lowestDetentTop
         val boundsTop = if (placement == IosSheetPlacement.Floating) {
-            naturalOffset.coerceIn(fullTop, lowestDetentTop)
-        } else min(naturalOffset, lowestDetentTop)
+            naturalOffset.coerceIn(fullTop, bottomLimit)
+        } else min(naturalOffset, bottomLimit)
         val naturalHeight = containerHeight - boundsTop
         val translation = naturalOffset - boundsTop
         val visibleHeight = naturalHeight * scale
