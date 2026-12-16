@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.7
+
+- Add slider ticks, detents, selectable ranges, endpoint stretch, and a thumbless style. Use the shared slider in the Demo's Liquid Glass settings.
+- Add leading and trailing list swipe actions with independent buttons and configurable full-swipe activation.
+- Add page controls, determinate progress, picker wheels, date and time pickers, calendars, unavailable-content views, and navigation badges.
+- Add a Horizontal navigation bar style for short landscape windows, and refine list spacing, scrolling, and overlay behavior.
+- Reuse backdrop recordings and reduce rendering work across control lenses, menus, and window-level sheets.
+
 ## 0.1.6
 
 - Keep the navigation lens inside its contour and refresh its backdrop when lens effects change at fixed bounds.
