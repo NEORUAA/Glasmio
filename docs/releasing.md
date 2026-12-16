@@ -50,6 +50,7 @@ After publication, run `python3 scripts/verify_consumer.py --central` to build a
 
 Run the [Mirror Maven to GitHub Packages workflow](../.github/workflows/github-packages.yml)
 from `main` after the stable GitHub release and Maven Central publication are visible.
-Enter the released version to mirror the six modules into the repository's Packages
-sidebar. The workflow verifies the registry copy using its repository token. The
-installation instructions use Maven Central for unauthenticated downloads.
+Enter the released version to mirror the signed bundle from the successful Release
+run into the repository's Packages sidebar. The workflow verifies the registry copy
+using its repository token. The installation instructions use Maven Central for
+unauthenticated downloads.

@@ -11,14 +11,13 @@ from tempfile import TemporaryDirectory
 from time import sleep
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from zipfile import BadZipFile, ZipFile
 
 
-CENTRAL = 'https://repo.maven.apache.org/maven2'
 GITHUB = 'https://maven.pkg.github.com/neoruaa/glasmio'
 GROUP_PATH = 'io/github/neoruaa/glasmio'
 MODULES = ('core', 'icons', 'glass', 'ui', 'preference', 'scaffold')
 SUFFIXES = ('.aar', '.pom', '.module', '-sources.jar', '-javadoc.jar')
-CHECKSUMS = ('sha256', 'sha512', 'sha1')
 CHUNK_SIZE = 1024 * 1024
 ATTEMPTS = 4
 
@@ -47,46 +46,48 @@ def authorized_request(url, authorization, **kwargs):
     return request
 
 
-def checksum_from_central(url):
-    for algorithm in CHECKSUMS:
-        try:
-            with open_with_retries(Request(f'{url}.{algorithm}')) as response:
-                payload = response.read(8192).decode('ascii').split()
-        except HTTPError as error:
-            if error.code != 404:
-                raise
-            error.close()
-            continue
-        digest_length = hashlib.new(algorithm).digest_size * 2
-        if not payload or not re.fullmatch(f'[0-9a-fA-F]{{{digest_length}}}', payload[0]):
-            raise MirrorError(f'Invalid Maven Central {algorithm} checksum for {url.rsplit("/", 1)[-1]}')
-        return algorithm, payload[0].lower()
-    return None
-
-
-def fetch_artifact(relative_path, destination):
-    url = f'{CENTRAL}/{relative_path}'
-    checksum = checksum_from_central(url)
-    if checksum is None and not relative_path.endswith('.asc'):
-        raise MirrorError(f'Missing Maven Central checksums for {destination.name}')
-
+def unpack_artifact(bundle, relative_path, destination):
     sha256 = hashlib.sha256()
-    central_checksum = hashlib.new(checksum[0]) if checksum else None
-    with open_with_retries(Request(url)) as upstream, destination.open('wb') as output:
+    with bundle.open(relative_path) as upstream, destination.open('wb') as output:
         while chunk := upstream.read(CHUNK_SIZE):
             output.write(chunk)
             sha256.update(chunk)
-            if central_checksum is not None:
-                central_checksum.update(chunk)
     if destination.stat().st_size == 0:
-        raise MirrorError(f'Empty Maven Central file {destination.name}')
-    if central_checksum is not None and central_checksum.hexdigest() != checksum[1]:
-        raise MirrorError(f'Maven Central checksum mismatch for {destination.name}')
+        raise MirrorError(f'Empty release bundle file {destination.name}')
+    digest = sha256.hexdigest()
     if relative_path.endswith('.asc'):
         with destination.open('rb') as signature:
             if signature.readline().strip() != b'-----BEGIN PGP SIGNATURE-----':
                 raise MirrorError(f'Invalid PGP signature file {destination.name}')
-    return sha256.hexdigest()
+    else:
+        checksum_file = bundle.getinfo(relative_path + '.sha256')
+        if checksum_file.file_size != 64 or bundle.read(checksum_file) != digest.encode('ascii'):
+            raise MirrorError(f'Release bundle SHA-256 mismatch for {destination.name}')
+    return digest
+
+
+def unpack_bundle(version, bundle_path, directory):
+    artifacts = []
+    try:
+        with ZipFile(bundle_path) as bundle:
+            members = bundle.namelist()
+            if len(members) != len(set(members)):
+                raise MirrorError('The Maven Central bundle contains duplicate entries.')
+            for module in MODULES:
+                artifact = f'glasmio-{module}'
+                base = f'{GROUP_PATH}/{artifact}/{version}'
+                for suffix in SUFFIXES:
+                    for extension in (suffix, suffix + '.asc'):
+                        name = f'{artifact}-{version}{extension}'
+                        relative_path = f'{base}/{name}'
+                        source = Path(directory, name)
+                        digest = unpack_artifact(bundle, relative_path, source)
+                        artifacts.append((relative_path, source, digest))
+    except KeyError as error:
+        raise MirrorError(f'Missing release bundle entry: {error}') from None
+    except (BadZipFile, OSError) as error:
+        raise MirrorError(f'Unable to read Maven Central bundle: {error}') from None
+    return artifacts
 
 
 def registry_digest(url, authorization):
@@ -144,21 +145,10 @@ def mirror_artifact(relative_path, source, expected_digest, authorization):
     raise MirrorError(f'GitHub Packages readback mismatch for {source.name}')
 
 
-def mirror(version, authorization):
+def mirror(version, bundle_path, authorization):
     with TemporaryDirectory(prefix='glasmio-packages-') as directory:
-        artifacts = []
-        for module in MODULES:
-            artifact = f'glasmio-{module}'
-            base = f'{GROUP_PATH}/{artifact}/{version}'
-            for suffix in SUFFIXES:
-                for extension in (suffix, suffix + '.asc'):
-                    name = f'{artifact}-{version}{extension}'
-                    relative_path = f'{base}/{name}'
-                    source = Path(directory, name)
-                    digest = fetch_artifact(relative_path, source)
-                    artifacts.append((relative_path, source, digest))
-
-        print(f'Preflight verified {len(artifacts)} Maven Central files for {version}.', flush=True)
+        artifacts = unpack_bundle(version, bundle_path, directory)
+        print(f'Preflight verified {len(artifacts)} signed release bundle files for {version}.', flush=True)
         for relative_path, source, digest in artifacts:
             status = mirror_artifact(relative_path, source, digest, authorization)
             print(f'{source.name}: {status}', flush=True)
@@ -168,6 +158,7 @@ def mirror(version, authorization):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('version', help='Published version, such as 0.1.7')
+    parser.add_argument('bundle', type=Path, help='Signed Maven Central bundle from the Release workflow')
     args = parser.parse_args()
     if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', args.version):
         parser.error('version must be a numeric Maven release, such as 0.1.7')
@@ -177,7 +168,7 @@ def main():
         parser.error('GITHUB_ACTOR and GITHUB_TOKEN are required')
     authorization = 'Basic ' + base64.b64encode(f'{actor}:{token}'.encode()).decode()
     try:
-        mirror(args.version, authorization)
+        mirror(args.version, args.bundle, authorization)
     except HTTPError as error:
         # Print neither request headers nor registry bodies.
         raise SystemExit(f'HTTP {error.code} for {error.url.split("?", 1)[0]}') from None
