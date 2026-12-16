@@ -13,6 +13,8 @@ import androidx.compose.ui.unit.IntRect
 import io.github.neoruaa.glasmio.glass.boundedSampleRegion
 import io.github.neoruaa.glasmio.glass.NativeGlassAtlasBackingCopy
 import io.github.neoruaa.glasmio.glass.NativeGlassAtlasPasses
+import io.github.neoruaa.glasmio.glass.RetainedBackingSize
+import io.github.neoruaa.glasmio.glass.SharedStaticMipPyramid
 import io.github.neoruaa.glasmio.glass.hasDeferredSharedCapture
 import io.github.neoruaa.glasmio.glass.observeDetachedSharedBackdrop
 import androidx.compose.runtime.getValue
@@ -34,11 +36,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
@@ -447,6 +451,7 @@ private class DrawBackdropNode(
     private var atlasPasses: NativeGlassAtlasPasses? = null
     private var atlasProducerLayer: GraphicsLayer? = null
     private var atlasBackingLayer: GraphicsLayer? = null
+    private val consumerBacking = RetainedBackingSize()
     private var luminanceSourceLayer: GraphicsLayer? = null
     private var luminanceProbeLayer: GraphicsLayer? = null
     private var luminancePixels: IntArray? = null
@@ -702,7 +707,14 @@ private class DrawBackdropNode(
             val consumerSize = if (outputSize == null) recordingSize else IntSize(
                 maxOf(recordingSize.width, outputSize.width), maxOf(recordingSize.height, outputSize.height))
             recordedConsumerSize = consumerSize
-            val source = if (luminanceState != null) {
+            val producerEffects = effectScope.materializedInputEffects
+            val mipAtlas = effectScope.materializedMipAtlas
+            val opticalStage = effectScope.materializedOpticalStage
+            val reusePyramidBaseForLuminance = luminanceState != null &&
+                mipAtlas != null && !mipAtlas.hasControlPlanes &&
+                producerEffects.isEmpty() && onDrawBackdrop === DefaultOnDrawBackdrop &&
+                effectScope.auxiliaryBackdrop == null && mipAtlas.composeTextureSource == null
+            val source = if (luminanceState != null && !reusePyramidBaseForLuminance) {
                 luminanceSourceLayer ?: requireGraphicsContext().createGraphicsLayer().also {
                     luminanceSourceLayer = it
                 }
@@ -711,14 +723,36 @@ private class DrawBackdropNode(
                 recordLayer(this@DrawBackdropNode, source, baseSize, recordLuminanceSourceBlock)
                 recordLuminanceProbe(source)
             }
-            val producerEffects = effectScope.materializedInputEffects
-            val mipAtlas = effectScope.materializedMipAtlas
-            val opticalStage = effectScope.materializedOpticalStage
             if (mipAtlas != null || producerEffects.isNotEmpty()) {
                 val context = requireGraphicsContext()
                 val passes = atlasPasses ?: NativeGlassAtlasPasses(context).also { atlasPasses = it }
                 val privateCapture = backdrop is LayerBackdrop && onDrawBackdrop === DefaultOnDrawBackdrop &&
                     effectScope.auxiliaryBackdrop == null
+                var sharedPyramid: SharedStaticMipPyramid? = null
+                var sharedTranslation = Offset.Zero
+                if (mipAtlas != null && mipAtlas.quarterAreaTiles && producerEffects.isEmpty() &&
+                    source == null && onDrawBackdrop === DefaultOnDrawBackdrop &&
+                    effectScope.auxiliaryBackdrop == null && effectScope.samplingScale == 0.5f &&
+                    android.os.Build.VERSION.SDK_INT >= 36 && drawContext.canvas.nativeCanvas.isHardwareAccelerated
+                ) {
+                    val staticBackdrop = (backdrop as? LayerBackdrop)?.takeIf { it.staticContent }
+                    val coords = layoutCoordinates
+                    if (staticBackdrop != null && coords != null) {
+                        val translation = staticBackdrop.unitTranslationTo(coords)
+                        if (translation != null) {
+                            val cache = (staticBackdrop.sharedMipCache as? SharedStaticMipPyramid)
+                                ?: SharedStaticMipPyramid().also { staticBackdrop.sharedMipCache = it }
+                            if (cache.ensureUpdated(
+                                    staticBackdrop, mipAtlas.rects.size, mipAtlas.colorManaged, context,
+                                    effectScope, effectScope.sourceDensity, layoutDirection,
+                                )
+                            ) {
+                                sharedPyramid = cache
+                                sharedTranslation = translation
+                            }
+                        }
+                    }
+                }
                 val previous = if (mipAtlas?.hasControlPlanes == true) {
                     val controlFullBacking = effectScope.nativeGlassHardwareRendering &&
                         android.os.Build.VERSION.SDK_INT >= 36
@@ -736,13 +770,27 @@ private class DrawBackdropNode(
                         recordingScope = this,
                         privateCapture = privateCapture,
                         inputEffects = producerEffects,
-                        sourceSupport = if (mipAtlas.canPropagateSourceBounds && producerEffects.isEmpty()) boundedSourcePixels(baseSize) else null,
+                        sourceSupport = if (sharedPyramid == null && mipAtlas.canPropagateSourceBounds && producerEffects.isEmpty()) boundedSourcePixels(baseSize) else null,
                         record = { target, targetSize, block ->
                             recordLayer(this@DrawBackdropNode, target, targetSize, block)
                         },
                         sourceBlock = if (source != null) recordBackdropFromLuminanceBlock else recordBackdropBlock,
+                        sharedPyramid = sharedPyramid,
+                        sharedTranslation = sharedTranslation,
+                        sharedPadding = padding,
                     )
                     null
+                } else if (mipAtlas != null && sharedPyramid != null && android.os.Build.VERSION.SDK_INT >= 33) {
+                    passes.recordFromSharedPyramid(
+                        mipAtlas,
+                        sharedPyramid,
+                        sharedTranslation,
+                        padding,
+                        record = { target, targetSize, block ->
+                            recordLayer(this@DrawBackdropNode, target, targetSize, block)
+                        },
+                        recordingScope = this,
+                    )
                 } else if (mipAtlas != null) passes.recordPyramid(
                     mipAtlas,
                     recordingScope = this,
@@ -764,6 +812,17 @@ private class DrawBackdropNode(
                     }
                     inputLayer
                 }
+                if (reusePyramidBaseForLuminance) {
+                    if (sharedPyramid != null) {
+                        recordLuminanceProbeFromShared(
+                            sharedPyramid.levelLayer(0),
+                            sharedPyramid.levelSize(0),
+                            sharedTranslation,
+                        )
+                    } else {
+                        passes.rawBaseLayer()?.let { recordLuminanceProbe(it) }
+                    }
+                }
                 atlasProducerLayer = previous
                 // The final layer's raw repaint evaluates the producer over the complete
                 // atlas before the final effect is composed into the visible shape.
@@ -772,7 +831,8 @@ private class DrawBackdropNode(
                 val finalInputSize = if (effectScope.nativeGlassHardwareRendering && effectScope.nativeMaterialCompleted &&
                     mipAtlas != null && (mipAtlas.textureStages.isNotEmpty() || mipAtlas.hasControlPlanes || opticalStage != null) &&
                     android.os.Build.VERSION.SDK_INT >= 36) {
-                    consumerSize.withFullHardwareBacking(effectScope.outputInset)
+                    if (mipAtlas.hasControlPlanes) consumerSize.withFullHardwareBacking(effectScope.outputInset)
+                    else consumerBacking.resolve(consumerSize, alignTo64 = true, inset = effectScope.outputInset)
                 } else consumerSize
                 if (NativeGlassAtlasBackingCopy) {
                     val backing = atlasBackingLayer ?: context.createGraphicsLayer().also { atlasBackingLayer = it }
@@ -830,7 +890,16 @@ private class DrawBackdropNode(
         val headroom = nativeGlassDisplayHeadroom(view)
         val headroomChanged = effectScope.nativeGlassHeadroom != headroom
         effectScope.nativeGlassHeadroom = headroom
-        val geometryChanged = effectScope.update(this, samplingScale(size, this))
+        val rawScale = samplingScale(size, this)
+        val staticBackdrop = (backdrop as? LayerBackdrop)?.takeIf {
+            it.staticContent && android.os.Build.VERSION.SDK_INT >= 36 &&
+                onDrawBackdrop === DefaultOnDrawBackdrop &&
+                drawContext.canvas.nativeCanvas.isHardwareAccelerated
+        }
+        val canShareStatic = staticBackdrop != null && rawScale in 0.25f..0.5f &&
+            layoutCoordinates?.let { staticBackdrop.unitTranslationTo(it) } != null
+        val effectiveScale = if (canShareStatic) 0.5f else rawScale
+        val geometryChanged = effectScope.update(this, effectiveScale)
         val revision = effectRevision
         if (revision != appliedEffectRevision || geometryChanged || colorSpaceChanged || headroomChanged) {
             observeEffects()
@@ -1050,6 +1119,35 @@ private class DrawBackdropNode(
         captureLuminance(state, probe)
     }
 
+    private fun DrawScope.recordLuminanceProbeFromShared(
+        sharedBase: GraphicsLayer,
+        sharedBaseSize: IntSize,
+        translation: Offset,
+    ) {
+        val state = luminanceState ?: return
+        val width = effectScope.size.width
+        val height = effectScope.size.height
+        if (!width.isFinite() || !height.isFinite() || width <= 0f || height <= 0f) return
+        if (!luminanceSourceDirty && luminanceProbeRevision == luminanceRevision && luminanceProbeLayer != null) return
+        if (luminanceCapturing) return
+
+        val probe = luminanceProbeLayer ?: requireGraphicsContext().createGraphicsLayer().also {
+            luminanceProbeLayer = it
+        }
+        recordLayer(this@DrawBackdropNode, probe, IntSize(16, 16)) {
+            scale(16f / width, 16f / height, Offset.Zero) {
+                translate(translation.x * 0.5f, translation.y * 0.5f) {
+                    clipRect(0f, 0f, sharedBaseSize.width.toFloat(), sharedBaseSize.height.toFloat()) {
+                        drawLayer(sharedBase)
+                    }
+                }
+            }
+        }
+        luminanceSourceDirty = false
+        luminanceProbeRevision = luminanceRevision
+        captureLuminance(state, probe)
+    }
+
     private fun DrawScope.recordStandaloneLuminanceProbe() {
         val state = luminanceState ?: return
         if (!luminanceSourceDirty && luminanceProbeRevision == luminanceRevision && luminanceProbeLayer != null) return
@@ -1233,6 +1331,7 @@ private class DrawBackdropNode(
         atlasBackingLayer?.let(graphicsContext::releaseGraphicsLayer)
         atlasProducerLayer = null
         atlasBackingLayer = null
+        consumerBacking.reset()
         foregroundClipPath = null
         foregroundClipRoundRect = null
 

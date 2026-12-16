@@ -16,7 +16,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -84,6 +86,21 @@ class LayerBackdrop @JvmOverloads internal constructor(
     private var screenMatrix: Matrix? = null
     private val sourceObservers = LinkedHashSet<() -> Unit>()
     private var sourceObserverSnapshot = emptyList<() -> Unit>()
+    internal var sharedMipCache: SharedBackdropMipCache? = null
+
+    internal fun releaseSharedMipCache(context: GraphicsContext) {
+        sharedMipCache?.release(context)
+        sharedMipCache = null
+    }
+
+    /** Returns source-to-consumer pixel translation when the transform is an exact unit translation. */
+    internal fun unitTranslationTo(consumer: LayoutCoordinates): Offset? {
+        if (!consumer.isAttached) return null
+        val source = layerCoordinates?.takeIf { it.isAttached } ?: return null
+        if (!updateTransform(source, consumer) || !sourceToConsumer.isUnitTranslation()) return null
+        val v = sourceToConsumer.values
+        return Offset(v[12], v[13])
+    }
 
     override fun observeSourceChanges(observer: () -> Unit): () -> Unit {
         if (sourceObservers.add(observer)) sourceObserverSnapshot = sourceObservers.toList()
@@ -207,6 +224,10 @@ private fun FloatArray.isAxisAligned(): Boolean =
         this[7] == 0f && this[8] == 0f && this[9] == 0f && this[11] == 0f && this[15] == 1f
 
 /** Fill edges that lie inside the consumer region, in consumer pixels; null edges lie outside. */
+internal interface SharedBackdropMipCache {
+    fun release(context: GraphicsContext)
+}
+
 private data class UniformFillSignature(
     val backdrop: LayerBackdrop,
     val left: Float?,

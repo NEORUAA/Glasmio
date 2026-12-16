@@ -138,11 +138,10 @@ fun BackdropEffectScope.nativeControlLens(
             pass.setFloatUniform("gaussianTotal", weights.total)
             pass.setFloatUniform("gaussianSize", blurredSize.width.toFloat(), blurredSize.height.toFloat())
             if (fusedExtract) {
-                // H reads the original source at the quarter-grid sample positions; V
-                // consumes the materialized H plane at the unchanged quarter texel pitch.
-                val inputSize = if (axis == 0) base else blurredSize
-                pass.setFloatUniform("gaussianInputScale", if (axis == 0) blurScale else 1f)
-                pass.setFloatUniform("gaussianInputSize", inputSize.width.toFloat(), inputSize.height.toFloat())
+                // Stage 0 pre-scales the raw plane by blurScale (0.25x) into the quarter-sized FBO
+                // before Gaussian H runs, avoiding a 16x oversized FBO and fragment invocation count.
+                pass.setFloatUniform("gaussianInputScale", 1f)
+                pass.setFloatUniform("gaussianInputSize", blurredSize.width.toFloat(), blurredSize.height.toFloat())
             }
             if (!planeOnlyBlur) pass.setFloatUniform("planeSize", base.width.toFloat(), base.height.toFloat())
             stages += RenderEffect.createRuntimeShaderEffect(pass, "content")

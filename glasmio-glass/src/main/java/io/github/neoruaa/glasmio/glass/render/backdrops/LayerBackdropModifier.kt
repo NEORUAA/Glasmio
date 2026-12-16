@@ -212,10 +212,12 @@ private class LayerBackdropNode(
     }
 
     override fun onDetach() {
+        val graphics = requireGraphicsContext()
         contentLayer?.let {
-            requireGraphicsContext().releaseGraphicsLayer(it)
+            graphics.releaseGraphicsLayer(it)
             contentLayer = null
         }
+        backdrop.releaseSharedMipCache(graphics)
         unregisterCapture()
         backdrop.clearRecordingCoordinates()
     }
