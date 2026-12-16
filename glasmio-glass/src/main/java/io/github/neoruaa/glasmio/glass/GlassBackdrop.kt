@@ -236,6 +236,7 @@ class CrossWindowBackdrop(
     private val sourceToGlass = Matrix()
     private val screenToGlass = Matrix()
     private var recordedSourceSize = IntSize.Zero
+    private var recordedSourceRevision = -1L
     private var recordedSourceFrame: Int? = null
     internal var detachedSlot: DetachedSharedBackdrop.Slot? = null
 
@@ -274,6 +275,7 @@ class CrossWindowBackdrop(
                 cached,
             )
             if (cached.size != bufferSize || recordedSourceSize != sourceSize ||
+                recordedSourceRevision != source.recordingRevision ||
                 (frame != null && recordedSourceFrame != frame) || detachedSlot?.recordedImage !== image
             ) {
                 cached.clip = true
@@ -292,6 +294,7 @@ class CrossWindowBackdrop(
                 }
                 detachedSlot?.recordedImage = image
                 recordedSourceSize = sourceSize
+                recordedSourceRevision = source.recordingRevision
                 recordedSourceFrame = frame
             }
             if (image == null) slot?.requestWhenLive()

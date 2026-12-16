@@ -30,9 +30,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.emptyBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
@@ -171,8 +174,13 @@ internal fun GlasmioSheetSurface(
     // Modal sheet surfaces render in a separate dialog window; the shared backdrop
     // lives in the app window, so sample it with window-space coordinates. The library's
     // localPositionOf mapping cannot cross compose owners and silently sampled nothing.
+    val sheetRaster = if (appearance.usesBackdrop && backdrop is LayerBackdrop) rememberGraphicsLayer() else null
     val backdropRenderer = if (appearance.usesBackdrop) {
-        rememberCrossWindowBackdrop(backdrop)
+        if (backdrop is LayerBackdrop && sheetRaster != null) {
+            remember(backdrop, sheetRaster) { CrossWindowBackdrop(backdrop, sheetRaster, renderScale = 0.5f) }
+        } else {
+            rememberCrossWindowBackdrop(backdrop)
+        }
     } else {
         emptyBackdrop()
     }

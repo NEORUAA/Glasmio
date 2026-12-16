@@ -485,6 +485,7 @@ private fun SampleNavigation(
         headerEntries.keys.retainAll(tabStacks.values.flatten().toSet() + setOf(frame.fromEntryKey, frame.toEntryKey))
     }
     val bottomBackdrop = rememberSharedGlassBackdrop(navigationBackdrop, navigationBackdrop)
+    val modalBackdrop = rememberDetachedSharedGlassBackdrop(bottomBackdrop) { true }
     val adaptiveNavigation = rememberGlasmioAdaptiveNavigationState()
     val navigationLayout = glasmioNavigationLayout()
     val topTabs = navigationLayout == GlasmioNavigationLayout.TopTabs
@@ -589,9 +590,10 @@ private fun SampleNavigation(
                                 CompositionLocalProvider(LocalSampleHeaderEntry provides headerEntry(entryKey)) {
                                 val wallpaper = route in wallpaperRoutes
                                 val overlay: @Composable BoxScope.(LayerBackdrop) -> Unit = { source ->
-                                        // Reuse GlasmioNavigationScaffold's navigationBackdrop directly for modal blur consumers
-                                        // instead of nesting an extra full-screen LayerBackdrop inside every page.
-                                        CompositionLocalProvider(LocalBlurBackdrop provides navigationBackdrop) {
+                                        // Reuse the shared detached page backdrop for modal blur consumers so
+                                        // cross-window sheets sample a flattened 0.5x texture instead of re-traversing
+                                        // the host window's live glass chrome on every frame.
+                                        CompositionLocalProvider(LocalBlurBackdrop provides modalBackdrop) {
                                             Box(Modifier.fillMaxSize().then(if (currentKey == entryKey)
                                                 Modifier.nestedScroll(navigationScrollState.nestedScrollConnection) else Modifier)) {
                                                 Box(Modifier.fillMaxSize()) {
