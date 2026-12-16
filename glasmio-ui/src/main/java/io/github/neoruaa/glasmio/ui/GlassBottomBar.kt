@@ -111,7 +111,19 @@ data class GlasmioTabItem<T>(
     val label: String,
     val symbol: SfSymbol,
     val contentDescription: String = label,
-)
+    val badge: GlasmioBarButtonItemBadge?,
+) {
+    constructor(key: T, label: String, symbol: SfSymbol, contentDescription: String = label) :
+        this(key, label, symbol, contentDescription, badge = null)
+
+    // Preserve the published default-argument copy entry point.
+    fun copy(
+        key: T = this.key,
+        label: String = this.label,
+        symbol: SfSymbol = this.symbol,
+        contentDescription: String = this.contentDescription,
+    ): GlasmioTabItem<T> = copy(key, label, symbol, contentDescription, badge)
+}
 
 @androidx.compose.runtime.Immutable
 private data class StableGlassTabItems<T>(
@@ -1196,6 +1208,7 @@ fun <T> GlasmioNavigationBar(
                         role = Role.Tab,
                         onClick = { onExpandState.value() },
                     )
+                    .glasmioBadgeSemantics((compactItem ?: selectedItem).badge)
                     .semantics(mergeDescendants = true) {
                         contentDescription = (compactItem ?: selectedItem).contentDescription
                         selected = hasSelection && compactItem == null
@@ -1277,7 +1290,8 @@ private fun <T> FullTabContent(
                                     role = Role.Tab,
                                     onClick = { onSelected(item.key) },
                                 )
-                                .semantics { this.selected = selected },
+                                .semantics { this.selected = selected }
+                                .glasmioBadgeSemantics(item.badge),
                         )
                         .then(
                             if (onItemBoundsChanged != null) Modifier.onGloballyPositioned { coordinates ->
@@ -1421,40 +1435,50 @@ private fun <T> NavigationTabContent(
 ) {
     val colors = LocalGlassColors.current
     val isHorizontal = style == GlasmioNavigationBarStyle.Horizontal
-    SfIcon(
-        symbol = item.symbol,
-        contentDescription = item.contentDescription,
-        tint = if (selected) selectedIconTint ?: colors.accent else colors.content,
-        size = style.iconSize,
-        fontSize = if (isHorizontal) TextUnit.Unspecified else 16.sp,
-        weight = if (isHorizontal) null else FontWeight.Medium,
-        fontFeatureSettings = "'ss16' 1",
-        fitGlyphToBounds = isHorizontal,
-        modifier = Modifier
-            .then(
-                if (isHorizontal) Modifier
-                else if (labelAlpha != null) Modifier.navigationTabIconPadding(labelAlpha)
-                else Modifier.padding(top = 3.dp),
-            )
-            .then(
-                if (onIconBoundsChanged != null) Modifier.onGloballyPositioned {
-                    onIconBoundsChanged(it.boundsInWindow())
-                } else Modifier,
-            )
-            .then(
-                if (iconAlpha != null) Modifier.graphicsLayer { alpha = iconAlpha() } else Modifier,
-            )
-            .then(
-                if (selected && (selectedColorFilter != null || rasterizeBeforeScale)) {
-                    Modifier.graphicsLayer {
-                        colorFilter = selectedColorFilter?.value
-                        if (rasterizeBeforeScale) compositingStrategy = CompositingStrategy.Offscreen
-                    }
-                } else {
-                    Modifier
-                },
-            ),
-    )
+    val badge = item.badge
+    val iconFade = if (iconAlpha != null) Modifier.graphicsLayer { alpha = iconAlpha() } else Modifier
+    val iconPadding = when {
+        isHorizontal -> Modifier
+        labelAlpha != null -> Modifier.navigationTabIconPadding(labelAlpha)
+        else -> Modifier.padding(top = 3.dp)
+    }
+    GlasmioBadgedBox(
+        badge,
+        // The portrait inset belongs to the icon and its badge so both clear the rail's clip.
+        modifier = if (badge != null) iconFade.then(iconPadding) else Modifier,
+        announceBadge = false,
+    ) {
+        SfIcon(
+            symbol = item.symbol,
+            contentDescription = item.contentDescription,
+            tint = if (selected) selectedIconTint ?: colors.accent else colors.content,
+            size = style.iconSize,
+            fontSize = if (isHorizontal) TextUnit.Unspecified else 16.sp,
+            weight = if (isHorizontal) null else FontWeight.Medium,
+            fontFeatureSettings = "'ss16' 1",
+            fitGlyphToBounds = isHorizontal,
+            modifier = Modifier
+                .then(if (badge == null) iconPadding else Modifier)
+                .then(
+                    if (onIconBoundsChanged != null) Modifier.onGloballyPositioned {
+                        onIconBoundsChanged(it.boundsInWindow())
+                    } else Modifier,
+                )
+                .then(
+                    if (badge == null) iconFade else Modifier,
+                )
+                .then(
+                    if (selected && (selectedColorFilter != null || rasterizeBeforeScale)) {
+                        Modifier.graphicsLayer {
+                            colorFilter = selectedColorFilter?.value
+                            if (rasterizeBeforeScale) compositingStrategy = CompositingStrategy.Offscreen
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+        )
+    }
     Text(
         text = item.label,
         color = colors.content,

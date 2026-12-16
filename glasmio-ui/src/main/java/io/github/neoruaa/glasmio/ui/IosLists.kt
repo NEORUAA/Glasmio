@@ -68,7 +68,7 @@ import androidx.compose.ui.unit.Dp
 private val GroupedListRadius = 26.dp
 private val RegularListRowHeight = 52.dp
 private val GroupedListShape = ContinuousRoundedRectangle(GroupedListRadius)
-private val LocalGroupedListCoordinates = staticCompositionLocalOf<State<LayoutCoordinates?>?> { null }
+internal val LocalGroupedListCoordinates = staticCompositionLocalOf<State<LayoutCoordinates?>?> { null }
 
 private val OptionRowIconSize = 24.dp
 internal val LocalOptionTrailing = staticCompositionLocalOf { false }
@@ -266,6 +266,7 @@ fun GlasmioGroupedList(
     val colors = LocalGlassColors.current
     val shape = GroupedListShape
     val groupCoordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val swipeActionsState = rememberGlasmioSwipeActionsState()
     val sheetGroup = framed && LocalIosSheetMaterialContext.current != null && !LocalMergedGlassCards.current
     Column(
         (if (sheetGroup) modifier.sheetCardGroup() else modifier)
@@ -285,6 +286,7 @@ fun GlasmioGroupedList(
     ) {
         CompositionLocalProvider(
             LocalGroupedListCoordinates provides if (framed) groupCoordinates else null,
+            LocalGroupedListSwipeActions provides swipeActionsState,
             LocalMergedGlassCards provides true,
             LocalGroupedListIconColor provides colors.accent,
             LocalContentColor provides colors.content,

@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
 import io.github.neoruaa.glasmio.core.LocalGlassDimensions
+import io.github.neoruaa.glasmio.ui.GlasmioBadgedBox
 import io.github.neoruaa.glasmio.ui.GlasmioSearchToolbar
 import io.github.neoruaa.glasmio.glass.GlasmioToolbarActionHost
 import io.github.neoruaa.glasmio.glass.GlasmioToolbarActionStyle
@@ -135,7 +136,13 @@ internal fun GlasmioHeaderSearchLayer(group: GlasmioHeaderGroup, originInWindow:
                                     Box(
                                         Modifier.defaultMinSize(minWidth = 44.dp).height(44.dp).padding(horizontal = 10.dp),
                                         contentAlignment = Alignment.Center,
-                                    ) { action.content() }
+                                    ) {
+                                        GlasmioBadgedBox(
+                                            action.badge,
+                                            announceBadge = false,
+                                            content = action.content,
+                                        )
+                                    }
                                 }
                             }
                         }

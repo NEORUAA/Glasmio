@@ -88,7 +88,8 @@ data class GlasmioHeaderGroup(
 ) {
     init { require(actions.map { it.key }.distinct().size == actions.size) { "Duplicate header action keys" } }
 }
-data class GlasmioHeaderAction(
+@ExposedCopyVisibility
+data class GlasmioHeaderAction private constructor(
     val key: Any,
     val visualKey: Any,
     val contentDescription: String,
@@ -100,7 +101,47 @@ data class GlasmioHeaderAction(
     /** Separate hold action. Menu anchors default to [onClick] for holds. */
     val onLongClick: (() -> Unit)? = null,
     val content: @Composable () -> Unit,
-)
+    val badge: GlasmioBarButtonItemBadge?,
+) {
+    constructor(
+        key: Any,
+        visualKey: Any,
+        contentDescription: String,
+        onClick: () -> Unit,
+        enabled: Boolean = true,
+        menuAnchor: GlasmioMenuAnchorState? = null,
+        overflowSystemName: String? = null,
+        onLongClick: (() -> Unit)? = null,
+        content: @Composable () -> Unit,
+    ) : this(key, visualKey, contentDescription, onClick, enabled, menuAnchor, overflowSystemName, onLongClick, content, null)
+
+    constructor(
+        key: Any,
+        visualKey: Any,
+        contentDescription: String,
+        onClick: () -> Unit,
+        enabled: Boolean = true,
+        menuAnchor: GlasmioMenuAnchorState? = null,
+        overflowSystemName: String? = null,
+        onLongClick: (() -> Unit)? = null,
+        badge: GlasmioBarButtonItemBadge?,
+        content: @Composable () -> Unit,
+    ) : this(key, visualKey, contentDescription, onClick, enabled, menuAnchor, overflowSystemName, onLongClick, content, badge)
+
+    // Preserve the published member order and default-argument copy entry point.
+    fun copy(
+        key: Any = this.key,
+        visualKey: Any = this.visualKey,
+        contentDescription: String = this.contentDescription,
+        onClick: () -> Unit = this.onClick,
+        enabled: Boolean = this.enabled,
+        menuAnchor: GlasmioMenuAnchorState? = this.menuAnchor,
+        overflowSystemName: String? = this.overflowSystemName,
+        onLongClick: (() -> Unit)? = this.onLongClick,
+        content: @Composable () -> Unit = this.content,
+    ): GlasmioHeaderAction =
+        GlasmioHeaderAction(key, visualKey, contentDescription, onClick, enabled, menuAnchor, overflowSystemName, onLongClick, content, badge)
+}
 
 private class HeaderOverflowState {
     val anchor = GlasmioMenuAnchorState()
@@ -141,7 +182,7 @@ private fun overflowItems(
                 systemName = action.overflowSystemName,
                 icon = {
                     CompositionLocalProvider(LocalSfToolbarSymbols provides true) {
-                        action.content()
+                        GlasmioBadgedBox(action.badge, content = action.content)
                     }
                 },
                 enabled = action.enabled,
@@ -673,6 +714,7 @@ fun GlasmioPageBody(
 private data class LayerKey(val action: Any, val visual: Any)
 private class HeaderLayer(var action: GlasmioHeaderAction, visible: Float) {
     var content = action.content
+    var badge by mutableStateOf(action.badge)
     val visibility = HeaderTrack(visible)
     val x = HeaderTrack(0f, positionTolerance = .1f, velocityTolerance = 1f)
     var width = 0
@@ -961,6 +1003,7 @@ private fun HeaderGroup(
                 LayerKey(it.key, it.visualKey) == identity
             } ?: layer.action
             layer.content = liveAction.content
+            layer.badge = liveAction.badge
         }
         layer.visibility.target = targetVisibility
         layer.visibility.spring = if (tracking) HeaderSprings.interactive else HeaderSprings.geometry
@@ -1113,7 +1156,7 @@ private fun HeaderGroup(
                             }
                         }.padding(horizontal = 10.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
                         CompositionLocalProvider(LocalSfToolbarSymbols provides true, LocalGlassContentColor provides LocalGlassColors.current.content) {
-                            layer.content()
+                            GlasmioBadgedBox(layer.badge, announceBadge = false, content = layer.content)
                         }
                     }
                 }
@@ -1138,7 +1181,7 @@ private fun HeaderGroup(
                         onClick = if (ownsInteraction) action.onClick else null,
                         onLongClick = longClick.takeIf { anchor == null },
                     ) {
-                        if (ownsInteraction) Box(Modifier.matchParentSize().semantics {
+                        if (ownsInteraction) Box(Modifier.matchParentSize().glasmioBadgeSemantics(action.badge).semantics {
                             contentDescription = action.contentDescription
                             if (anchor != null && longClick != null) onLongClick {
                                 longClick()

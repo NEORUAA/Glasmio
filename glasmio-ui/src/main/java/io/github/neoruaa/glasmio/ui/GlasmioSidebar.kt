@@ -28,6 +28,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -137,14 +138,28 @@ fun GlasmioSidebarRow(
     detail: String? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+) = GlasmioSidebarRow(title, symbol, selected, detail, onClick, modifier, badge = null)
+
+@Composable
+fun GlasmioSidebarRow(
+    title: String,
+    symbol: SfSymbol,
+    selected: Boolean = false,
+    detail: String? = null,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badge: GlasmioBarButtonItemBadge?,
 ) {
     val colors = LocalGlassColors.current
     GlasmioSidebarRow(
-        title, selected, onClick, modifier,
+        title, selected, onClick, modifier.glasmioBadgeSemantics(badge),
         leading = { SfIcon(symbol, null, size = 20.dp, tint = colors.accent) },
         trailing = {
             if (detail != null) Text(detail, style = IosTypography.body, color = colors.secondaryContent,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+            if (badge != null) {
+                GlasmioBadge(badge, Modifier.padding(start = 8.dp).clearAndSetSemantics { })
+            }
         },
     )
 }

@@ -97,6 +97,9 @@ import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
+import io.github.neoruaa.glasmio.ui.GlasmioBadgedBox
+import io.github.neoruaa.glasmio.ui.GlasmioBarButtonItemBadge
+import io.github.neoruaa.glasmio.ui.glasmioBadgeSemantics
 import io.github.neoruaa.glasmio.ui.GlasmioSearchToolbar
 import io.github.neoruaa.glasmio.ui.NavigationBarSurfaceHeight
 import kotlin.math.roundToInt
@@ -461,6 +464,12 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                     },
                 )
                 CompositionLocalProvider(LocalBottomControlContactMemberActive provides auxiliaryContactActive) {
+                    val iconMovement = Modifier.graphicsLayer {
+                        if (!detachTrailingItem) {
+                            translationY = ((sourceIconCenter.value?.y ?: size.height / 2f) -
+                                surfaceHeight.toPx() / 2f) * (1f - compactProgress.value)
+                        }
+                    }
                     FloatingNavigationControl(
                         compactProgress = compactProgress,
                         onClick = { onSelected(trailingItem.key) },
@@ -473,24 +482,26 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                         itemSelected = trailingItem.key == selectedKey,
                         itemActive = auxiliaryActive.value,
                         itemContentDescription = trailingItem.contentDescription,
+                        itemBadge = trailingItem.badge,
                         onBoundsChanged = { bounds -> onItemBoundsChanged?.invoke(trailingItem.key, bounds) },
                     ) {
-                        SfIcon(
-                            trailingItem.symbol,
-                            contentDescription = trailingItem.contentDescription,
-                            tint = LocalGlassColors.current.let { if (trailingItem.key == selectedKey) it.accent else it.content },
-                            size = style.iconSize,
-                            fontSize = if (isHorizontal) TextUnit.Unspecified else 16.sp,
-                            weight = if (isHorizontal) null else FontWeight.Medium,
-                            fontFeatureSettings = "'ss16' 1",
-                            fitGlyphToBounds = isHorizontal,
-                            modifier = Modifier.graphicsLayer {
-                                if (!detachTrailingItem) {
-                                    translationY = ((sourceIconCenter.value?.y ?: size.height / 2f) -
-                                        surfaceHeight.toPx() / 2f) * (1f - compactProgress.value)
-                                }
-                            },
-                        )
+                        GlasmioBadgedBox(
+                            trailingItem.badge,
+                            modifier = if (trailingItem.badge != null) iconMovement else Modifier,
+                            announceBadge = false,
+                        ) {
+                            SfIcon(
+                                trailingItem.symbol,
+                                contentDescription = trailingItem.contentDescription,
+                                tint = LocalGlassColors.current.let { if (trailingItem.key == selectedKey) it.accent else it.content },
+                                size = style.iconSize,
+                                fontSize = if (isHorizontal) TextUnit.Unspecified else 16.sp,
+                                weight = if (isHorizontal) null else FontWeight.Medium,
+                                fontFeatureSettings = "'ss16' 1",
+                                fitGlyphToBounds = isHorizontal,
+                                modifier = if (trailingItem.badge == null) iconMovement else Modifier,
+                            )
+                        }
                     }
                 }
             },
@@ -563,6 +574,7 @@ private fun FloatingNavigationControl(
     itemSelected: Boolean? = null,
     itemActive: Boolean = true,
     itemContentDescription: String? = null,
+    itemBadge: GlasmioBarButtonItemBadge? = null,
     onBoundsChanged: ((Rect) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -570,6 +582,7 @@ private fun FloatingNavigationControl(
     Box(
         modifier.size(surfaceHeight)
             .then(contact?.takeIf { it.capturesLensSource.value }?.neighborRecordingModifier ?: Modifier)
+            .glasmioBadgeSemantics(itemBadge.takeIf { itemActive })
             .then(if (!itemActive) Modifier.clearAndSetSemantics {} else if (itemSelected != null) Modifier.clearAndSetSemantics {
                 role = Role.Tab
                 selected = itemSelected

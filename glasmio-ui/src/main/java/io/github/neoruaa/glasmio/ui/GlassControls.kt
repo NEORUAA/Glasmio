@@ -12,8 +12,6 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -26,7 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.LocalContentColor
@@ -51,14 +48,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as colorLerp
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -71,13 +65,11 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -285,10 +277,6 @@ fun GlasmioSwitch(
     }
 }
 
-/**
- * iOS 27 liquid slider with immediate local drag feedback.
- * The caller owns [value]; use local preview state when persisting changes asynchronously.
- */
 @Composable
 fun GlasmioSlider(
     value: Float,
@@ -298,205 +286,11 @@ fun GlasmioSlider(
     enabled: Boolean = true,
     backdrop: Backdrop = emptyBackdrop(),
     onValueChangeFinished: (() -> Unit)? = null,
-) {
-    require(value.isFinite()) { "Slider value must be finite." }
-    require(valueRange.start.isFinite() && valueRange.endInclusive.isFinite() &&
-        valueRange.start < valueRange.endInclusive &&
-        (valueRange.endInclusive - valueRange.start).isFinite()) {
-        "Slider range must have finite, increasing bounds and a finite span."
-    }
-    val colors = LocalGlassColors.current
-    val appearance = LocalGlassAppearance.current
-    val light = !colors.isDark
-    val accent = colors.accent
-    val track = (if (light) {
-        Color(0xFF787878).copy(alpha = 0.20f)
-    } else {
-        Color(0xFF787880).copy(alpha = 0.36f)
-    }).let {
-        if (appearance.reduceTransparency) it.compositeOver(colors.elevatedBackground) else it
-    }
-    val trackBackdrop = rememberLayerBackdrop()
-    val lensOverlay = rememberSheetControlLensOverlay()
-    val lensSource = rememberControlLensSource(backdrop, active = appearance.usesRefraction)
-    val currentEnabled by rememberUpdatedState(enabled)
-    val currentValue by rememberUpdatedState(value.coerceIn(valueRange))
-    val currentOnValueChange by rememberUpdatedState(onValueChange)
-    val currentOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
-    var dragValue by remember(valueRange, enabled) {
-        mutableFloatStateOf(value.coerceIn(valueRange))
-    }
-    var dragging by remember(valueRange, enabled) { mutableStateOf(false) }
-    val displayedValue = if (dragging) dragValue else currentValue
-    val updateValue by rememberUpdatedState<(Float) -> Unit> { next ->
-        val target = next.coerceIn(valueRange)
-        val previous = if (dragging) dragValue else currentValue
-        if (dragging) dragValue = target
-        if (target != previous) currentOnValueChange(target)
-    }
-    val progress = {
-        (displayedValue - valueRange.start) / (valueRange.endInclusive - valueRange.start)
-    }
-
-    BoxWithConstraints(
-        modifier
-            .swipeBackExcluded(enabled)
-            .fillMaxWidth()
-            .height(40.dp)
-            .then(lensSource.modifier)
-            .then(lensOverlay?.anchorModifier ?: Modifier)
-            .progressSemantics(displayedValue, valueRange)
-            .semantics {
-                if (!enabled) disabled()
-                setProgress { requested ->
-                    if (!enabled || !requested.isFinite()) {
-                        false
-                    } else {
-                        val target = requested.coerceIn(valueRange)
-                        if (target == displayedValue) {
-                            false
-                        } else {
-                            updateValue(target)
-                            currentOnValueChangeFinished?.invoke()
-                            true
-                        }
-                    }
-                }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        val trackWidth = constraints.maxWidth
-        val thumbWidthPx = with(LocalDensity.current) { 37.dp.roundToPx() }.coerceAtMost(trackWidth)
-        val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
-        val currentTrackWidth by rememberUpdatedState(trackWidth)
-        val currentThumbWidth by rememberUpdatedState(thumbWidthPx)
-        val currentLtr by rememberUpdatedState(ltr)
-        val scope = rememberCoroutineScope()
-        val animation = remember(scope, valueRange, enabled) {
-            DampedDragAnimation(
-                animationScope = scope,
-                initialValue = value.fastCoerceIn(valueRange.start, valueRange.endInclusive),
-                valueRange = valueRange,
-                visibilityThreshold = (valueRange.endInclusive - valueRange.start) / 1000f,
-                initialScale = 1f,
-                pressedScale = 1.5f,
-                onDragStarted = {},
-                onDragStopped = {},
-                onDrag = { _, _ -> },
-                lensStyle = NativeControlLensStyle.SliderThumb,
-            )
-        }
-        val updateFromPosition by rememberUpdatedState<(Float) -> Unit> { x ->
-            val fraction = ((x - currentThumbWidth / 2f) /
-                (currentTrackWidth - currentThumbWidth).coerceAtLeast(1)).coerceIn(0f, 1f)
-            updateValue(
-                if (currentLtr) lerp(valueRange.start, valueRange.endInclusive, fraction)
-                else lerp(valueRange.endInclusive, valueRange.start, fraction),
-            )
-        }
-        val finishGesture by rememberUpdatedState {
-            if (currentEnabled) currentOnValueChangeFinished?.invoke()
-            dragging = false
-            animation.release()
-        }
-        val thumbBackdrop = rememberCombinedBackdrop(lensSource.backdrop, trackBackdrop)
-        val thumbGlassModifier = remember(thumbBackdrop, animation, appearance, colors.isDark, accent) {
-            Modifier.drawPlainBackdrop(
-                backdrop = if (appearance.usesRefraction) thumbBackdrop else emptyBackdrop(),
-                shape = { Capsule() },
-                effects = {
-                    if (appearance.usesRefraction) {
-                        nativeControlLens(
-                            style = NativeControlLensStyle.SliderThumb,
-                            liftProgress = animation.pressProgress,
-                            isDark = colors.isDark,
-                            tint = accent,
-                        )
-                    }
-                },
-                onDrawSurface = {
-                    if (!appearance.usesRefraction) {
-                        drawRect(Color.White)
-                        drawRoundRect(
-                            color = Color.Black.copy(alpha = 0.12f),
-                            cornerRadius = CornerRadius(size.height / 2f),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
-                        )
-                    }
-                },
-            )
-        }
-        Box(
-            Modifier.then(if (appearance.usesRefraction) Modifier.layerBackdrop(trackBackdrop, reuseContent = true) else Modifier)
-                .fillMaxWidth(),
-        ) {
-            Box(
-                Modifier
-                    .background(track, ConvexCapsule)
-                    .height(6.dp)
-                    .fillMaxWidth(),
-            )
-            Box(
-                Modifier
-                    .background(accent, ConvexCapsule)
-                    .height(6.dp)
-                    .layout { measurable, constraints ->
-                        val placeable = measurable.measure(constraints)
-                        val width = (constraints.maxWidth * progress()).fastRoundToInt()
-                        layout(width, placeable.height) { placeable.place(0, 0) }
-                    },
-            )
-        }
-        val thumb: @Composable BoxScope.() -> Unit = {
-            Box(
-                Modifier.align(Alignment.CenterStart)
-                    .offset {
-                        // Place the lens before it records the backdrop for this position.
-                        IntOffset(((trackWidth - thumbWidthPx) * progress()).fastRoundToInt(), 0)
-                    }
-                    .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-                    .size(width = 37.dp, height = 24.dp)
-                    .nativeControlLensGeometry(
-                        NativeControlLensStyle.SliderThumb,
-                        horizontalProgress = { if (appearance.usesRefraction) animation.pressProgress else 0f },
-                    )
-                    .then(thumbGlassModifier),
-            )
-        }
-        val isLifted by remember(animation) { derivedStateOf { animation.pressProgress > 0f } }
-        PlaceControlLens(lensOverlay.takeIf { appearance.usesRefraction }, active = { isLifted }, content = thumb)
-        // Use a stationary input surface. Measuring deltas in the translated thumb's
-        // coordinates subtracts its own movement and makes dragging feel damped.
-        Box(
-            Modifier.fillMaxSize()
-                .pointerInput(enabled, valueRange, animation) {
-                    if (!enabled) return@pointerInput
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        animation.press()
-                        try {
-                            awaitHorizontalControlGesture(
-                                down,
-                                onTap = { up ->
-                                    updateFromPosition(up.position.x)
-                                    currentOnValueChangeFinished?.invoke()
-                                },
-                                onDrag = { _, position, _ ->
-                                    if (!dragging) {
-                                        dragValue = currentValue
-                                        dragging = true
-                                    }
-                                    updateFromPosition(position.x)
-                                },
-                            )
-                        } finally {
-                            if (dragging) finishGesture() else animation.release()
-                        }
-                    }
-                },
-        )
-    }
-}
+) = GlasmioSlider(
+    value, onValueChange, modifier, valueRange, enabled, backdrop,
+    trackConfiguration = null,
+    onValueChangeFinished = onValueChangeFinished,
+)
 
 @Composable
 fun GlasmioCard(

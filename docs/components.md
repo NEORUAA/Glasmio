@@ -10,13 +10,17 @@ Glasmio uses state-hoisted Compose APIs: pass a value and handle its change call
 | Text styles | `GlasmioTextStyles`, `glasmioTextStyles`, `rememberGlasmioTextStyles`, `IosTextStyle`, `IosTextVariant`, `IosDynamicTypeSize` |
 | Glass | `GlasmioBackdropHost`, `GlasmioBackdropProvider`, `GlassSurface`, `GlassSurfaceStyle`, `GlassEmphasis`, `rememberCrossWindowBackdrop`, `rememberSharedGlassBackdrop`, `rememberRasterizedBackdrop` |
 | Buttons | `GlasmioButton`, `GlasmioIconButton`, `GlasmioButtonSize`, `GlasmioButtonDefaults` |
-| Controls | `GlasmioSwitch`, `GlasmioSlider`, `GlasmioVolumeSlider`, `GlasmioAdaptiveSlider`, `GlasmioStepper`, `GlasmioSegmentedControl`, `GlasmioScrollableTabRow`, `GlasmioColorPicker` |
+| Controls | `GlasmioSwitch`, `GlasmioSlider`, `GlasmioSliderTrackConfiguration`, `GlasmioSliderStyle`, `GlasmioVolumeSlider`, `GlasmioAdaptiveSlider`, `GlasmioStepper`, `GlasmioSegmentedControl`, `GlasmioScrollableTabRow`, `GlasmioColorPicker` |
+| Pickers | `GlasmioPickerView`, `GlasmioPickerComponent`, `GlasmioDatePicker`, `GlasmioDatePickerMode`, `GlasmioDatePickerStyle`, `GlasmioCalendarView` |
+| Indicators | `GlasmioPageControl`, `GlasmioPageControlBackgroundStyle`, `GlasmioPageControlDirection`, `GlasmioProgressView`, `GlasmioProgressViewStyle`, `GlasmioProgressIndicator` |
+| Unavailable content | `GlasmioContentUnavailableView`, `GlasmioContentUnavailableConfiguration`, `GlasmioContentUnavailableAction` |
 | Input | `GlasmioTextField`, `GlasmioSearchBar`, `GlasmioSearchToolbar`, `GlasmioEditableText` |
 | Messages | `GlasmioMessageBubble`, `MessageBubbleShape`, `MessageBubbleDefaults`, `GlasmioMessageContextMenu`, `GlasmioMessageReaction`, `GlasmioMessageReactionArtwork` |
 | Text editing | `GlasmioTextSelectionHost`, `GlasmioTextSelectionMenu`, `GlasmioTextSelectionLabels`, `GlasmioMagnifier`, `GlasmioLoupeMotion`, `GlasmioLoupeFlex`, `rememberGlasmioLoupeFollow`, `GlasmioLoupeFollowState` |
-| Lists | `GlasmioCard`, `GlasmioGroupedList`, `GlasmioListRow`, `GlasmioCardTitle`, `GlasmioSectionTitle`, `GlasmioGroupedTableFooter`, `GlasmioListValuePill`, `GlasmioListSwipeActions`, `GlasmioListSwipeAction`, `GlasmioSwipeActionStyle`, `GlasmioReorderableGroup` |
+| Lists | `GlasmioCard`, `GlasmioGroupedList`, `GlasmioListRow`, `GlasmioCardTitle`, `GlasmioSectionTitle`, `GlasmioGroupedTableFooter`, `GlasmioListValuePill`, `GlasmioListSwipeActions`, `GlasmioSwipeActionsConfiguration`, `GlasmioContextualAction`, `GlasmioContextualActionStyle`, `rememberGlasmioSwipeActionsState`, `GlasmioListSwipeAction`, `GlasmioSwipeActionStyle`, `GlasmioReorderableGroup` |
 | Toolbars | `GlasmioTopBar`, `GlasmioTopBarStyle`, `GlasmioToolbarActionGroup`, `GlasmioToolbarActionStyle`, `GlasmioBottomToolbar`, `GlasmioSheetTopToolbar`, `GlasmioSheetToolbarButton`, `GlasmioSheetButton` |
 | Navigation | `GlasmioNavigationBar`, `GlasmioNavigationBarWithTrailingItem`, `GlasmioTabItem`, `GlasmioNavigationScrollState`, `rememberGlasmioNavigationScrollState`, `Modifier.glasmioNavigationScrollHint` |
+| Badges | `GlasmioBarButtonItemBadge`, `GlasmioBadge`, `GlasmioBadgedBox` |
 | Menus | `GlasmioMenu`, `GlasmioMenuItem`, `GlasmioContextMenu`, `GlasmioCascadingMenu`, `GlasmioCascadingMenuItem`, `GlasmioPopUpButton`, `rememberGlasmioMenuAnchorState`, `Modifier.glasmioMenuAnchor` |
 | Anchored help and content | `GlasmioTooltip`, `GlasmioPopover` |
 | Alerts | `GlasmioAlertDialog`, `GlasmioAlertButtonSpec`, `GlasmioAlertButtonRole`, `GlasmioAlertButtonLayout`, `GlasmioAlertSurface`, `GlasmioAlertButton`, `GlasmioAlertFieldGroup`, `GlasmioAlertTextField` |
@@ -159,6 +163,31 @@ fun ControlsScreen() = ExampleHost {
 
 Supply localized descriptions for icon-only actions and Stepper controls. Use `enabled = false` for disabled controls. Slider values and range endpoints must be finite, with an increasing range.
 
+`GlasmioSliderTrackConfiguration` follows UIKit's `UISlider.TrackConfiguration`.
+Use `numberOfTicks` for even spacing or pass explicit `Tick` positions.
+`allowsTickValuesOnly` confines adjustments to the available ticks. Tick positions,
+`neutralValue`, and `enabledRange` are fractions along the track. Value callbacks use
+the slider's `valueRange`. Accessibility advances through irregular stops in order
+and announces the tick title or its formatted value. The lifted thumb stretches when dragged past an endpoint
+and springs back when the motion settles. In `GlasmioSliderStyle.Thumbless`, drag
+from anywhere on the track to adjust the current value. The track expands under
+the finger and stretches at the endpoints. Set `isContinuous = false` to report
+a drag's value on release.
+[iPhone 13 mini measurements](../.local-research/ios/native-slider-swipe/FINDINGS.md#uislider)
+
+```kotlin
+var speed by remember { mutableFloatStateOf(1.25f) }
+val stops = remember {
+    GlasmioSliderTrackConfiguration(numberOfTicks = 5, allowsTickValuesOnly = true)
+}
+GlasmioSlider(
+    value = speed,
+    onValueChange = { speed = it },
+    valueRange = 0.5f..2f,
+    trackConfiguration = stops,
+)
+```
+
 `GlasmioSegmentedControl` keeps its 32 dp text layout by default. Set `height` and `itemContent`
 for taller icon segments; each pair's label remains its accessibility name. The content slot is
 rendered in both the optical source and the visible row, so icons refract with the lens. The
@@ -188,6 +217,49 @@ completed adjustment. A cancelled drag restores the confirmed preview without fi
 `deferSelection = true`, the renderer owns the local draft during a gesture and returns to the
 external value after release. Values such as `0.4f` remain continuous in both geometry and progress
 accessibility. `labels`, `showLabels`, and `captionOverride` provide captions.
+
+## Pickers
+
+Use `GlasmioPickerView` for one or more wheel columns. Give each
+`GlasmioPickerComponent` its localized labels, selected row and accessibility
+name. The callback gives the component and row indices.
+
+`GlasmioDatePicker` uses `LocalDateTime` for date and time and `Duration` for
+countdown. The date picker supports `Wheels`, `Compact`, and `Inline` presentations,
+with localized labels and optional date bounds. Set `minuteInterval` to a divisor
+of 60. Use `GlasmioCalendarView` for a standalone calendar that selects a date.
+[Apple's picker guide](https://developer.apple.com/design/human-interface-guidelines/pickers)
+
+## Page, progress, and unavailable content
+
+`GlasmioPageControl` reports zero-based page indices. Bind its current page and
+callback to a Compose pager. Use `allowsContinuousInteraction` to control scrubbing
+and `hidesForSinglePage` to hide a lone indicator. The default tints follow the
+theme. Set both indicator tints when placing the control over a photo.
+[UIPageControl](https://developer.apple.com/documentation/uikit/uipagecontrol)
+
+`GlasmioProgressView` takes a fraction from 0 to 1. Use `GlasmioProgressIndicator`
+while the total amount of work is unknown.
+[UIProgressView](https://developer.apple.com/documentation/uikit/uiprogressview)
+
+```kotlin
+GlasmioContentUnavailableView(
+    GlasmioContentUnavailableConfiguration.search(
+        text = "No Results",
+        secondaryText = "Try another search.",
+    ),
+)
+```
+
+Use the `empty`, `loading`, and `search` configurations with localized strings.
+The empty and search configurations can carry an image and up to two actions.
+[UIContentUnavailableConfiguration](https://developer.apple.com/documentation/uikit/uicontentunavailableconfiguration-swift.struct)
+
+`GlasmioTabItem`, `GlasmioHeaderAction`, and `GlasmioSidebarRow` accept a
+`GlasmioBarButtonItemBadge`. Use `indicatorBadge`, `badgeWithCount`, or
+`badgeWithString`, and supply a localized accessibility description where a
+dot or bare count needs context. Attach a badge to a custom icon with `GlasmioBadgedBox`.
+[UIBarButtonItemBadge](https://developer.apple.com/documentation/uikit/uibarbuttonitembadge)
 
 For a device capability that supports only three positions, opt in with `discrete = true`, or
 `adaptiveDiscrete = true` on the grouped overload. Interaction selects `0f` below `.31f`, `1f`
@@ -330,10 +402,39 @@ The sample's Lists page demonstrates the pull gesture in a lazy list and an adap
 
 Preferences present values and report edits. The host chooses DataStore, database, network, or in-memory storage. Disable a row's content without dimming its separator. Set `showTopSeparator = false` on the first preference row in a group.
 
-Labeled swipe actions default to Apple's `SymbolAndLabelTall` layout: a 60 × 38 point
-symbol capsule with its caption below, within a 68 point action slot. `SymbolOnly`
-and `SymbolAndLabel` expose the other source variants. Reorderable groups keep
-separators attached to fixed list slots while the grabbed row moves.
+Wrap the row in `GlasmioListSwipeActions` and pass `leadingSwipeActions`,
+`trailingSwipeActions`, or both. The sides follow the layout direction. In each
+`GlasmioSwipeActionsConfiguration`, the first action sits at the outer edge and runs
+when the user swipes all the way across. Set `performsFirstActionWithFullSwipe = false`
+to require a tap. Give icon-only actions a localized `contentDescription`.
+Pass the same `rememberGlasmioSwipeActionsState()` to rows across groups to let
+opening one row close the previous row.
+
+```kotlin
+GlasmioListSwipeActions(
+    leadingSwipeActions = GlasmioSwipeActionsConfiguration(
+        listOf(GlasmioContextualAction(title = "Flag", systemName = "flag.fill", handler = onFlag)),
+        performsFirstActionWithFullSwipe = false,
+    ),
+    trailingSwipeActions = GlasmioSwipeActionsConfiguration(
+        listOf(
+            GlasmioContextualAction(
+                style = GlasmioContextualActionStyle.Destructive,
+                systemName = "trash",
+                contentDescription = "Delete",
+                handler = onDelete,
+            ),
+        ),
+    ),
+) {
+    GlasmioListRow("Receipt")
+}
+```
+
+The slot-based swipe-action overload accepts `SymbolOnly`, `SymbolAndLabel`, and
+`SymbolAndLabelTall`. Reorderable groups keep separators attached to fixed list slots
+while the grabbed row moves.
+[iPhone 13 mini measurements](../.local-research/ios/native-slider-swipe/FINDINGS.md#uitableview-swipe-actions)
 
 ## Menus
 

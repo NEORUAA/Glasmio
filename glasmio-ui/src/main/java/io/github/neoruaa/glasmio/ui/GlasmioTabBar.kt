@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
@@ -42,6 +43,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toIntSize
 import com.kyant.shapes.Capsule
@@ -115,16 +118,19 @@ private fun <T> tabBarNaturalWidths(items: List<GlasmioTabItem<T>>): List<Dp> {
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = IosTypography.body
-    return remember(items, density, textMeasurer, labelStyle) {
+    val badgeWidths = if (items.any { it.badge != null }) {
+        items.map { item -> item.badge?.let { it.badgeWidth(textMeasurer) + TabBadgeGap } ?: 0.dp }
+    } else emptyList()
+    return remember(items, density, textMeasurer, labelStyle, badgeWidths) {
         val regular = labelStyle.copy(fontWeight = FontWeight.SemiBold)
         val selected = labelStyle.copy(fontWeight = FontWeight.Bold)
-        items.map { item ->
+        items.mapIndexed { index, item ->
             val label = AnnotatedString(item.label)
             val width = maxOf(
                 textMeasurer.measure(label, regular, maxLines = 1).size.width,
                 textMeasurer.measure(label, selected, maxLines = 1).size.width,
             )
-            with(density) { width.toDp() } + 32.dp
+            with(density) { width.toDp() } + 32.dp + (badgeWidths.getOrNull(index) ?: 0.dp)
         } + GlasmioTabBarDefaults.ActionWidth
     }
 }
@@ -403,24 +409,30 @@ fun <T> GlasmioTabBar(
                             .onGloballyPositioned { onSearchBoundsChanged(it.boundsInWindow()) } else Modifier)
                         .then(if (interactive && isInteractive) Modifier
                             .semantics { contentDescription = item.contentDescription }
+                            .glasmioBadgeSemantics(item.badge)
                             .selectable(selected, interactionSource = null, indication = null, role = Role.Tab,
                                 onClick = { onUserSelected(item.key) }) else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (item.key == searchKey) SfIcon(SfSymbol.Search, null, size = 17.dp,
-                        inkHeight = 17.dp, weight = FontWeight.SemiBold, fitGlyphToBounds = false,
-                        tint = if (!interactive) colors.accent else if (selected)
-                            androidx.compose.ui.graphics.lerp(colors.accent, colors.content, animation.pressProgress)
-                            else colors.content)
-                    else BasicText(item.label,
-                        style = if (interactive) labelStyle else labelStyle.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                        color = {
-                            if (!interactive) colors.accent else if (selected)
+                    if (item.key == searchKey) {
+                        SfIcon(SfSymbol.Search, null, size = 17.dp,
+                            inkHeight = 17.dp, weight = FontWeight.SemiBold, fitGlyphToBounds = false,
+                            tint = if (!interactive) colors.accent else if (selected)
                                 androidx.compose.ui.graphics.lerp(colors.accent, colors.content, animation.pressProgress)
-                            else colors.content
-                        })
+                                else colors.content)
+                    } else {
+                        TabLabel(item.badge) { labelModifier ->
+                            BasicText(item.label,
+                                style = if (interactive) labelStyle else labelStyle.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = labelModifier,
+                                color = {
+                                    if (!interactive) colors.accent else if (selected)
+                                        androidx.compose.ui.graphics.lerp(colors.accent, colors.content, animation.pressProgress)
+                                    else colors.content
+                                })
+                        }
+                    }
                 }
             }
         }
@@ -486,6 +498,42 @@ fun <T> GlasmioTabBar(
         )
         if (selectedIndex >= 0 && appearance.usesRefraction && isRuntimeShaderSupported()) {
             NavigationIndicatorLensWarmup(isDark = colors.isDark)
+        }
+    }
+}
+
+private val TabBadgeGap = 4.dp
+
+/** Keep the badge in the capsule's straight middle band and give both strings an ellipsis budget. */
+@Composable
+private fun TabLabel(badge: GlasmioBarButtonItemBadge?, label: @Composable (Modifier) -> Unit) {
+    if (badge == null) {
+        label(Modifier.padding(horizontal = 8.dp))
+        return
+    }
+    Layout(
+        content = {
+            label(Modifier)
+            GlasmioBadge(badge, Modifier.clearAndSetSemantics { })
+        },
+    ) { children, constraints ->
+        val inset = minOf(8.dp.roundToPx(), constraints.maxWidth / 8)
+        val availableWidth = constraints.maxWidth - 2 * inset
+        val gap = minOf(TabBadgeGap.roundToPx(), availableWidth / 8)
+        val naturalLabelWidth = children[0].maxIntrinsicWidth(constraints.maxHeight)
+        val badgeWidth = minOf(
+            availableWidth - gap,
+            maxOf(17.dp.roundToPx(), availableWidth / 2, availableWidth - gap - naturalLabelWidth),
+        )
+        val indicator = children[1].measure(Constraints(maxWidth = badgeWidth, maxHeight = constraints.maxHeight))
+        val text = children[0].measure(
+            Constraints(maxWidth = availableWidth - indicator.width - gap, maxHeight = constraints.maxHeight),
+        )
+        val width = constraints.constrainWidth(text.width + gap + indicator.width + 2 * inset)
+        val height = constraints.constrainHeight(maxOf(text.height, indicator.height))
+        layout(width, height) {
+            text.placeRelative(inset, (height - text.height) / 2)
+            indicator.placeRelative(inset + text.width + gap, (height - indicator.height) / 2)
         }
     }
 }

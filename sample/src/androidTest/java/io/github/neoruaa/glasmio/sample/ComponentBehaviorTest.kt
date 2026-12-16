@@ -83,6 +83,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.neoruaa.glasmio.core.DefaultGlassDiffusion
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.IosTypography
@@ -3665,6 +3666,36 @@ class SampleNavigationBehaviorTest {
         rule.onNode(hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex) and
             hasAnyAncestor(hasTestTag("component-catalog"))).performScrollToNode(entry)
         rule.onNode(entry).assertIsDisplayed().performClick()
+    }
+
+    @Test fun liquidGlassSettingsSliderPersistsContinuousValuesAndItsDefaultDetent() {
+        val context = rule.activity.applicationContext
+        val initial = DemoPreferences.load(context, systemDark = false)
+        try {
+            initial.copy(reduceTransparency = false, glassDiffusion = DefaultGlassDiffusion).save(context)
+            rule.activityRule.scenario.recreate()
+            awaitSampleHome()
+            rule.onNode(tab and hasContentDescription("Settings")).performClick()
+            awaitDisplayed(hasTestTag("settings-liquid-glass")).performClick()
+
+            val slider = hasTestTag("liquid-glass-diffusion-slider")
+            awaitDisplayed(hasTestTag("liquid-glass-settings-content")).performScrollToNode(slider)
+            awaitDisplayed(slider).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(.37f)) }
+            rule.runOnIdle {
+                assertEquals(.37f, DemoPreferences.load(context, systemDark = false).glassDiffusion, .001f)
+            }
+            rule.onNode(slider).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(.51f)) }
+            rule.runOnIdle {
+                assertEquals(DefaultGlassDiffusion, DemoPreferences.load(context, systemDark = false).glassDiffusion, .001f)
+            }
+            rule.onNodeWithContentDescription("Tinted").performClick()
+            rule.runOnIdle {
+                assertEquals(1f, DemoPreferences.load(context, systemDark = false).glassDiffusion, .001f)
+            }
+        } finally {
+            initial.save(context)
+            rule.activityRule.scenario.recreate()
+        }
     }
 
     @Test fun catalogGlassPreviewOpensMaterialsAndReturnsHome() {

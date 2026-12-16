@@ -37,6 +37,8 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.*
@@ -120,6 +122,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.io.IOException
+import java.time.Duration
+import java.time.LocalDateTime
 import kotlin.math.roundToInt
 
 private data class SampleAssets(
@@ -620,6 +624,8 @@ private fun SampleNavigation(
                                                                 "MaterialTab", "Materials" -> MaterialsDemo(layout, navigate)
                                                                 "Controls" -> ControlsDemo(layout)
                                                                 "Navigation" -> NavigationDemo(layout)
+                                                                "Indicators" -> IndicatorsDemo(layout)
+                                                                "Pickers" -> PickersDemo(layout)
                                                                 "SettingsTab" -> DemoSettings(
                                                                     layout, currentDark, currentOnDark, currentReduceTransparency,
                                                                     currentOnReduceTransparency, currentGlassDiffusion,
@@ -792,13 +798,14 @@ private fun SampleSidebar(
         GlasmioSidebarSearchField(query, { query = it }, onSearch = onSearch, placeholder = "Search Components")
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 10.dp)) {
             items(tabs.filter { it.label.contains(query, ignoreCase = true) }, key = { it.key }) { tab ->
-                GlasmioSidebarRow(tab.label, tab.symbol, selected == tab.key, onClick = { onSelected(tab.key) })
+                GlasmioSidebarRow(tab.label, tab.symbol, selected == tab.key, onClick = { onSelected(tab.key) }, badge = tab.badge)
             }
             item {
                 GlasmioSidebarSectionHeader("Components", componentsExpanded, { componentsExpanded = it })
             }
             if (componentsExpanded) {
-                items(listOf("Controls", "Navigation", "Lists", "Menus", "Sheets", "Text Editing", "Text Styles and Dynamic Type", "Messages")
+                items(listOf("Controls", "Navigation", "Lists", "Menus", "Sheets", "Text Editing", "Text Styles and Dynamic Type",
+                    "Messages", "Indicators", "Pickers")
                     .filter { it.contains(query, ignoreCase = true) }) { route ->
                     GlasmioSidebarRow(route, SfSymbol.Layers, onClick = { onComponentSelected(route) })
                 }
@@ -1012,6 +1019,8 @@ private val catalog = listOf(
     CatalogEntry("Text Styles and Dynamic Type", "textformat.size", "Type and hierarchy", "Typography"),
     CatalogEntry("Text Editing", "character.cursor.ibeam", "Selection and input"),
     CatalogEntry("Messages", "message", "Bubbles and reactions"),
+    CatalogEntry("Indicators", "ellipsis.circle", "Pages, progress, and empty states"),
+    CatalogEntry("Pickers", "calendar", "Wheels, dates, and times"),
 )
 private val catalogComponents = catalog.drop(1)
 
@@ -1327,6 +1336,18 @@ private fun ControlsDemo(layout: SamplePageLayout) {
     var enabled by rememberSaveable { mutableStateOf(true) }
     var checked by rememberSaveable { mutableStateOf(true) }
     var value by rememberSaveable { mutableFloatStateOf(0.45f) }
+    var steppedValue by rememberSaveable { mutableFloatStateOf(0.5f) }
+    var balance by rememberSaveable { mutableFloatStateOf(0f) }
+    val steppedTrack = remember {
+        GlasmioSliderTrackConfiguration(numberOfTicks = 5, allowsTickValuesOnly = true)
+    }
+    val balanceTrack = remember {
+        GlasmioSliderTrackConfiguration(
+            allowsTickValuesOnly = false,
+            neutralValue = 0.5f,
+            ticks = listOf(0.25f, 0.5f, 0.75f).map { GlasmioSliderTrackConfiguration.Tick(position = it) },
+        )
+    }
     var step by rememberSaveable { mutableIntStateOf(3) }
     var text by rememberSaveable { mutableStateOf("") }
     var segment by rememberSaveable { mutableIntStateOf(0) }
@@ -1356,13 +1377,43 @@ private fun ControlsDemo(layout: SamplePageLayout) {
         item {
             Column {
                 GlasmioCardTitle("Slider")
-                GlasmioCard(Modifier.fillMaxWidth()) {
+                GlasmioGroupedList {
                     GlasmioListRow(
-                        title = "${(value * 100).toInt()}%",
+                        title = "Continuous · ${(value * 100).roundToInt()}%",
                         enabled = enabled,
                         showTopSeparator = false,
                         adjustment = {
-                            GlasmioSlider(value, { value = it }, Modifier.fillMaxWidth(), enabled = enabled)
+                            GlasmioSlider(
+                                value, { value = it },
+                                Modifier.fillMaxWidth().semantics { contentDescription = "Continuous slider" },
+                                enabled = enabled,
+                            )
+                        },
+                    )
+                    GlasmioListRow(
+                        title = "Stepped · ${(steppedValue * 100).roundToInt()}%",
+                        enabled = enabled,
+                        adjustment = {
+                            GlasmioSlider(
+                                steppedValue, { steppedValue = it },
+                                Modifier.fillMaxWidth().semantics { contentDescription = "Stepped slider" },
+                                enabled = enabled,
+                                trackConfiguration = steppedTrack,
+                            )
+                        },
+                    )
+                    GlasmioListRow(
+                        title = "Balance · ${(balance * 100).roundToInt()}",
+                        enabled = enabled,
+                        adjustment = {
+                            GlasmioSlider(
+                                balance, { balance = it },
+                                Modifier.fillMaxWidth().semantics { contentDescription = "Balance slider" },
+                                valueRange = -1f..1f,
+                                enabled = enabled,
+                                trackConfiguration = balanceTrack,
+                                sliderStyle = GlasmioSliderStyle.Thumbless,
+                            )
                         },
                     )
                 }
@@ -1502,6 +1553,152 @@ private fun ControlsDemo(layout: SamplePageLayout) {
 }
 
 @Composable
+private fun IndicatorsDemo(layout: SamplePageLayout) {
+    val pages = listOf("Photos" to "photo", "Music" to "music.note", "Books" to "book.closed", "Maps" to "map")
+    val pager = rememberPagerState { pages.size }
+    val scope = rememberCoroutineScope()
+    val colors = LocalGlassColors.current
+    var progress by rememberSaveable { mutableFloatStateOf(.35f) }
+    var running by rememberSaveable { mutableStateOf(false) }
+    var loading by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(running) {
+        if (running) {
+            while (progress < 1f) {
+                delay(90)
+                progress = (progress + .025f).coerceAtMost(1f)
+            }
+            running = false
+        }
+    }
+    LaunchedEffect(loading) {
+        if (loading) {
+            delay(1_200)
+            loading = false
+        }
+    }
+    DemoList(layout) {
+        item {
+            GlasmioCardTitle("Page Control")
+            GlasmioGroupedList {
+                HorizontalPager(pager, Modifier.fillMaxWidth()) { page ->
+                    Column(
+                        Modifier.fillMaxWidth().height(118.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                    ) {
+                        SfIcon(pages[page].second, null, size = 32.dp, tint = colors.accent)
+                        Text(pages[page].first, style = IosTypography.headline)
+                    }
+                }
+                Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
+                    GlasmioPageControl(
+                        numberOfPages = pages.size,
+                        currentPage = pager.currentPage,
+                        onPageChange = { page -> scope.launch { pager.scrollToPage(page) } },
+                        modifier = Modifier.semantics { contentDescription = "Preview pages" },
+                        backgroundStyle = GlasmioPageControlBackgroundStyle.Prominent,
+                    )
+                }
+            }
+        }
+        item {
+            GlasmioCardTitle("Progress")
+            GlasmioGroupedList {
+                GlasmioListRow(
+                    title = "Sync · ${(progress * 100).roundToInt()}%",
+                    showTopSeparator = false,
+                    adjustment = {
+                        GlasmioProgressView(
+                            progress,
+                            Modifier.semantics { contentDescription = "Sync progress" },
+                        )
+                    },
+                )
+                GlasmioListRow(
+                    title = if (progress >= 1f) "Sync Again" else "Sync",
+                    enabled = !running,
+                    onClick = {
+                        if (progress >= 1f) progress = 0f
+                        running = true
+                    },
+                    showDisclosure = false,
+                    titleColor = colors.accent,
+                )
+            }
+        }
+        item {
+            GlasmioCardTitle("Unavailable Content")
+            GlasmioGroupedList {
+                val empty = GlasmioContentUnavailableConfiguration.empty(
+                    "No Downloads",
+                    "Downloaded items appear here.",
+                    systemName = "tray",
+                )
+                GlasmioContentUnavailableView(
+                    if (loading) GlasmioContentUnavailableConfiguration.loading("Checking Downloads")
+                    else empty.copy(button = GlasmioContentUnavailableAction("Refresh") { loading = true }),
+                    Modifier.heightIn(min = 208.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickersDemo(layout: SamplePageLayout) {
+    var hours by rememberSaveable { mutableIntStateOf(1) }
+    var minutes by rememberSaveable { mutableIntStateOf(2) }
+    val initialDate = remember { LocalDateTime.now().withMinute(0).withSecond(0).withNano(0) }
+    var date by rememberSaveable { mutableStateOf(initialDate) }
+    var countdown by rememberSaveable { mutableStateOf(Duration.ofMinutes(30)) }
+    DemoList(layout) {
+        item {
+            GlasmioCardTitle("Picker View")
+            GlasmioGroupedList {
+                GlasmioPickerView(
+                    components = listOf(
+                        GlasmioPickerComponent(List(12) { if (it == 1) "1 hour" else "$it hours" }, hours, "Hours"),
+                        GlasmioPickerComponent(List(12) { "${it * 5} min" }, minutes, "Minutes"),
+                    ),
+                    onSelectedRowChange = { component, row ->
+                        if (component == 0) hours = row else minutes = row
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        item {
+            GlasmioCardTitle("Date and Time")
+            GlasmioGroupedList {
+                GlasmioListRow("Date", showTopSeparator = false, trailing = {
+                    GlasmioDatePicker(date, { date = it }, mode = GlasmioDatePickerMode.Date, style = GlasmioDatePickerStyle.Compact)
+                })
+                GlasmioListRow("Time", trailing = {
+                    GlasmioDatePicker(date, { date = it }, mode = GlasmioDatePickerMode.Time, style = GlasmioDatePickerStyle.Compact)
+                })
+            }
+        }
+        item {
+            GlasmioCardTitle("Calendar")
+            GlasmioGroupedList {
+                GlasmioDatePicker(
+                    date, { date = it },
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    mode = GlasmioDatePickerMode.Date,
+                    style = GlasmioDatePickerStyle.Inline,
+                )
+            }
+        }
+        item {
+            GlasmioCardTitle("Countdown")
+            GlasmioGroupedList {
+                GlasmioDatePicker(countdown, { countdown = it }, modifier = Modifier.fillMaxWidth(), minuteInterval = 5)
+            }
+        }
+    }
+}
+
+@Composable
 private fun NavigationDemo(layout: SamplePageLayout) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var compact by rememberSaveable { mutableStateOf(false) }
@@ -1511,6 +1708,7 @@ private fun NavigationDemo(layout: SamplePageLayout) {
         label = "Navigation compact progress",
     )
     var style by rememberSaveable { mutableIntStateOf(0) }
+    var favoriteUpdates by rememberSaveable { mutableIntStateOf(3) }
     DemoList(layout) {
         item {
             GlasmioGroupedList {
@@ -1526,11 +1724,19 @@ private fun NavigationDemo(layout: SamplePageLayout) {
             GlasmioNavigationBarWithTrailingItem(
                 items = listOf(
                     GlasmioTabItem(0, "Home", SfSymbol.House),
-                    GlasmioTabItem(1, "Favorites", SfSymbol.Heart),
+                    GlasmioTabItem(
+                        1, "Favorites", SfSymbol.Heart,
+                        badge = favoriteUpdates.takeIf { it > 0 }?.let {
+                            GlasmioBarButtonItemBadge.badgeWithCount(it, contentDescription = "$it updates")
+                        },
+                    ),
                 ),
                 trailingItem = GlasmioTabItem(2, "Search", SfSymbol.Search),
                 selectedKey = selected,
-                onSelected = { selected = it },
+                onSelected = {
+                    selected = it
+                    if (it == 1) favoriteUpdates = 0
+                },
                 onExpand = { compact = false },
                 compactProgress = compactProgress,
                 style = GlasmioNavigationBarStyle.Portrait,
@@ -1542,8 +1748,12 @@ private fun NavigationDemo(layout: SamplePageLayout) {
         item {
             Section("Toolbars") {
                 GlasmioPopUpButton(GlasmioTopBarStyle.entries[style], GlasmioTopBarStyle.entries, { style = it.ordinal }, { it.name })
-                GlasmioTopBar("Title", subtitle = "Subtitle", style = GlasmioTopBarStyle.entries[style], actions = {
-                    GlasmioIconButton(onClick = {}) { SfIcon("ellipsis", "More") }
+                GlasmioTopBar("Favorites", style = GlasmioTopBarStyle.entries[style], actions = {
+                    GlasmioIconButton(onClick = { favoriteUpdates++ }) {
+                        GlasmioBadgedBox(GlasmioBarButtonItemBadge.indicatorBadge()) {
+                            SfIcon("bell", "Add a favorite update")
+                        }
+                    }
                 })
             }
         }
@@ -1556,10 +1766,12 @@ private fun ListDemo(bottomPadding: Dp) {
     var grid by rememberSaveable { mutableStateOf(false) }
     var entries by remember { mutableStateOf((1..24).toList()) }
     var refreshing by remember { mutableStateOf(false) }
-    var month by rememberSaveable { mutableStateOf("June 2024") }
-    var time by rememberSaveable { mutableStateOf("9:41 AM") }
-    var swipeRevealed by remember { mutableStateOf(false) }
-    var swipeItemVisible by rememberSaveable { mutableStateOf(true) }
+    var dateAndTime by rememberSaveable { mutableStateOf(LocalDateTime.now().withSecond(0).withNano(0)) }
+    val swipeActionsState = rememberGlasmioSwipeActionsState()
+    var messageRead by rememberSaveable { mutableStateOf(false) }
+    var messageFlagged by rememberSaveable { mutableStateOf(false) }
+    var messageArchived by rememberSaveable { mutableStateOf(false) }
+    var receiptVisible by rememberSaveable { mutableStateOf(true) }
     val colors = LocalGlassColors.current
     val scope = rememberCoroutineScope()
     val refresh: () -> Unit = {
@@ -1569,8 +1781,9 @@ private fun ListDemo(bottomPadding: Dp) {
                 try {
                     delay(1400)
                     entries = entries.drop(1) + entries.first()
-                    swipeRevealed = false
-                    swipeItemVisible = true
+                    swipeActionsState.close()
+                    messageArchived = false
+                    receiptVisible = true
                 } finally {
                     refreshing = false
                 }
@@ -1589,7 +1802,10 @@ private fun ListDemo(bottomPadding: Dp) {
         val layoutSymbol = if (grid) "list.bullet" else "rectangle.grid.2x2"
         listOf(
             GlasmioHeaderAction("list.refresh", "arrow.clockwise", "Refresh", { currentRefresh.value() }, enabled = !refreshing) { SfIcon("arrow.clockwise", null) },
-            GlasmioHeaderAction("list.layout", if (grid) "list.bullet" else "rectangle.grid.2x2", if (grid) "Show list" else "Show grid", { grid = !grid }) {
+            GlasmioHeaderAction("list.layout", layoutSymbol, if (grid) "Show list" else "Show grid", {
+                swipeActionsState.close()
+                grid = !grid
+            }) {
                 SfIcon(layoutSymbol, null)
             },
         )
@@ -1640,6 +1856,65 @@ private fun ListDemo(bottomPadding: Dp) {
                     verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing),
                 ) {
                     item(key = "large-title") { SampleLargeTitle("Lists", collapseProgress) }
+                    if (!messageArchived || receiptVisible) item(key = "swipe-actions") {
+                        GlasmioCardTitle("Swipe Actions")
+                        GlasmioGroupedList {
+                            if (!messageArchived) GlasmioListSwipeActions(
+                                state = swipeActionsState,
+                                leadingSwipeActions = GlasmioSwipeActionsConfiguration(
+                                    listOf(
+                                        GlasmioContextualAction(
+                                            contentDescription = if (messageRead) "Mark as Unread" else "Mark as Read",
+                                            systemName = if (messageRead) "envelope.badge" else "envelope.open",
+                                            backgroundColor = colors.accent,
+                                        ) { messageRead = !messageRead },
+                                    ),
+                                ),
+                                trailingSwipeActions = GlasmioSwipeActionsConfiguration(
+                                    listOf(
+                                        GlasmioContextualAction(
+                                            title = if (messageFlagged) "Unflag" else "Flag",
+                                            systemName = "flag.fill",
+                                            backgroundColor = if (colors.isDark) Color(0xFFFFA600) else Color(0xFFFF9500),
+                                        ) { messageFlagged = !messageFlagged },
+                                        GlasmioContextualAction(title = "Archive", systemName = "archivebox") {
+                                            messageArchived = true
+                                        },
+                                    ),
+                                    performsFirstActionWithFullSwipe = false,
+                                ),
+                            ) {
+                                GlasmioListRow(
+                                    "Travel Plans",
+                                    detail = if (messageRead) "Read" else "Unread",
+                                    showTopSeparator = false,
+                                    trailing = if (messageFlagged) {
+                                        { SfIcon("flag.fill", "Flagged", size = 17.dp, tint = colors.accent) }
+                                    } else null,
+                                )
+                            }
+                            if (receiptVisible) {
+                                GlasmioListSwipeActions(
+                                    state = swipeActionsState,
+                                    leadingSwipeActions = GlasmioSwipeActionsConfiguration(
+                                        listOf(GlasmioContextualAction(title = "Archive") { receiptVisible = false }),
+                                        performsFirstActionWithFullSwipe = false,
+                                    ),
+                                    trailingSwipeActions = GlasmioSwipeActionsConfiguration(
+                                        listOf(
+                                            GlasmioContextualAction(
+                                                style = GlasmioContextualActionStyle.Destructive,
+                                                systemName = "trash",
+                                                contentDescription = "Delete",
+                                            ) { receiptVisible = false },
+                                        ),
+                                    ),
+                                ) {
+                                    GlasmioListRow("Receipt", showTopSeparator = !messageArchived)
+                                }
+                            }
+                        }
+                    }
                     item(key = "reorderable") {
                         GlasmioReorderableGroup(reordered, { reordered = it }, "Reorder", "Move up", "Move down") {
                             Text(it, style = IosTypography.body, modifier = Modifier.weight(1f))
@@ -1694,11 +1969,11 @@ private fun ListDemo(bottomPadding: Dp) {
                                     )
                                 }
                             })
-                            GlasmioListRow("Date and Time", trailing = {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    GlasmioListValuePill(month, { month = if (month == "June 2024") "July 2024" else "June 2024" })
-                                    GlasmioListValuePill(time, { time = if (time == "9:41 AM") "10:41 AM" else "9:41 AM" })
-                                }
+                            GlasmioListRow("Date", trailing = {
+                                GlasmioDatePicker(dateAndTime, { dateAndTime = it }, mode = GlasmioDatePickerMode.Date, style = GlasmioDatePickerStyle.Compact)
+                            })
+                            GlasmioListRow("Time", trailing = {
+                                GlasmioDatePicker(dateAndTime, { dateAndTime = it }, mode = GlasmioDatePickerMode.Time, style = GlasmioDatePickerStyle.Compact)
                             })
                             GlasmioListRow("A long row title stays inside its layout and truncates cleanly", onClick = {})
                         }
@@ -1711,36 +1986,6 @@ private fun ListDemo(bottomPadding: Dp) {
                             GlasmioListRow("Delete", onClick = {}, showDisclosure = false,
                                 titleColor = colors.destructive, titleAlignment = TextAlign.Center)
                             GlasmioListRow("Unavailable", onClick = {}, enabled = false, showDisclosure = false)
-                        }
-                    }
-                    if (swipeItemVisible) {
-                        item(key = "swipe-actions") {
-                            GlasmioListSwipeActions(
-                                revealed = swipeRevealed,
-                                onRevealedChange = { swipeRevealed = it },
-                                actions = {
-                                    GlasmioListSwipeAction(
-                                        "circle.dashed", { swipeRevealed = false },
-                                        if (colors.isDark) Color(0xFF636366) else Color(0xFFAEAEB2),
-                                        label = "Action",
-                                    )
-                                    GlasmioListSwipeAction(
-                                        "circle.dashed", { swipeRevealed = false },
-                                        if (colors.isDark) Color(0xFF0091FF) else Color(0xFF0088FF),
-                                        label = "Action",
-                                    )
-                                    GlasmioListSwipeAction(
-                                        "circle.dashed", { swipeRevealed = false; swipeItemVisible = false },
-                                        if (colors.isDark) Color(0xFF30D158) else Color(0xFF34C759),
-                                        label = "Action",
-                                    )
-                                },
-                            ) {
-                                GlasmioListRow(
-                                    "Swipe Actions", subtitle = "Subtitle", detail = "Detail",
-                                    showTopSeparator = false, showDisclosure = true,
-                                )
-                            }
                         }
                     }
                     items(entries, key = { it }) { index ->
@@ -1878,13 +2123,10 @@ private fun SearchResults(query: String, padding: PaddingValues, onOpen: (String
     ) {
         if (matches.isEmpty()) {
             item {
-                Column(Modifier.fillMaxWidth().padding(vertical = 56.dp, horizontal = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SfIcon(SfSymbol.Search, null, size = 30.dp, tint = LocalGlassColors.current.tertiaryContent)
-                    Text("No Results", style = IosTypography.title2)
-                    Text("Try sliders, menus, or type.", style = IosTypography.subheadline,
-                        color = LocalGlassColors.current.secondaryContent, textAlign = TextAlign.Center)
-                }
+                GlasmioContentUnavailableView(
+                    GlasmioContentUnavailableConfiguration.search("No Results", "Try another search."),
+                    Modifier.padding(vertical = 32.dp),
+                )
             }
         } else {
             item {
