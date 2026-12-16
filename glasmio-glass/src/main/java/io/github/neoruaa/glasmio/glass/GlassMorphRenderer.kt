@@ -218,6 +218,8 @@ class GlassMorphRenderer(
     private var atlasPasses: NativeGlassAtlasPasses? = null
     private var atlasProducer: GraphicsLayer? = null
     private var atlasBacking: GraphicsLayer? = null
+    private val refractedBacking = RetainedBackingSize()
+    private val completedBacking = RetainedBackingSize()
     private var atlasInputActive = false
     private data class PackedMaterialRecording(
         val target: GraphicsLayer,
@@ -318,6 +320,8 @@ class GlassMorphRenderer(
         nativeFilterScope.reset()
         atlasPasses?.release()
         atlasPasses = null
+        refractedBacking.reset()
+        completedBacking.reset()
         packedMaterialRecording = null
     }
 
@@ -594,9 +598,10 @@ class GlassMorphRenderer(
                     outerOpacityMultiplier = if (sourceFilterProgress != null && sourceFilterMaterial == NavigationGlassMaterial.Clear)
                         sourceFilterProgress else 1f,
                     glassDiffusion = appearance.resolvedGlassDiffusion,
-                    pairedMenu = if (fuseTransitionRefraction) NativeGlassCompletion(
-                        requireNotNull(targetRecipe), isDark, clearFraction, sourceRecipe = sourceRecipe,
-                    ).programTopology() else null,
+                    // Split Stage A (mip optical sampling) and Stage B (7-ray aberration + dual completion)
+                    // into two compact programs: QGLC compile time scales superlinearly with IR size, so
+                    // fusing both stages into pairedMenuShader caused 160-217ms single-frame stalls.
+                    pairedMenu = null,
                 )
             }
             nativeFilterScope.renderEffect?.asAndroidRenderEffect()
@@ -605,8 +610,8 @@ class GlassMorphRenderer(
         val atlasEffects = nativeFilterScope.materializedInputEffects.takeIf { nativeBackgroundFilter }.orEmpty()
         val passes = atlasPasses
         val backing = atlasBacking
-        val pairedMenu = fuseTransitionRefraction && mipAtlas?.hasRegularMipLayout == true && Build.VERSION.SDK_INT >= 36
-        val menuInset = if (pairedMenu) FilterOutputInset else 0
+        val pairedMenu = false
+        val menuInset = 0
         if ((mipAtlas != null || atlasEffects.isNotEmpty()) && passes != null && (!NativeGlassAtlasBackingCopy || backing != null)) {
             val atlasSize = requireNotNull(nativeFilterScope.effectTextureSize)
             val producer = if (mipAtlas != null) passes.recordPyramid(mipAtlas,
@@ -638,7 +643,7 @@ class GlassMorphRenderer(
                 val opticalInput = if (Build.VERSION.SDK_INT >= 36 &&
                     (fuseTransitionRefraction || (filterField == null && !customOptics)) && mipAtlas != null &&
                     completeNativeMaterial && drawContext.canvas.nativeCanvas.isHardwareAccelerated)
-                    atlasSize.withFullHardwareBacking(menuInset)
+                    refractedBacking.resolve(atlasSize, alignTo64 = true, inset = menuInset)
                 else atlasSize
                 refracted.record(density = this@GlassMorphRenderer.density,
                     layoutDirection = recordedLayoutDirection, size = opticalInput) { drawLayer(producer) }
@@ -896,7 +901,7 @@ class GlassMorphRenderer(
             ) else null
             if (recording == null || recording != packedMaterialRecording) {
                 val finalInputSize = if (recording != null && Build.VERSION.SDK_INT >= 36) {
-                    packedSize.withFullHardwareBacking(menuInset)
+                    completedBacking.resolve(packedSize, alignTo64 = true, inset = menuInset)
                 } else packedSize
                 completed.record(this@GlassMorphRenderer.density, recordedLayoutDirection, finalInputSize) {
                     clipRect(0f, 0f, cw.toFloat(), ch.toFloat()) {
@@ -1155,7 +1160,7 @@ fun rememberMorphingNavigationGlass(
                 val profile = navigationGlassGeometryProfile(size.minDimension / density, surfaceMaterial)
                 val fillRatio = if (surfaceMaterial == NavigationGlassMaterial.Clear) 1f else 8f / 5f
                 val mipLod = nativeNavigationGlassLod(surfaceFrost.toPx() * opticalScale * DefaultGlassRenderScale * fillRatio)
-                val mipSupport = 4.5f * (2f.pow(ceil(mipLod)) - 1f) / DefaultGlassRenderScale
+                val mipSupport = navigationGlassMipSupport(mipLod) / DefaultGlassRenderScale
                 val customOptics = lensSource || refractionHeight.value.isFinite() || refractionAmount.value.isFinite()
                 val raySupport = if (customOptics) {
                     val amount = if (lensSource) 28.dp.toPx()
@@ -1230,12 +1235,15 @@ uniform float2 fieldExtent;
 float3 liquidAnalyticFieldGradient(float2 point, float normalMix) {
     float3 a = float3(0.0);
     float3 b = float3(0.0);
-    // Keep one supercircle SDF call site for both lobes.
+    bool anchorOnly = normalMix < -0.5;
+    // Keep one supercircle SDF call site for both lobes and anchor fallback.
     for (int lobe = 0; lobe < 2; ++lobe) {
-        float2 c = lobe == 0 ? center : secondaryCenter;
-        float2 hs = lobe == 0 ? halfSize : secondaryHalfSize;
-        float2 cr = lobe == 0 ? cornerRadii : secondaryRadii;
-        float3 f = nativeGlassRoundedField(point - c, hs, cr, normalMix);
+        int idx = anchorOnly ? 1 : lobe;
+        float2 c = idx == 0 ? center : secondaryCenter;
+        float2 hs = idx == 0 ? halfSize : secondaryHalfSize;
+        float2 cr = idx == 0 ? cornerRadii : secondaryRadii;
+        float3 f = nativeGlassRoundedField(point - c, hs, cr, anchorOnly ? 0.0 : normalMix);
+        if (anchorOnly) return f;
         if (lobe == 0) {
             a = f;
             if (secondaryEnabled < 0.5) return a;
@@ -1288,7 +1296,7 @@ $LiquidMorphFieldShader
 float3 navigationGlassField(float2 point) {
     float2 p = point + nativeFieldOrigin;
     float3 anchor = float3(0.0);
-    if (anchorOpticsMix > 0.0) anchor = nativeGlassRoundedField(p - secondaryCenter, secondaryHalfSize, secondaryRadii, 0.0);
+    if (anchorOpticsMix > 0.0) anchor = liquidAnalyticFieldGradient(p, -1.0);
     if (anchorOpticsMix >= 1.0) return anchor;
     float3 contour = liquidFieldGradient(p, shapeNormalMix);
     if (anchorOpticsMix <= 0.0) return contour;

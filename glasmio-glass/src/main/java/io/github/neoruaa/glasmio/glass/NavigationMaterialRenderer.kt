@@ -696,12 +696,125 @@ private val NavigationMaterialBlenderNoFillShader by lazy {
     NavigationMaterialBlenderShader.withoutNavigationMaterialFills()
 }
 
+/** Compact dual-appearance native face + tint program sharing one face evaluation path. */
+private fun buildAppearanceNativeShaderFunctions(prefix: String, hasFills: Boolean, hasTint: Boolean): String = """
+uniform float ${prefix}materialAppearanceMix;
+uniform float ${prefix}materialOpacity;
+uniform float4 ${prefix}face;
+uniform float4 ${prefix}faceFill;
+uniform float ${prefix}luminanceRollOff;
+uniform float ${prefix}fillCount;
+uniform float4 ${prefix}fill0;
+uniform float4 ${prefix}fill1;
+uniform float4 ${prefix}fill2;
+uniform float4 ${prefix}fill3;
+uniform float4 ${prefix}fillModes;
+uniform float ${prefix}hasTint;
+uniform float4 ${prefix}tintRow0;
+uniform float4 ${prefix}tintRow1;
+uniform float4 ${prefix}tintRow2;
+uniform float4 ${prefix}overlay;
+uniform float ${prefix}appearance_materialOpacity;
+uniform float4 ${prefix}appearance_face;
+uniform float4 ${prefix}appearance_faceFill;
+uniform float ${prefix}appearance_luminanceRollOff;
+uniform float ${prefix}appearance_fillCount;
+uniform float4 ${prefix}appearance_fill0;
+uniform float4 ${prefix}appearance_fill1;
+uniform float4 ${prefix}appearance_fill2;
+uniform float4 ${prefix}appearance_fill3;
+uniform float4 ${prefix}appearance_fillModes;
+uniform float ${prefix}appearance_hasTint;
+uniform float4 ${prefix}appearance_tintRow0;
+uniform float4 ${prefix}appearance_tintRow1;
+uniform float4 ${prefix}appearance_tintRow2;
+uniform float4 ${prefix}appearance_overlay;
+float ${prefix}materialLum(float3 color) { return dot(color, float3(.2126, .7152, .0722)); }
+""" + (if (hasFills) """
+float3 ${prefix}materialClip(float3 color) {
+    float luminance = dot(color, float3(.3, .59, .11));
+    float lowest = min(min(color.r, color.g), color.b);
+    float highest = max(max(color.r, color.g), color.b);
+    if (lowest < 0.0) color = luminance + (color - luminance) * luminance / max(luminance - lowest, .00001);
+    if (highest > 1.0) color = luminance + (color - luminance) * (1.0 - luminance) / max(highest - luminance, .00001);
+    return color;
+}
+float3 ${prefix}materialFill(float3 color, float4 paint, float mode) {
+    if (mode < .5) return mix(color, paint.rgb, paint.a);
+    if (mode < 1.5) return min(color + paint.rgb * paint.a, 1.0);
+    if (mode < 2.5) {
+        float sourceLum = dot(paint.rgb, float3(.3, .59, .11));
+        float targetLum = dot(color, float3(.3, .59, .11));
+        return mix(color, ${prefix}materialClip(color + sourceLum - targetLum), paint.a);
+    }
+    if (mode < 3.5) return mix(color, max(color, paint.rgb), paint.a);
+    return mix(color, min(color, paint.rgb), paint.a);
+}
+""" else "") + """
+float4 ${prefix}navigationMaterialFaceRawForAppearance(float4 sampled, bool alternate) {
+    float op = alternate ? ${prefix}appearance_materialOpacity : ${prefix}materialOpacity;
+    if (op <= 0.0) return sampled;
+    float4 f = alternate ? ${prefix}appearance_face : ${prefix}face;
+    float3 color = sampled.rgb;
+    if (f.w > .5) {
+        float rollOff = alternate ? ${prefix}appearance_luminanceRollOff : ${prefix}luminanceRollOff;
+        float4 ff = alternate ? ${prefix}appearance_faceFill : ${prefix}faceFill;
+        float luminance = ${prefix}materialLum(color);
+        if (rollOff > 0.0) {
+            float gain = clamp(1.0 - luminance * rollOff, 0.0, 1.0);
+            color = mix(float3(luminance * gain), color * gain, 1.0 + .3 * (1.0 - gain));
+            luminance = ${prefix}materialLum(color);
+        }
+        color = (luminance * (f.z - f.y) + f.y) + (color - luminance) * f.x;
+        color = mix(color, ff.rgb, ff.a);
+    }
+""" + (if (hasFills) """
+    float fc = alternate ? ${prefix}appearance_fillCount : ${prefix}fillCount;
+    float4 fm = alternate ? ${prefix}appearance_fillModes : ${prefix}fillModes;
+    if (fc > .5) color = ${prefix}materialFill(color, alternate ? ${prefix}appearance_fill0 : ${prefix}fill0, fm.x);
+    if (fc > 1.5) color = ${prefix}materialFill(color, alternate ? ${prefix}appearance_fill1 : ${prefix}fill1, fm.y);
+    if (fc > 2.5) color = ${prefix}materialFill(color, alternate ? ${prefix}appearance_fill2 : ${prefix}fill2, fm.z);
+    if (fc > 3.5) color = ${prefix}materialFill(color, alternate ? ${prefix}appearance_fill3 : ${prefix}fill3, fm.w);
+""" else "") + """
+    return float4(color, sampled.a);
+}
+""" + (if (hasTint) """
+float4 ${prefix}navigationMaterialTintForAppearance(float4 destination, float3 original, float mask, float coverage, bool alternate) {
+    float3 color = destination.rgb + (1.0 - destination.a) * original;
+    float ht = alternate ? ${prefix}appearance_hasTint : ${prefix}hasTint;
+    float4 ov = alternate ? ${prefix}appearance_overlay : ${prefix}overlay;
+    float op = alternate ? ${prefix}appearance_materialOpacity : ${prefix}materialOpacity;
+    float3 tinted = ov.rgb;
+    if (ht > .5) {
+        float4 r0 = alternate ? ${prefix}appearance_tintRow0 : ${prefix}tintRow0;
+        float4 r1 = alternate ? ${prefix}appearance_tintRow1 : ${prefix}tintRow1;
+        float4 r2 = alternate ? ${prefix}appearance_tintRow2 : ${prefix}tintRow2;
+        tinted = float3(dot(r0, float4(color, 1.0)), dot(r1, float4(color, 1.0)), dot(r2, float4(color, 1.0)));
+        tinted = mix(tinted, ov.rgb, ov.a);
+    }
+    float alpha = (ht > .5 ? mask : coverage * ov.a) * op;
+    return float4(tinted * alpha, alpha) + destination * (1.0 - alpha);
+}
+""" else "") + "\n"
+
+private val AppearanceTargetNoFillNoTint by lazy { buildAppearanceNativeShaderFunctions("", hasFills = false, hasTint = false) }
+private val AppearanceTargetNoFillWithTint by lazy { buildAppearanceNativeShaderFunctions("", hasFills = false, hasTint = true) }
+private val AppearanceTargetWithFillNoTint by lazy { buildAppearanceNativeShaderFunctions("", hasFills = true, hasTint = false) }
+private val AppearanceTargetWithFillWithTint by lazy { buildAppearanceNativeShaderFunctions("", hasFills = true, hasTint = true) }
+private val AppearanceSourceNoFillNoTint by lazy { buildAppearanceNativeShaderFunctions("source_", hasFills = false, hasTint = false) }
+private val AppearanceSourceNoFillWithTint by lazy { buildAppearanceNativeShaderFunctions("source_", hasFills = false, hasTint = true) }
+private val AppearanceSourceWithFillNoTint by lazy { buildAppearanceNativeShaderFunctions("source_", hasFills = true, hasTint = false) }
+private val AppearanceSourceWithFillWithTint by lazy { buildAppearanceNativeShaderFunctions("source_", hasFills = true, hasTint = true) }
+
 internal fun navigationMaterialNativeShaderFunctions(
     hasFills: Boolean,
     hasAppearance: Boolean = true,
     hasTint: Boolean = true,
-): String = if (hasAppearance) {
-    if (hasFills) NavigationMaterialNativeShaderFunctions else NavigationMaterialNativeNoFillShaderFunctions
+): String = if (hasAppearance) when {
+    hasFills && hasTint -> AppearanceTargetWithFillWithTint
+    hasFills -> AppearanceTargetWithFillNoTint
+    hasTint -> AppearanceTargetNoFillWithTint
+    else -> AppearanceTargetNoFillNoTint
 } else when {
     hasFills && hasTint -> EndpointTargetWithFillWithTint
     hasFills -> EndpointTargetWithFillNoTint
@@ -713,8 +826,11 @@ internal fun navigationMaterialSourceShaderFunctions(
     hasFills: Boolean,
     hasAppearance: Boolean = true,
     hasTint: Boolean = true,
-): String = if (hasAppearance) {
-    if (hasFills) NavigationMaterialSourceShaderFunctions else NavigationMaterialSourceNoFillShaderFunctions
+): String = if (hasAppearance) when {
+    hasFills && hasTint -> AppearanceSourceWithFillWithTint
+    hasFills -> AppearanceSourceWithFillNoTint
+    hasTint -> AppearanceSourceNoFillWithTint
+    else -> AppearanceSourceNoFillNoTint
 } else when {
     hasFills && hasTint -> EndpointSourceWithFillWithTint
     hasFills -> EndpointSourceWithFillNoTint
