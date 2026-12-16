@@ -2,11 +2,36 @@
 
 ## 0.1.7
 
+### Navigation and scrolling
+
+- Add a Back history menu that opens on long press. Add the Horizontal bottom bar for short landscape windows with system-bar and hardware-inset handling.
+- Refine bottom-bar compaction, end-pull behavior, sidebar alignment, and gesture cancellation when a retained tab is hidden. Add an Always Expand Navigation Bar setting to the Demo.
+- Let hosts hide scrollbars and improve fling continuity through release, nested scroll, and the page edge.
+- Refine floating search and add optional glass fusion. Add dot, count, and text badges to header actions, tab bars, and sidebar rows.
+
+### Menus, sheets, lists, and controls
+
+- Refine cascading-menu transitions, press-and-drag selection, checkmark alignment, and animated symbol weight. Add an inline menu switch.
+- Improve sheet and content drag handoff, independent scroll rebound, and keyboard-driven detent changes.
+- Unify grouped-card and preference spacing and accessories. Add the list-row adjustment slot and configurable whole-row switch interaction.
+- Add leading and trailing swipe configurations with separate buttons, destructive actions, and optional full-swipe activation.
 - Add slider ticks, detents, selectable ranges, endpoint stretch, and a thumbless style. Use the shared slider in the Demo's Liquid Glass settings.
-- Add leading and trailing list swipe actions with independent buttons and configurable full-swipe activation.
-- Add page controls, determinate progress, picker wheels, date and time pickers, calendars, unavailable-content views, and navigation badges.
-- Add a Horizontal navigation bar style for short landscape windows, and refine list spacing, scrolling, and overlay behavior.
-- Reuse backdrop recordings and reduce rendering work across control lenses, menus, and window-level sheets.
+- Refine segmented-control lens motion and color-picker layout and opacity controls.
+- Add page controls, determinate progress, multi-column wheels, date and time pickers, calendars, and empty, loading, and search-unavailable views.
+- Fix Tapback contour rendering when a lobe shrinks to empty bounds or a path union fails.
+
+### Liquid Glass and rendering
+
+- Add optional toolbar contact fusion and refine merged press highlights, navigation-lens bounds, and SF Symbol ink alignment.
+- Sample local card, list, and sheet backgrounds for control lenses and magnifiers. Synchronize sheet material transitions and inherit the host color mode and HDR headroom where supported.
+- Reduce animation-state reads and layout allocations. Reuse optical programs, mip textures, and luminance samples. Split menu morph stages and retain rasterized cross-window sheet backdrops.
+
+### Build and distribution
+
+- Preserve the signed Demo's SF Pro fonts and slim SFCompose selection. The Maven icons AAR ships the full public catalog.
+- Rebuild precompiled callers of `GlasmioFloatingSearch` and `GlasmioSearchToolbar`. Both APIs now accept an optional `glassFusion` parameter.
+
+**[Full Changelog](https://github.com/NEORUAA/Glasmio/compare/v0.1.6...v0.1.7)**
 
 ## 0.1.6
 
