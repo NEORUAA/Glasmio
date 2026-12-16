@@ -45,3 +45,11 @@ python3 scripts/release_bundle.py --upload
 ```
 
 After publication, run `python3 scripts/verify_consumer.py --central` to build a clean consumer without the staging repository. Update the release status in README and CHANGELOG, and update MeiloX with the fixed version. CI should use published coordinates. Developers can explicitly opt into the local composite build for ongoing work.
+
+## GitHub Packages
+
+Run the [Mirror Maven to GitHub Packages workflow](../.github/workflows/github-packages.yml)
+from `main` after the stable GitHub release and Maven Central publication are visible.
+Enter the released version to mirror the six modules into the repository's Packages
+sidebar. The workflow verifies the registry copy using its repository token. The
+installation instructions use Maven Central for unauthenticated downloads.
