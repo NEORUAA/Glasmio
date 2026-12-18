@@ -79,7 +79,11 @@ private fun DrawScope.nativeHighlightShader(
     val field = contact?.let { navigationContainerGlassField(it) }
     val main = if (nativeMask) "nativeCasdfHighlightMask" else "nativeCasdfHighlight"
     val geometry = field?.shaderFunctions ?: GlassSdfShader
-    val sample = if (field == null) "float3 field = glassField(p, 0.0);" else "float3 field = navigationGlassField(p);"
+    val sample = when {
+        field == null -> "float3 field = glassField(p, 0.0);"
+        field.shaderFunctions.contains("navigationGlassShapeField(") -> "float3 field = navigationGlassShapeField(p);"
+        else -> "float3 field = navigationGlassField(p);"
+    }
     val strength = if (contact?.nativeUnion != null) "navigationGlassHighlightStrength(field.yz)" else "1.0"
     val source = geometry + NativeCasdfHighlightFunctions +
         "\nhalf4 main(float2 p) { $sample return $main(field.x, field.yz, $strength); }\n"

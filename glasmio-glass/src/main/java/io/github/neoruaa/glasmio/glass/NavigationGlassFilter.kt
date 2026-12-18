@@ -676,8 +676,15 @@ float4 nativeAtlasFiltered(float2 coordinate, float3 field) {
     }
     float4 result = float4(color, 1.0);
     if (outerOpacity > 0.0) {
-        outer.rgb = nativeAtlasFlush(outer.rgb);
-        result = mix(result, outer, outerOpacity);
+        // QuartzCore samples the screen framebuffer with clamp_to_edge so outer rays stay opaque.
+        // Android's padded capture leaves transparent black beyond backdrop/screen edges; unpremultiply
+        // partial-alpha mip samples and attenuate by outer alpha so filtered.a stays 1.0 instead of
+        // producing invalid premultiplied RGB > A after the face matrix.
+        float outerAlpha = clamp(outer.a, 0.0, 1.0);
+        if (outerAlpha > .000001) {
+            float3 outerColor = nativeAtlasFlush(outer.rgb / outerAlpha);
+            result.rgb = mix(result.rgb, outerColor, outerOpacity * outerAlpha);
+        }
     }
     return result;
 }

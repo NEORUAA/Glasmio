@@ -16,8 +16,13 @@ import io.github.neoruaa.glasmio.glass.render.optics.NativeGlassRefractionFuncti
 import io.github.neoruaa.glasmio.glass.render.optics.NativeGlassSpectralFunctions
 import io.github.neoruaa.glasmio.glass.render.optics.CustomGlassChromaticFunctions
 import io.github.neoruaa.glasmio.glass.render.BackdropEffectScopeImpl
+import io.github.neoruaa.glasmio.glass.render.GlassDynamicRangeEvent
+import io.github.neoruaa.glasmio.glass.render.NativeGlassLayerHeadroomTracker
 import io.github.neoruaa.glasmio.glass.render.nativeGlassNeedsColorManagement
 import io.github.neoruaa.glasmio.glass.render.nativeGlassDisplayHeadroom
+import io.github.neoruaa.glasmio.glass.render.nativeGlassOpticalHeadroom
+import io.github.neoruaa.glasmio.glass.render.nativeGlassRawDisplayHeadroom
+import io.github.neoruaa.glasmio.glass.render.observeGlassDynamicRangeChanges
 import io.github.neoruaa.glasmio.glass.render.highlight.NativeCasdfHighlightMaskFunctions
 import io.github.neoruaa.glasmio.glass.render.highlight.NativeGlassEdgeFunctions
 import io.github.neoruaa.glasmio.glass.render.highlight.NativeVibrantColorMatrixBlender
@@ -114,8 +119,46 @@ fun rememberGlassMorphRenderer(
     }
     val colorManagement = remember(view) { { nativeGlassNeedsColorManagement(view) } }
     val headroom = remember(view) { { nativeGlassDisplayHeadroom(view) } }
+    val dynamicRangeRevision = remember(view) { androidx.compose.runtime.mutableIntStateOf(0) }
     renderer.presentationDarkFraction = darkFraction.coerceIn(0f, 1f)
+    renderer.dynamicRangeVersion = dynamicRangeRevision
     renderer.configureAtlasLayers(atlasProducer, atlasBacking, colorManagement, headroom, graphicsContext)
+    DisposableEffect(view, renderer, dynamicRangeRevision) {
+        val layerHeadroomTracker = NativeGlassLayerHeadroomTracker()
+        var lastManaged = nativeGlassNeedsColorManagement(view)
+        val initialRawHeadroom = nativeGlassRawDisplayHeadroom(view)
+        var lastHeadroom = nativeGlassOpticalHeadroom(initialRawHeadroom)
+        layerHeadroomTracker.onLayersAllocated(lastManaged, initialRawHeadroom)
+        val stop = observeGlassDynamicRangeChanges(view) { event ->
+            if (event == GlassDynamicRangeEvent.WindowResumed) {
+                layerHeadroomTracker.markWindowResumed()
+            }
+            val nextManaged = nativeGlassNeedsColorManagement(view)
+            val nextRawHeadroom = nativeGlassRawDisplayHeadroom(view)
+            val nextHeadroom = nativeGlassOpticalHeadroom(nextRawHeadroom)
+            val recreate = (event == GlassDynamicRangeEvent.ForceLayerRecreate && nextManaged) ||
+                layerHeadroomTracker.needsLayerRecreation(
+                    nextManaged,
+                    nextRawHeadroom,
+                    settled = event == GlassDynamicRangeEvent.Settled,
+                )
+            if (recreate) {
+                renderer.recreateEffectLayers()
+                layerHeadroomTracker.onLayersAllocated(nextManaged, nextRawHeadroom)
+                lastManaged = nextManaged
+                lastHeadroom = nextHeadroom
+                dynamicRangeRevision.intValue++
+                view.invalidate()
+            } else if (nextManaged != lastManaged || nextHeadroom != lastHeadroom) {
+                lastManaged = nextManaged
+                lastHeadroom = nextHeadroom
+                renderer.invalidateRecording()
+                dynamicRangeRevision.intValue++
+                view.invalidate()
+            }
+        }
+        onDispose(stop)
+    }
     DisposableEffect(renderer, active) {
         // Keep shaders/layers across endpoints, but never reuse an old capture when a new
         // transition starts after scrolling, changing pages, or updating the backdrop.
@@ -144,8 +187,8 @@ class GlassMorphRenderer(
     blurRadius: Dp,
     private val renderScale: Float,
     private val source: GraphicsLayer,
-    private val refracted: GraphicsLayer,
-    private val material: GraphicsLayer,
+    private var refracted: GraphicsLayer,
+    private var material: GraphicsLayer,
     private val appearance: GlassAppearance,
     programs: LiquidMenuShaderPrograms? = null,
     private val materialPreset: NavigationGlassMaterial? = null,
@@ -170,6 +213,7 @@ class GlassMorphRenderer(
     private val innerShadows by innerShadowsDelegate
     private var nativeRecipe: NavigationMaterialRecipe? = null
     internal var presentationDarkFraction: Float = if (materialDark) 1f else 0f
+    internal var dynamicRangeVersion: androidx.compose.runtime.IntState? = null
     private var nativeRecipeDarkFraction = Float.NaN
     private var nativeRecipeDark = materialDark
     private var nativeRecipeTint: Color? = null
@@ -218,6 +262,8 @@ class GlassMorphRenderer(
     private var atlasPasses: NativeGlassAtlasPasses? = null
     private var atlasProducer: GraphicsLayer? = null
     private var atlasBacking: GraphicsLayer? = null
+    private var ownedGraphicsContext: GraphicsContext? = null
+    private val ownedEffectLayers = ArrayList<GraphicsLayer>(4)
     private val refractedBacking = RetainedBackingSize()
     private val completedBacking = RetainedBackingSize()
     private var atlasInputActive = false
@@ -240,11 +286,34 @@ class GlassMorphRenderer(
 
     internal fun configureAtlasLayers(producer: GraphicsLayer, backing: GraphicsLayer, colorManagement: () -> Boolean,
         headroom: () -> Float, graphicsContext: GraphicsContext) {
+        ownedGraphicsContext = graphicsContext
         if (atlasPasses == null) atlasPasses = NativeGlassAtlasPasses(graphicsContext)
-        atlasProducer = producer
-        atlasBacking = backing
+        if (ownedEffectLayers.isEmpty()) {
+            atlasProducer = producer
+            atlasBacking = backing
+        }
         atlasColorManagement = colorManagement
         atlasHeadroom = headroom
+    }
+
+    internal fun recreateEffectLayers() {
+        val graphicsContext = ownedGraphicsContext ?: return
+        releaseOwnedEffectLayers()
+        refracted = graphicsContext.createGraphicsLayer().also(ownedEffectLayers::add)
+        material = graphicsContext.createGraphicsLayer().also(ownedEffectLayers::add)
+        atlasProducer = graphicsContext.createGraphicsLayer().also(ownedEffectLayers::add)
+        atlasBacking = graphicsContext.createGraphicsLayer().also(ownedEffectLayers::add)
+        atlasPasses?.release()
+        atlasPasses = NativeGlassAtlasPasses(graphicsContext)
+        refractedBacking.reset()
+        completedBacking.reset()
+        invalidateRecording()
+    }
+
+    private fun releaseOwnedEffectLayers() {
+        val graphicsContext = ownedGraphicsContext ?: return
+        ownedEffectLayers.forEach(graphicsContext::releaseGraphicsLayer)
+        ownedEffectLayers.clear()
     }
 
     private fun createSourceEffect(blurRadius: Dp): androidx.compose.ui.graphics.RenderEffect? {
@@ -320,6 +389,7 @@ class GlassMorphRenderer(
         nativeFilterScope.reset()
         atlasPasses?.release()
         atlasPasses = null
+        releaseOwnedEffectLayers()
         refractedBacking.reset()
         completedBacking.reset()
         packedMaterialRecording = null
@@ -384,6 +454,7 @@ class GlassMorphRenderer(
         anchorBackdrop: Backdrop? = null,
     ) = with(scope) {
         if (bounds.isEmpty || viewport.isEmpty) return@with
+        dynamicRangeVersion?.intValue
         val customOptics = refractionHeight.value.isFinite() || refractionAmount.value.isFinite()
         val nativeBackgroundFilter = isRuntimeShaderSupported() && navigationMaterial && appearance.usesBackdrop
         val usesNativeMaterial = navigationMaterial || materialEffect != null
@@ -1280,7 +1351,7 @@ float3 liquidFieldGradient(float2 point) {
 
 """
 
-private const val MorphGlassFieldShader = """
+internal const val MorphGlassFieldShader = """
 uniform float2 nativeFieldOrigin;
 uniform float shapeNormalMix;
 uniform float anchorOpticsMix;
@@ -1293,15 +1364,19 @@ uniform float2 secondaryHalfSize;
 uniform float2 secondaryRadii;
 uniform float smoothing;
 $LiquidMorphFieldShader
-float3 navigationGlassField(float2 point) {
+float3 morphGlassField(float2 point, float normalMix) {
     float2 p = point + nativeFieldOrigin;
     float3 anchor = float3(0.0);
     if (anchorOpticsMix > 0.0) anchor = liquidAnalyticFieldGradient(p, -1.0);
     if (anchorOpticsMix >= 1.0) return anchor;
-    float3 contour = liquidFieldGradient(p, shapeNormalMix);
+    float3 contour = liquidFieldGradient(p, normalMix);
     if (anchorOpticsMix <= 0.0) return contour;
     return mix(contour, anchor, anchorOpticsMix);
 }
+// Keep true boundary normals (normalMix = 0) for CASDF highlights, coverage and stroke key/fill,
+// while preserving ovalized normals (shapeNormalMix) for interior/outer refraction optics.
+float3 navigationGlassShapeField(float2 point) { return morphGlassField(point, 0.0); }
+float3 navigationGlassField(float2 point) { return morphGlassField(point, shapeNormalMix); }
 float navigationGlassShadowDistance(float2 point) { return liquidAnalyticFieldGradient(point + nativeFieldOrigin).x; }
 """
 
@@ -1380,7 +1455,12 @@ half4 main(float2 coord) {
     if (outerHeight > 0.0 && outerAmount != 0.0 && refractionOpacity > 0.0) {
         float outerDistance = nativeGlassDisplacement(sd, 1.0 / outerHeight, outerAmount);
         half4 outer = sampleContent(coord + outerDistance * grad);
-        result = mix(result, outer, half(nativeGlassRefractionWeight(sd, -refractionEdgeWidth, 0.0, refractionOpacity)));
+        half outerAlpha = clamp(outer.a, half(0.0), half(1.0));
+        if (outerAlpha > half(0.000001)) {
+            half3 outerRgb = outer.rgb / outerAlpha;
+            half w = half(nativeGlassRefractionWeight(sd, -refractionEdgeWidth, 0.0, refractionOpacity)) * outerAlpha;
+            result.rgb = mix(result.rgb, outerRgb * result.a, w);
+        }
     }
     return result;
 }
@@ -1405,7 +1485,7 @@ uniform float height;
 $LiquidMorphFieldShader
 """ + NativeGlassEdgeFunctions + NativeCasdfHighlightMaskFunctions + """
 half4 main(float2 coord) {
-    float3 field = ellipticalCorners > .5 ? liquidFieldGradient(coord)
+    float3 field = ellipticalCorners > .5 ? liquidFieldGradient(coord, 0.0)
         : nativeGlassRoundedField(coord - center, halfSize, float2(radius), 0.0);
     float mask = nativeCasdfHighlightCoverage(field.x, field.yz, height, angle, curvature) * opacity;
     return half4(0.0, 0.0, 0.0, mask);

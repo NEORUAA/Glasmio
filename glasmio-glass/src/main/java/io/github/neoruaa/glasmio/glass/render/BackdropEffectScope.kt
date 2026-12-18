@@ -180,15 +180,19 @@ internal fun nativeGlassNeedsColorManagement(view: View): Boolean {
     return mode == ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT || mode == ActivityInfo.COLOR_MODE_HDR
 }
 
-/** The recovered optical chooser saturates at 1.2; public output state retains the raw ratio. */
-internal fun nativeGlassDisplayHeadroom(view: View): Float {
+/** Raw display HDR/SDR luminance ratio for active HDR windows, or 1 when SDR/unavailable. */
+internal fun nativeGlassRawDisplayHeadroom(view: View): Float {
     val mode = (view.rootView.layoutParams as? WindowManager.LayoutParams)?.colorMode
     val display = view.display
     return if (mode == ActivityInfo.COLOR_MODE_HDR && Build.VERSION.SDK_INT >= 34 &&
         display != null && display.isHdrSdrRatioAvailable) {
-        nativeGlassOpticalHeadroom(display.hdrSdrRatio)
+        display.hdrSdrRatio.takeIf { it.isFinite() && it >= 1f } ?: 1f
     } else 1f
 }
+
+/** The recovered optical chooser saturates at 1.2; public output state retains the raw ratio. */
+internal fun nativeGlassDisplayHeadroom(view: View): Float =
+    nativeGlassOpticalHeadroom(nativeGlassRawDisplayHeadroom(view))
 
 /** Ignore display-ratio motion above the native key/fill chooser's final control point. */
 internal fun nativeGlassOpticalHeadroom(ratio: Float): Float =

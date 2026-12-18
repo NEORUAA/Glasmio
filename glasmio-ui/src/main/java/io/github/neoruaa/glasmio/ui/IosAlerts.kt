@@ -4,6 +4,7 @@ import android.view.View
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.glass.render.ProvideGlassMaterialContext
+import io.github.neoruaa.glasmio.glass.render.SyncOverlayWindowDynamicRange
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.rememberGlassMaterialContext
 import io.github.neoruaa.glasmio.icons.*
@@ -159,6 +160,7 @@ fun GlasmioAlertDialog(
     val dismiss = { if (visible) onDismissRequest() }
     Dialog(onDismissRequest = dismiss, properties = fullScreenProperties) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SyncOverlayWindowDynamicRange(hostView = sourceView, dialogWindow = window)
         val focusManager = LocalFocusManager.current
         val imeStart = WindowInsets.imeAnimationSource
         val imeEnd = WindowInsets.imeAnimationTarget

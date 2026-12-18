@@ -24,6 +24,7 @@ import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Popup
@@ -33,6 +34,7 @@ import io.github.neoruaa.glasmio.core.glasmioSafeDrawing
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.glass.render.SyncOverlayWindowDynamicRange
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import kotlin.math.min
@@ -144,10 +146,12 @@ fun GlasmioMessageContextMenu(
         val positionProvider = remember { object : PopupPositionProvider {
             override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) = IntOffset.Zero
         } }
+        val hostView = LocalView.current
         Popup(positionProvider, onDismissRequest = { currentExpandedChange(false) }, properties = PopupProperties(
             focusable = expanded, dismissOnBackPress = expanded, dismissOnClickOutside = expanded,
             clippingEnabled = false,
         )) {
+            SyncOverlayWindowDynamicRange(hostView = hostView)
             val dimmingLayer = rememberLayerBackdrop()
             val materialBackdrop = rememberSharedGlassBackdrop(popupBackdrop, dimmingLayer)
             Box(Modifier.fillMaxSize().onGloballyPositioned { popupOrigin = it.localToScreen(Offset.Zero) }) {

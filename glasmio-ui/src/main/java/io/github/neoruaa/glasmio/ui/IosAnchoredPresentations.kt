@@ -1,6 +1,7 @@
 package io.github.neoruaa.glasmio.ui
 
 import android.view.WindowManager
+import io.github.neoruaa.glasmio.glass.render.SyncOverlayWindowDynamicRange
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
@@ -547,6 +548,7 @@ private fun AnchoredPopup(
             clippingEnabled = false,
         ),
     ) {
+        SyncOverlayWindowDynamicRange(hostView = view)
         val dismissGutter = if (visible && onDismissRequest != null) {
             Modifier.pointerInput(onDismissRequest, baseShadowPx, pointerPx) {
                 awaitEachGesture {

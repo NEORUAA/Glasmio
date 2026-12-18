@@ -462,6 +462,9 @@ private class DrawBackdropNode(
     private var luminanceProbeRevision = 0L
     private var lastLuminanceStartNanos = 0L
     private var sourceObservation: (() -> Unit)? = null
+    private var dynamicRangeObservation: (() -> Unit)? = null
+    private val layerHeadroomTracker = NativeGlassLayerHeadroomTracker()
+    private var pendingLayerRecreate = false
     private var luminanceSourceDirty = false
     private var luminanceLogicalSize = Size.Zero
     private var luminanceLogicalDensity: Density = Density(1f)
@@ -885,9 +888,15 @@ private class DrawBackdropNode(
         }
         val view = requireView()
         val managed = nativeGlassNeedsColorManagement(view)
+        val rawHeadroom = nativeGlassRawDisplayHeadroom(view)
+        if (pendingLayerRecreate || layerHeadroomTracker.needsLayerRecreation(managed, rawHeadroom)) {
+            pendingLayerRecreate = false
+            recreateBackdropLayers()
+            layerHeadroomTracker.onLayersAllocated(managed, rawHeadroom)
+        }
         val colorSpaceChanged = effectScope.colorManagedNativeGlass != managed
         effectScope.colorManagedNativeGlass = managed
-        val headroom = nativeGlassDisplayHeadroom(view)
+        val headroom = nativeGlassOpticalHeadroom(rawHeadroom)
         val headroomChanged = effectScope.nativeGlassHeadroom != headroom
         effectScope.nativeGlassHeadroom = headroom
         val rawScale = samplingScale(size, this)
@@ -1306,16 +1315,65 @@ private class DrawBackdropNode(
         padding = effectScope.padding
     }
 
+    private fun recreateBackdropLayers() {
+        val graphicsContext = requireGraphicsContext()
+        graphicsLayer?.let(graphicsContext::releaseGraphicsLayer)
+        graphicsLayer = graphicsContext.createGraphicsLayer()
+        atlasBackingLayer?.let(graphicsContext::releaseGraphicsLayer)
+        atlasBackingLayer = null
+        atlasPasses?.release()
+        atlasPasses = null
+        atlasProducerLayer = null
+        consumerBacking.reset()
+        recordedSourceSignature = null
+        appliedEffectRevision = -1
+    }
+
     override fun onAttach() {
         val graphicsContext = requireGraphicsContext()
         graphicsLayer = graphicsContext.createGraphicsLayer()
         observeBackdropSource()
+        layerHeadroomTracker.reset()
+        pendingLayerRecreate = false
+        dynamicRangeObservation?.invoke()
+        dynamicRangeObservation = observeGlassDynamicRangeChanges(requireView()) { event ->
+            if (!isAttached || luminanceOnly || !effectScope.size.width.isFinite()) return@observeGlassDynamicRangeChanges
+            if (event == GlassDynamicRangeEvent.WindowResumed) {
+                layerHeadroomTracker.markWindowResumed()
+            }
+            val view = requireView()
+            val managed = nativeGlassNeedsColorManagement(view)
+            val rawHeadroom = nativeGlassRawDisplayHeadroom(view)
+            val opticalHeadroom = nativeGlassOpticalHeadroom(rawHeadroom)
+            val recreate = (event == GlassDynamicRangeEvent.ForceLayerRecreate && managed) ||
+                layerHeadroomTracker.needsLayerRecreation(
+                    managed,
+                    rawHeadroom,
+                    settled = event == GlassDynamicRangeEvent.Settled,
+                )
+            if (recreate) {
+                if (!pendingLayerRecreate) {
+                    pendingLayerRecreate = true
+                    invalidateDrawCache()
+                    view.invalidate()
+                }
+            } else if (managed != effectScope.colorManagedNativeGlass ||
+                opticalHeadroom != effectScope.nativeGlassHeadroom
+            ) {
+                invalidateDrawCache()
+                view.invalidate()
+            }
+        }
         appliedEffectRevision = -1
     }
 
     override fun onDetach() {
         sourceObservation?.invoke()
         sourceObservation = null
+        dynamicRangeObservation?.invoke()
+        dynamicRangeObservation = null
+        layerHeadroomTracker.reset()
+        pendingLayerRecreate = false
         luminanceGeneration++
         luminanceJob?.cancel()
         luminanceJob = null

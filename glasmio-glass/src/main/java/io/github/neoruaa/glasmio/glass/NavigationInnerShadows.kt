@@ -188,7 +188,9 @@ class NavigationInnerShadowRenderer(
     private fun obtainShader(field: NativeGlassFilterField?, effect: Boolean): RuntimeShader {
         val cache = if (effect) effectShaders else maskShaders
         return cache.getOrPut(field?.shaderFunctions) {
-            val source = field?.shaderFunctions?.let { it + CustomEdgeFieldAdapter } ?: DefaultEdgeFieldShader
+            val source = field?.shaderFunctions?.let { functions ->
+                functions + if (functions.contains("navigationGlassShapeField(")) CustomShapeEdgeFieldAdapter else CustomEdgeFieldAdapter
+            } ?: DefaultEdgeFieldShader
             RuntimeShader(if (effect) NavigationMaterialShaderFunctions + source + NativeGlassBackgroundEdgeFunctions +
                 NativeCasdfHighlightMaskFunctions + NativeVibrantColorMatrixFunctions + MaterialEdgeEffectMain
                 else source + NativeGlassBackgroundEdgeFunctions + EdgeMaskMain)
@@ -276,6 +278,9 @@ float3 nativeEdgeField(float2 p) { return glassField(p, 0.0); }
 """
         const val CustomEdgeFieldAdapter = """
 float3 nativeEdgeField(float2 p) { return navigationGlassField(p); }
+"""
+        const val CustomShapeEdgeFieldAdapter = """
+float3 nativeEdgeField(float2 p) { return navigationGlassShapeField(p); }
 """
         const val EdgeMaskMain = """
 half4 main(float2 p) {
