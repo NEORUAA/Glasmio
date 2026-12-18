@@ -400,7 +400,12 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
     onReselect, modifier, detachTrailingItem, compactSize, backdrop, onItemBoundsChanged,
 )
 
-/** The horizontal layout centers joined items and places detached controls at the host's start and end. */
+/**
+ * The horizontal layout centers joined items and places detached controls at the host's start and end.
+ * Detached horizontal controls reserve [horizontalAccessorySpace] between their surfaces when possible.
+ * When [equalHorizontalTabs] is true in [GlasmioNavigationBarStyle.Horizontal], main tabs share the
+ * available width equally instead of sizing to their natural label widths.
+ */
 @Composable
 fun <T> GlasmioNavigationBarWithTrailingItem(
     items: List<GlasmioTabItem<T>>,
@@ -416,6 +421,9 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
     compactSize: Dp = CompactBottomControlSize,
     backdrop: Backdrop = LocalGlassBackdrop.current,
     onItemBoundsChanged: ((T, Rect) -> Unit)? = null,
+    horizontalAccessorySpace: Dp = 0.dp,
+    onExpandedMainWidthChanged: ((Int) -> Unit)? = null,
+    equalHorizontalTabs: Boolean = false,
 ) {
     require(items.isNotEmpty()) { "At least one main navigation item is required." }
     require(items.none { it.key == trailingItem.key }) { "The trailing item key must be unique." }
@@ -450,6 +458,7 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                     onExpand = onExpand,
                     compactProgress = compactProgress,
                     style = style,
+                    equalHorizontalTabs = equalHorizontalTabs,
                     compactSize = compactSize,
                     backdrop = backdrop,
                     modifier = Modifier.zIndex(1f),
@@ -510,11 +519,20 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
             val height = surfaceHeight.roundToPx()
             val auxiliaryWidth = height
             val gap = 8.dp.roundToPx()
-            val availableMainWidth = if (detachTrailingItem) (width - auxiliaryWidth - gap).coerceAtLeast(1) else width
+            val availableMainWidth = when {
+                !detachTrailingItem -> width
+                isHorizontal && horizontalAccessorySpace > 0.dp -> {
+                    val available = (width - auxiliaryWidth - gap).coerceAtLeast(1)
+                    (width - auxiliaryWidth - horizontalAccessorySpace.roundToPx())
+                        .coerceIn(compactSize.roundToPx().coerceIn(1, available), available)
+                }
+                else -> (width - auxiliaryWidth - gap).coerceAtLeast(1)
+            }
             val mainConstraints = if (isHorizontal) {
                 Constraints(maxWidth = availableMainWidth, minHeight = height, maxHeight = height)
             } else Constraints.fixed(availableMainWidth, height)
             val main = measurables[0].measure(mainConstraints)
+            onExpandedMainWidthChanged?.invoke(main.width)
             val auxiliary = measurables[1].measure(Constraints.fixed(auxiliaryWidth, height))
             layout(width, height) {
                 val progress = if (detachTrailingItem) 0f else compactProgress.value.coerceIn(0f, 1f)

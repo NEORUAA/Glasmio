@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -379,7 +380,11 @@ fun <T> GlasmioNavigationBar(
     style = GlasmioNavigationBarStyle.Portrait,
 )
 
-/** [style] selects the stacked portrait tabs or the centered horizontal tabs. */
+/**
+ * [style] selects the stacked portrait tabs or the centered horizontal tabs.
+ * When [equalHorizontalTabs] is true in [GlasmioNavigationBarStyle.Horizontal], the bar fills
+ * its available width and allocates equal slots to every tab instead of sizing by natural label width.
+ */
 @Composable
 fun <T> GlasmioNavigationBar(
     items: List<GlasmioTabItem<T>>,
@@ -395,15 +400,17 @@ fun <T> GlasmioNavigationBar(
     compactItem: GlasmioTabItem<T>? = null,
     onItemIconBoundsChanged: ((T, Rect) -> Unit)? = null,
     style: GlasmioNavigationBarStyle,
+    equalHorizontalTabs: Boolean = false,
 ) {
     require(items.isNotEmpty())
     val isHorizontal = style == GlasmioNavigationBarStyle.Horizontal
     val surfaceHeight = style.surfaceHeight
     val itemHeight = surfaceHeight - NavigationBarContentInset * 2
-    val naturalTabWidths = if (isHorizontal) horizontalTabWidths(items) else null
+    val equalTabs = isHorizontal && equalHorizontalTabs
+    val naturalTabWidths = if (isHorizontal && !equalTabs) horizontalTabWidths(items) else null
     val widthModifier = if (naturalTabWidths != null) {
         Modifier.wrapContentWidth().width(naturalTabWidths.fold(NavigationBarContentInset * 2, Dp::plus))
-    } else Modifier
+    } else if (equalTabs) Modifier.fillMaxWidth() else Modifier
     val compactState = remember(compactProgress) {
         derivedStateOf { compactProgress.value.coerceIn(0f, 1f) }
     }
@@ -509,9 +516,12 @@ fun <T> GlasmioNavigationBar(
             }
         }
         val paddingPx = with(density) { NavigationBarContentInset.toPx() }
-        val expandedTabs = remember(fullWidthPx, paddingPx, density, tabItems.size, nativeShortItems, style, naturalTabWidths) {
+        val expandedTabs = remember(fullWidthPx, paddingPx, density, tabItems.size, nativeShortItems, style, naturalTabWidths, equalTabs) {
             val contentWidthPx = fullWidthPx - paddingPx * 2f
-            if (naturalTabWidths != null) {
+            if (equalTabs) {
+                val slot = contentWidthPx.coerceAtLeast(1f) / tabItems.size
+                NavigationTabGeometry(widthPx = slot, stepPx = slot)
+            } else if (naturalTabWidths != null) {
                 val widthsPx = naturalTabWidths.map { with(density) { it.toPx() } }
                 val ratio = contentWidthPx.coerceAtLeast(1f) / widthsPx.sum()
                 val edges = widthsPx.runningFold(0f) { start, width -> start + width * ratio }
@@ -1058,6 +1068,7 @@ fun <T> GlasmioNavigationBar(
                             onItemBoundsChanged = onItemBoundsChanged,
                             onItemIconBoundsChanged = onItemIconBoundsChanged,
                             style = style,
+                            equalHorizontalTabs = equalTabs,
                         )
                     }
                     if (hasSelection || compactMode) MorphingSelectedNavigationItem(
@@ -1081,6 +1092,7 @@ fun <T> GlasmioNavigationBar(
                             { bounds -> callback(selectedItem.key, bounds) }
                         },
                         style = style,
+                        equalHorizontalTabs = equalTabs,
                     )
                     if (compactItem != null) MorphingSelectedNavigationItem(
                         item = compactItem,
@@ -1100,6 +1112,7 @@ fun <T> GlasmioNavigationBar(
                         contentColor = colors.content,
                         panelScale = selectedTabPanelScale,
                         style = style,
+                        equalHorizontalTabs = equalTabs,
                     )
                 }
             }
@@ -1141,6 +1154,7 @@ fun <T> GlasmioNavigationBar(
                             compactProgress = compactState,
                             selectedContentSource = true,
                             style = style,
+                            equalHorizontalTabs = equalTabs,
                         )
                         MorphingSelectedNavigationItem(
                             item = selectedItem,
@@ -1159,6 +1173,7 @@ fun <T> GlasmioNavigationBar(
                             contentColor = colors.content,
                             selectedContentSource = true,
                             style = style,
+                            equalHorizontalTabs = equalTabs,
                         )
                     }
                 }
@@ -1269,6 +1284,7 @@ private fun <T> FullTabContent(
     onItemBoundsChanged: ((T, Rect) -> Unit)? = null,
     onItemIconBoundsChanged: ((T, Rect) -> Unit)? = null,
     style: GlasmioNavigationBarStyle,
+    equalHorizontalTabs: Boolean = false,
 ) {
     val scale = LocalLiquidTabScale.current
     val density = LocalDensity.current
@@ -1302,6 +1318,7 @@ private fun <T> FullTabContent(
                         NavigationTabLayout(
                             style = style,
                             compactProgress = compactProgress,
+                            equalHorizontalTabs = equalHorizontalTabs,
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .clip(ConvexCapsule)
@@ -1397,10 +1414,11 @@ private fun NavigationTabLayout(
     style: GlasmioNavigationBarStyle,
     compactProgress: State<Float>,
     modifier: Modifier,
+    equalHorizontalTabs: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     if (style == GlasmioNavigationBarStyle.Horizontal) Row(
-        modifier.layout { measurable, constraints ->
+        if (equalHorizontalTabs) modifier else modifier.layout { measurable, constraints ->
             val fraction = 1f - compactProgress.value.coerceIn(0f, 1f)
             // Release the padding as the compact capsule becomes an icon-only control.
             val available = (constraints.maxWidth - MenuItemIconSize.roundToPx()).coerceAtLeast(0)
@@ -1573,6 +1591,7 @@ internal fun <T> BoxScope.MorphingSelectedNavigationItem(
     onIconBoundsChanged: ((Rect) -> Unit)? = null,
     style: GlasmioNavigationBarStyle = GlasmioNavigationBarStyle.Portrait,
     expandedTabCenterPx: Float? = null,
+    equalHorizontalTabs: Boolean = false,
 ) {
     val sharedTabScale = LocalLiquidTabScale.current
     val density = LocalDensity.current
@@ -1644,6 +1663,7 @@ internal fun <T> BoxScope.MorphingSelectedNavigationItem(
         NavigationTabLayout(
             style = style,
             compactProgress = compactProgress,
+            equalHorizontalTabs = equalHorizontalTabs,
             modifier = Modifier
                 .then(selectedTabWidthModifier)
                 .fillMaxHeight(),

@@ -280,13 +280,24 @@ fun LiquidMenuMorphSurface(
                 )
                 val incoming = frame.bounds.translate(-screenOrigin)
                 if (incoming.isEmpty) return@drawWithContent
-                // Only an actual glass source contributes a second material lobe.
-                // Plain controls still return their pixels through the source portal below.
-                val rawOutgoing = frame.sourceLobe?.takeIf { sourceHasGlassBackground }?.translate(-screenOrigin)
+                // A captured plain button keeps the same two-lobe contour as a glass
+                // button. Its material still starts transparent and fades in below.
+                val plainSource = !sourceHasGlassBackground && sourcePortal != null
+                val rawOutgoing = frame.sourceLobe
+                    ?.takeIf { sourceHasGlassBackground || plainSource }
+                    ?.translate(-screenOrigin)
+                // The eject spring can temporarily ask for radii larger than the
+                // incoming bounds. Keep the fading contour rounded at that stage.
+                val radiusScale = if (plainSource) minOf(
+                    1f,
+                    incoming.width / (2f * frame.radiusX).coerceAtLeast(1f),
+                    incoming.height / (2f * frame.radiusY).coerceAtLeast(1f),
+                ) else 1f
+                val radii = Offset(frame.radiusX * radiusScale, frame.radiusY * radiusScale)
                 val outgoing = rawOutgoing?.takeUnless {
-                    isOutgoingBuried(it, incoming, frame.radiusX, frame.radiusY, frame.smoothing)
+                    isOutgoingBuried(it, incoming, radii.x, radii.y, frame.smoothing)
                 }
-                val minRadius = minOf(frame.radiusX, frame.radiusY)
+                val minRadius = minOf(radii.x, radii.y)
                 // Skip the dense Gaussian field grid when there is no secondary glass lobe, or
                 // once a glass source orb is buried deep inside the menu and corner blur is subpixel.
                 val effectiveSmoothing = when {
@@ -295,12 +306,12 @@ fun LiquidMenuMorphSurface(
                     else -> frame.smoothing
                 }
                 val worldContour = LiquidMenuContour(
-                    incoming, Offset(frame.radiusX, frame.radiusY), outgoing,
+                    incoming, radii, outgoing,
                     Offset(frame.sourceRadiusX, frame.sourceRadiusY), effectiveSmoothing,
                 )
                 val bounds = worldContour.exteriorBounds()
                 val shape = LiquidMenuContour(
-                    incoming.translate(-bounds.topLeft), Offset(frame.radiusX, frame.radiusY),
+                    incoming.translate(-bounds.topLeft), radii,
                     outgoing?.translate(-bounds.topLeft), Offset(frame.sourceRadiusX, frame.sourceRadiusY), effectiveSmoothing,
                     contourWorkspace,
                 )
@@ -377,8 +388,8 @@ fun LiquidMenuMorphSurface(
                         viewport = capture,
                         origin = origin,
                         bounds = bounds,
-                        radius = minOf(frame.radiusX, frame.radiusY),
-                        cornerRadii = Offset(frame.radiusX, frame.radiusY),
+                        radius = minRadius,
+                        cornerRadii = radii,
                         lensBounds = incoming,
                         secondaryLensBounds = outgoing,
                         secondaryLensRadii = Offset(frame.sourceRadiusX, frame.sourceRadiusY),
@@ -537,7 +548,7 @@ fun LiquidMenuMorphSurface(
                         portal.setFloatUniform("drawingBounds", bounds.left - 1f, bounds.top - 1f, bounds.right + 1f, bounds.bottom + 1f)
                         portal.setFloatUniform("center", incoming.center.x, incoming.center.y)
                         portal.setFloatUniform("halfSize", incoming.width / 2f, incoming.height / 2f)
-                        portal.setFloatUniform("cornerRadii", frame.radiusX, frame.radiusY)
+                        portal.setFloatUniform("cornerRadii", radii.x, radii.y)
                         portal.setFloatUniform("secondaryEnabled", if (outgoing != null) 1f else 0f)
                         val second = outgoing ?: incoming
                         portal.setFloatUniform("secondaryCenter", second.center.x, second.center.y)

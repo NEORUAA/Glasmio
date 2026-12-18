@@ -204,6 +204,7 @@ fun GlasmioCascadingMenu(
     viewportBounds: Rect? = null,
     itemHeight: Dp = DefaultMenuItemHeight,
     separatorHeight: Dp = MenuSeparatorHeight,
+    popoverMotion: Boolean = false,
 ) {
     var open by remember { mutableStateOf(true) }
     var submenu by remember { mutableStateOf<OpenSubmenu?>(null) }
@@ -383,6 +384,7 @@ fun GlasmioCascadingMenu(
         onMenuAlphaChanged = { onTriggerAlphaChanged?.invoke(1f - it) },
         menuAnchorState = menuAnchorState,
         morphFromAnchor = morphFromAnchor,
+        popoverMotion = popoverMotion,
         viewportBounds = viewportBounds,
         onClosed = {
             if (!open) {

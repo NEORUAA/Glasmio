@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.core.view.doOnPreDraw
+import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.LocalGlassAppearance
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
@@ -61,6 +62,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioSidebarMorphSurface
 import io.github.neoruaa.glasmio.ui.GlasmioToolbarDefaults
 import io.github.neoruaa.glasmio.ui.LocalGlasmioAlignMenusToToolbarEdge
 import io.github.neoruaa.glasmio.ui.LocalGlasmioSidebarPressReset
+import io.github.neoruaa.glasmio.ui.LocalGlasmioToolbarHorizontalPadding
 import kotlin.math.roundToInt
 import kotlin.math.exp
 import kotlin.math.abs
@@ -361,8 +363,12 @@ fun GlasmioAdaptiveNavigationScaffold(
     DisposableEffect(state, layout) {
         onDispose { state.tabBarBounds.value = null }
     }
+    val toolbarHorizontalPadding = if (horizontalBottomBar) {
+        GlasmioAdaptiveNavigationDefaults.HorizontalLayoutSideMargin
+    } else IosPageHorizontalPadding
     CompositionLocalProvider(
         LocalGlasmioNavigationLayout provides layout,
+        LocalGlasmioToolbarHorizontalPadding provides toolbarHorizontalPadding,
         LocalGlasmioHideStatusBar provides hideStatusBar,
         LocalGlasmioAlignMenusToToolbarEdge provides horizontalBottomBar,
         LocalGlasmioTabBarBounds provides visibleTabBounds,

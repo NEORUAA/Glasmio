@@ -107,7 +107,8 @@ private val RtlPopoverBelowFirstSides = listOf(AnchoredSide.Below, AnchoredSide.
 private val PopoverSides = listOf(AnchoredSide.Above, AnchoredSide.Right, AnchoredSide.Below, AnchoredSide.Left)
 private val RtlPopoverSides = listOf(AnchoredSide.Above, AnchoredSide.Left, AnchoredSide.Below, AnchoredSide.Right)
 private val TooltipShape = RoundedCornerShape(9.dp)
-private val PopoverPointerDepth = 9.dp
+internal val PopoverPointerDepth = 9.dp
+internal val PopoverPointerInset = 16.dp
 private val PopoverVerticalPadding = 14.dp
 private val PopoverShadowSpace = 28.dp
 private val PassivePopupProperties = PopupProperties(
@@ -422,6 +423,14 @@ private fun Modifier.popoverFallbackRim(shape: PopoverShape, dark: Boolean): Mod
     }
 }
 
+internal fun popoverMotionSpring(expanded: Boolean) = spring<Float>(
+    dampingRatio = if (expanded) 0.8f else 0.85f,
+    stiffness = if (expanded) 332f else 284f,
+    visibilityThreshold = 0.002f,
+)
+
+internal fun popoverMotionScale(progress: Float): Float = 0.02f + 0.98f * progress
+
 @Composable
 private fun AnchoredPopup(
     visible: Boolean,
@@ -439,11 +448,7 @@ private fun AnchoredPopup(
     val progress by transition.animateFloat(
         transitionSpec = {
             if (tooltip) tween(durationMillis = if (targetState) 150 else 100)
-            else spring(
-                dampingRatio = if (targetState) 0.8f else 0.85f,
-                stiffness = if (targetState) 332f else 284f,
-                visibilityThreshold = 0.002f,
-            )
+            else popoverMotionSpring(targetState)
         },
         label = "Anchor scale",
     ) { if (it) 1f else 0f }
@@ -474,7 +479,7 @@ private fun AnchoredPopup(
         )
     }
     val separation = with(density) { (if (tooltip) 7.dp else pointerSpace).roundToPx() }
-    val pointerInset = with(density) { if (tooltip) 0 else 16.dp.roundToPx() }
+    val pointerInset = with(density) { if (tooltip) 0 else PopoverPointerInset.roundToPx() }
     var anchorCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     // Read the same parent coordinates as Popup so its position provider can identify the space used.
     Layout(
@@ -566,8 +571,10 @@ private fun AnchoredPopup(
         val transform: GraphicsLayerScope.() -> Unit = {
             val frame = placement
             val fraction = progress
-            val startScale = if (tooltip) 0.96f else 0.02f
-            scaleX = startScale + (1f - startScale) * fraction
+            scaleX = if (tooltip) {
+                val startScale = 0.96f
+                startScale + (1f - startScale) * fraction
+            } else popoverMotionScale(fraction)
             scaleY = scaleX
             if (!tooltip && frame != null && size.width > 0f && size.height > 0f) {
                 val pivot = frame.tip - frame.body.topLeft + IntOffset(pointerPx, pointerPx)

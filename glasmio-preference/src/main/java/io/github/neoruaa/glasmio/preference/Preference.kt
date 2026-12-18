@@ -23,10 +23,13 @@ import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.icons.SfIcon
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import kotlin.enums.enumEntries
+import kotlin.math.ceil
 
 @Composable
 fun GlasmioPreferenceEntry(
@@ -41,7 +44,17 @@ fun GlasmioPreferenceEntry(
     showTopSeparator: Boolean = true,
 ) {
     val colors = LocalGlassColors.current
-    val minimumHeight = if (description != null || content != null) 68.dp else 52.dp
+    val hasSupportingContent = description != null || content != null
+    val minimumHeight = if (hasSupportingContent) 68.dp else 52.dp
+    val lineHeight = IosTypography.body.lineHeight
+    val compactLabelPadding = when {
+        hasSupportingContent -> 0.dp
+        !lineHeight.isSp -> 12.dp
+        else -> with(LocalDensity.current) {
+            val freePixels = minimumHeight.roundToPx() - ceil(lineHeight.toPx()).toInt()
+            (freePixels / 2).coerceIn(0, 12.dp.roundToPx()).toDp()
+        }
+    }
     GlasmioOptionRow(
         modifier = modifier
             .fillMaxWidth()
@@ -50,7 +63,9 @@ fun GlasmioPreferenceEntry(
         contentAlpha = if (isEnabled) 1f else 0.5f,
         showTopSeparator = showTopSeparator,
         icon = icon,
-        bodyVerticalPadding = 12.dp,
+        // Give wrapped titles room without adding rounded padding to a compact accessory.
+        bodyVerticalPadding = if (hasSupportingContent) 12.dp else 0.dp,
+        labelVerticalPadding = compactLabelPadding,
         labels = {
             ProvideTextStyle(IosTypography.body) {
                 title()
@@ -188,6 +203,8 @@ fun GlasmioSwitchPreference(
     showTopSeparator: Boolean = true,
     rowClickable: Boolean = false,
     switchContentDescription: String? = null,
+    switchModifier: Modifier = Modifier,
+    switchOnTintColor: Color = Color.Unspecified,
 ) {
     GlasmioPreferenceEntry(
         modifier = modifier,
@@ -199,8 +216,9 @@ fun GlasmioSwitchPreference(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 enabled = isEnabled,
-                modifier = if (switchContentDescription == null) Modifier
-                else Modifier.semantics { contentDescription = switchContentDescription },
+                modifier = if (switchContentDescription == null) switchModifier
+                else switchModifier.semantics { contentDescription = switchContentDescription },
+                onTintColor = switchOnTintColor,
             )
         },
         onClick = if (rowClickable) ({ onCheckedChange(!checked) }) else null,

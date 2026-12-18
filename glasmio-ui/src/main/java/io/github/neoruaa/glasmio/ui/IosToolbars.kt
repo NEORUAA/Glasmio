@@ -7,6 +7,7 @@ import io.github.neoruaa.glasmio.icons.*
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.Shader
 import android.os.Build
+import androidx.annotation.RestrictTo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -42,6 +43,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -72,6 +74,9 @@ import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.effects.blur
 import com.kyant.shapes.Capsule
 import kotlinx.coroutines.flow.first
+
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+val LocalGlasmioToolbarHorizontalPadding = staticCompositionLocalOf { IosPageHorizontalPadding }
 
 /** Shared vertical allocation for page and primary-sidebar toolbars. */
 object GlasmioToolbarDefaults {
@@ -202,6 +207,7 @@ fun GlasmioTopBar(
     actionsSeparationProgress: Float? = null,
 ) {
     val progressProvider = collapseProgressProvider ?: { collapseProgress }
+    val horizontalPadding = LocalGlasmioToolbarHorizontalPadding.current
     val navigationContent: @Composable RowScope.() -> Unit = {
         CompositionLocalProvider(LocalGlasmioTopBarAnchorSide provides Alignment.Start) { navigation?.invoke() }
     }
@@ -214,7 +220,7 @@ fun GlasmioTopBar(
         LocalContentColor provides LocalGlassColors.current.content,
     ) {
         when (style) {
-            GlasmioTopBarStyle.LargeTitle -> Column(modifier.padding(horizontal = IosPageHorizontalPadding, vertical = 10.dp)) {
+            GlasmioTopBarStyle.LargeTitle -> Column(modifier.padding(horizontal = horizontalPadding, vertical = 10.dp)) {
                 Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
                         GlasmioToolbarActionGroup(style = navigationStyle, content = navigationContent)
@@ -231,7 +237,7 @@ fun GlasmioTopBar(
                 }
             }
             GlasmioTopBarStyle.CompactLargeTitle -> Row(
-                modifier.fillMaxWidth().height(54.dp).padding(horizontal = IosPageHorizontalPadding),
+                modifier.fillMaxWidth().height(54.dp).padding(horizontal = horizontalPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 GlasmioToolbarTitle(
@@ -269,7 +275,7 @@ fun GlasmioTopBar(
                         textMeasurer.measure(AnnotatedString(it), subtitleStyle, maxLines = 1, softWrap = false).size.width
                     }
                 }
-                BoxWithConstraints(modifier.fillMaxWidth().height(54.dp).padding(horizontal = IosPageHorizontalPadding)) {
+                BoxWithConstraints(modifier.fillMaxWidth().height(54.dp).padding(horizontal = horizontalPadding)) {
                     val availableWidth = with(density) { maxWidth.toPx() }
                     val safeStart = with(density) { leadingTitlePadding.toPx() }
                     val safeEnd = availableWidth - with(density) { trailingTitlePadding.toPx() }

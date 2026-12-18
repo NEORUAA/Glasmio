@@ -30,15 +30,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -306,7 +307,11 @@ fun GlasmioSlider(
                     Box(
                         Modifier.align(Alignment.CenterStart)
                             .offset { IntOffset((travel * drawnProgress()).roundToInt(), 0) }
-                            .alpha(if (enabled) 1f else .45f)
+                            .graphicsLayer {
+                                alpha = if (enabled) 1f else .45f
+                                // Group opacity allocates a layer; keep the lens shadow outside the thumb bounds.
+                                outsets = if (enabled) LayerOutsets.Zero else LayerOutsets(16.dp, 16.dp, 16.dp, 16.dp)
+                            }
                             .size(width = 37.dp, height = 24.dp)
                             .nativeControlLensGeometry(
                                 NativeControlLensStyle.SliderThumb,

@@ -17,10 +17,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
 import io.github.neoruaa.glasmio.core.LocalGlassDimensions
 import io.github.neoruaa.glasmio.ui.GlasmioBadgedBox
 import io.github.neoruaa.glasmio.ui.GlasmioSearchToolbar
+import io.github.neoruaa.glasmio.ui.LocalGlasmioToolbarHorizontalPadding
 import io.github.neoruaa.glasmio.glass.GlasmioToolbarActionHost
 import io.github.neoruaa.glasmio.glass.GlasmioToolbarActionStyle
 import io.github.neoruaa.glasmio.icons.LocalSfToolbarSymbols
@@ -88,7 +88,7 @@ internal fun GlasmioHeaderSearchLayer(group: GlasmioHeaderGroup, originInWindow:
     val density = LocalDensity.current
     val controlHeight = LocalGlassDimensions.current.iconButtonSize
     // The header already reserves sidebar space. Apply the remaining safe area to the target.
-    val horizontalInsets = glasmioPageHorizontalInsets(extraHorizontalPadding = IosPageHorizontalPadding * 2)
+    val horizontalInsets = glasmioPageHorizontalInsets(extraHorizontalPadding = LocalGlasmioToolbarHorizontalPadding.current * 2)
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val ime = WindowInsets.ime

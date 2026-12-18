@@ -255,11 +255,6 @@ private class PageTitleRegistry {
 
 private val LocalPageTitles = staticCompositionLocalOf<PageTitleRegistry?> { null }
 
-@Composable
-private fun navigationHeaderHorizontalMargin(): Dp =
-    if (usesHorizontalNavigationBar()) GlasmioAdaptiveNavigationDefaults.HorizontalLayoutSideMargin
-    else IosPageHorizontalPadding
-
 /**
  * Place after a page's body inside its navigation entry. The title follows that page's transform,
  * while its space is reserved from that entry's measured button endpoints, not the shared morph.
@@ -299,7 +294,7 @@ fun GlasmioPageTitle(entryKey: Any, modifier: Modifier = Modifier) {
         }
     }
     val colors = spec.colors ?: LocalGlassColors.current
-    val horizontalMargin = navigationHeaderHorizontalMargin()
+    val horizontalMargin = LocalGlasmioToolbarHorizontalPadding.current
     CompositionLocalProvider(LocalGlassColors provides colors, LocalContentColor provides colors.content) {
         BoxWithConstraints(modifier.fillMaxWidth().glasmioAdaptiveContent()
             .windowInsetsPadding(WindowInsets.glasmioPageHeaderInsets)
@@ -785,7 +780,7 @@ private fun GlasmioNavigationHeader(
     val searchVisible by remember(searchStates) {
         derivedStateOf { searchStates.any { it.configuration.value.active || it.progress.value > 0f } }
     }
-    val horizontalMargin = if (hasTopBar) IosPageHorizontalPadding else navigationHeaderHorizontalMargin()
+    val horizontalMargin = if (hasTopBar) IosPageHorizontalPadding else LocalGlasmioToolbarHorizontalPadding.current
     val searchHeight = LocalGlassDimensions.current.iconButtonSize
     // Retained groups are disposed only after their own tracks settle, not when the body ends.
     CompositionLocalProvider(LocalContentColor provides LocalGlassColors.current.content) {

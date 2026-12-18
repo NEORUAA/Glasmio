@@ -388,6 +388,7 @@ fun GlasmioListRow(
     systemName: String? = null,
     enabled: Boolean = true,
     showTopSeparator: Boolean = true,
+    detail: String? = null,
 ) {
     val colors = LocalGlassColors.current
     Box(modifier.fillMaxWidth()) {
@@ -407,7 +408,18 @@ fun GlasmioListRow(
                             role = IosSheetTextRole.Secondary)
                     }
                 },
-                trailing = {},
+                trailing = {
+                    detail?.let {
+                        IosSheetText(
+                            it,
+                            modifier = Modifier.padding(start = 12.dp),
+                            style = IosTypography.subheadline,
+                            color = colors.secondaryContent,
+                            role = IosSheetTextRole.Secondary,
+                            maxLines = 1,
+                        )
+                    }
+                },
             )
             Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
                 adjustment()
