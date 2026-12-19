@@ -1453,7 +1453,6 @@ private fun <T> NavigationTabContent(
 ) {
     val colors = LocalGlassColors.current
     val isHorizontal = style == GlasmioNavigationBarStyle.Horizontal
-    val badge = item.badge
     val iconFade = if (iconAlpha != null) Modifier.graphicsLayer { alpha = iconAlpha() } else Modifier
     val iconPadding = when {
         isHorizontal -> Modifier
@@ -1461,9 +1460,9 @@ private fun <T> NavigationTabContent(
         else -> Modifier.padding(top = 3.dp)
     }
     GlasmioBadgedBox(
-        badge,
+        item.badge,
         // The portrait inset belongs to the icon and its badge so both clear the rail's clip.
-        modifier = if (badge != null) iconFade.then(iconPadding) else Modifier,
+        modifier = iconFade.then(iconPadding),
         announceBadge = false,
     ) {
         SfIcon(
@@ -1476,14 +1475,10 @@ private fun <T> NavigationTabContent(
             fontFeatureSettings = "'ss16' 1",
             fitGlyphToBounds = isHorizontal,
             modifier = Modifier
-                .then(if (badge == null) iconPadding else Modifier)
                 .then(
                     if (onIconBoundsChanged != null) Modifier.onGloballyPositioned {
                         onIconBoundsChanged(it.boundsInWindow())
                     } else Modifier,
-                )
-                .then(
-                    if (badge == null) iconFade else Modifier,
                 )
                 .then(
                     if (selected && (selectedColorFilter != null || rasterizeBeforeScale)) {

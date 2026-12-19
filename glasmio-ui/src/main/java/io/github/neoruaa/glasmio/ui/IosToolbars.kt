@@ -432,6 +432,26 @@ fun GlasmioBottomToolbar(
     }
 }
 
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+val LocalGlasmioFloatingSearchToolbar = staticCompositionLocalOf { false }
+
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+val GlasmioFloatingSearchFieldPadding = 10.dp
+
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+@Composable
+fun GlasmioFloatingSearchFieldIcon(tint: Color) {
+    SfIcon(
+        "magnifyingglass",
+        null,
+        modifier = Modifier.width(20.dp),
+        size = 16.dp,
+        tint = tint,
+        weight = FontWeight.Medium,
+    )
+    Spacer(Modifier.width(4.dp))
+}
+
 /** The field and revealed close button share a glass contact surface when [glassFusion] is enabled. */
 @Composable
 fun GlasmioSearchToolbar(
@@ -453,19 +473,35 @@ fun GlasmioSearchToolbar(
     val colors = LocalGlassColors.current
     val backdrop = LocalGlassBackdrop.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val floating = LocalGlasmioFloatingSearchToolbar.current
     val controlHeight = LocalGlassDimensions.current.iconButtonSize
     val progress = morphProgress.coerceIn(0f, 1f)
     val contentReveal = ((progress - 0.25f) / 0.45f).coerceIn(0f, 1f)
     val cancelReveal = ((progress - 0.35f) / 0.45f).coerceIn(0f, 1f)
     val fieldContent by rememberUpdatedState<@Composable BoxScope.() -> Unit> {
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 12.dp).graphicsLayer {
-                alpha = if (collapsedContent == null) 1f else ((progress - 0.1f) / 0.35f).coerceIn(0f, 1f)
-            },
+            Modifier.fillMaxSize()
+                .padding(horizontal = if (floating) GlasmioFloatingSearchFieldPadding else 12.dp)
+                .graphicsLayer {
+                    alpha = if (collapsedContent == null) 1f else ((progress - 0.1f) / 0.35f).coerceIn(0f, 1f)
+                },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SfIcon("magnifyingglass", null, size = 16.dp, tint = colors.secondaryContent)
-            Spacer(Modifier.width(8.dp))
+            if (floating) {
+                GlasmioFloatingSearchFieldIcon(LocalGlassContentColor.current ?: colors.content)
+            } else {
+                SfIcon(
+                    "magnifyingglass",
+                    null,
+                    size = 17.dp,
+                    fontSize = IosTypography.body.fontSize,
+                    weight = FontWeight.Normal,
+                    fontFeatureSettings = "'ss16' 0",
+                    fitGlyphToBounds = false,
+                    tint = colors.secondaryContent,
+                )
+                Spacer(Modifier.width(8.dp))
+            }
             Box(Modifier.weight(1f).graphicsLayer { alpha = contentReveal }) {
                 GlasmioEditableTextField(
                     value = query,
@@ -517,7 +553,7 @@ fun GlasmioSearchToolbar(
         ) {
             field(this)
         }
-        Spacer(Modifier.width(8.dp * cancelReveal))
+        Spacer(Modifier.width((if (floating) 10.dp else 11.dp) * cancelReveal))
         Box(
             Modifier.width(controlHeight * cancelReveal).height(controlHeight)
                 .graphicsLayer {
@@ -539,7 +575,19 @@ fun GlasmioSearchToolbar(
                     size = controlHeight,
                     enabled = enabled && cancelReveal > 0.5f,
                 ) {
-                    SfIcon("xmark", cancelLabel, size = 20.dp, tint = colors.content)
+                    if (floating) {
+                        SfIcon("xmark", cancelLabel, size = 20.dp, tint = colors.content)
+                    } else {
+                        SfIcon(
+                            "xmark",
+                            cancelLabel,
+                            size = 20.dp,
+                            fontSize = IosTypography.body.fontSize,
+                            weight = FontWeight.SemiBold,
+                            fitGlyphToBounds = false,
+                            tint = colors.content,
+                        )
+                    }
                 }
             }
         }

@@ -12,6 +12,13 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -58,6 +65,39 @@ import io.github.neoruaa.glasmio.icons.SfIcon
 
 private const val GlassSearchTransitionMillis = 300
 
+@Composable
+fun GlasmioSearchToken(
+    label: String,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    removeLabel: String = "Remove",
+) {
+    val colors = LocalGlassColors.current
+    Row(
+        modifier.clip(ConvexCapsule).background(colors.accent.copy(alpha = .14f))
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = removeLabel, onClick = onRemove)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.widthIn(max = 120.dp), style = IosTypography.footnote,
+            color = colors.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.width(5.dp))
+        SfIcon("xmark", null, size = 10.dp, tint = colors.accent)
+    }
+}
+
+@Composable
+fun <T> GlasmioSearchScopeBar(
+    items: List<Pair<T, String>>,
+    selected: T,
+    onSelected: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    GlasmioSegmentedControl(items, selected, onSelected, modifier, enabled = enabled)
+}
+
 /**
  * iOS-style search control that transitions from the segmented-control track color to the
  * navigation glass used by top-bar buttons. The close button expands from the trailing edge,
@@ -80,6 +120,8 @@ fun GlasmioSearchBar(
     searchIconSize: Dp = 16.dp,
     focusRequester: FocusRequester = remember { FocusRequester() },
     enabled: Boolean = true,
+    tokens: (@Composable () -> Unit)? = null,
+    clearLabel: String = "Clear",
 ) {
     val colors = LocalGlassColors.current
     val focusManager = LocalFocusManager.current
@@ -154,6 +196,13 @@ fun GlasmioSearchBar(
                     modifier = Modifier.width(searchIconSize + 4.dp),
                 )
                 Spacer(Modifier.width(4.dp))
+                if (tokens != null) {
+                    Row(Modifier.widthIn(max = 124.dp).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+                        tokens()
+                    }
+                    Spacer(Modifier.width(4.dp))
+                }
                 GlasmioEditableTextField(
                     value = query,
                     onValueChange = onQueryChange,
@@ -193,6 +242,14 @@ fun GlasmioSearchBar(
                         }
                     },
                 )
+                if (isActive && query.text.isNotEmpty()) {
+                    Box(Modifier.size(30.dp).clip(ConvexCapsule).clickable(role = Role.Button) {
+                        onQueryChange(TextFieldValue())
+                        focusRequester.requestFocus()
+                    }, contentAlignment = Alignment.Center) {
+                        SfIcon("xmark.circle.fill", clearLabel, size = 17.dp, tint = colors.secondaryContent)
+                    }
+                }
             }
         }
 

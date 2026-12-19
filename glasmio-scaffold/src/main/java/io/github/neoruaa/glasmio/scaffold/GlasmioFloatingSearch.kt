@@ -11,15 +11,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationSource
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -73,6 +77,7 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
@@ -101,6 +106,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioBadgedBox
 import io.github.neoruaa.glasmio.ui.GlasmioBarButtonItemBadge
 import io.github.neoruaa.glasmio.ui.glasmioBadgeSemantics
 import io.github.neoruaa.glasmio.ui.GlasmioSearchToolbar
+import io.github.neoruaa.glasmio.ui.LocalGlasmioFloatingSearchToolbar
 import io.github.neoruaa.glasmio.ui.NavigationBarSurfaceHeight
 import kotlin.math.roundToInt
 
@@ -137,6 +143,7 @@ fun GlasmioFloatingSearch(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val density = LocalDensity.current
+    val topTabs = LocalGlasmioNavigationLayout.current == GlasmioNavigationLayout.TopTabs
     val searchHeight = LocalGlassDimensions.current.iconButtonSize
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -179,7 +186,6 @@ fun GlasmioFloatingSearch(
 
     val navigationInsets = WindowInsets.navigationBars
     val imeInsets = WindowInsets.ime
-    val topTabs = LocalGlasmioNavigationLayout.current == GlasmioNavigationLayout.TopTabs
     val topInsets = WindowInsets.systemBars.only(WindowInsetsSides.Top)
     val baseBottomInsets = WindowInsets.glasmioBottomControlInsets
     val bottomControlInsets = remember(baseBottomInsets, extraBottomSpacing) {
@@ -254,6 +260,7 @@ fun GlasmioFloatingSearch(
         SearchBarLayer(
             active = active,
             progress = morph.progressState,
+            controlHeight = searchHeight,
             toolbarPadding = toolbarPadding,
             backdrop = toolbarBackdrop,
             query = query,
@@ -279,9 +286,11 @@ fun GlasmioFloatingSearch(
  * this capsule share [GlasmioSearchTransition], so both sides of the swap follow one spring.
  */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun BoxScope.SearchBarLayer(
     active: Boolean,
     progress: State<Float>,
+    controlHeight: Dp,
     toolbarPadding: PaddingValues,
     backdrop: Backdrop,
     query: TextFieldValue,
@@ -300,7 +309,26 @@ private fun BoxScope.SearchBarLayer(
         return
     }
     val direction = LocalLayoutDirection.current
-    val controlHeight = LocalGlassDimensions.current.iconButtonSize
+    val sidePadding = if (!topAligned) {
+        val ime = WindowInsets.ime
+        val imeSource = WindowInsets.imeAnimationSource
+        val imeTarget = WindowInsets.imeAnimationTarget
+        val insets = if (usesHorizontalNavigationBar()) {
+            Modifier.padding(glasmioHorizontalContentPadding())
+        } else {
+            Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
+        }
+        insets.layout { measurable, constraints ->
+            // Track the same inset frames as the toolbar's bottom padding.
+            val margin = floatingSearchSideMargin(
+                ime.getBottom(this), imeSource.getBottom(this), imeTarget.getBottom(this),
+            ).roundToPx().coerceAtMost(constraints.maxWidth / 2)
+            val child = measurable.measure(constraints.offset(horizontal = -2 * margin))
+            layout(child.width + 2 * margin, child.height) { child.place(margin, 0) }
+        }
+    } else Modifier.padding(glasmioHorizontalContentPadding(PaddingValues(horizontal = 8.dp)))
+    val dimensions = LocalGlassDimensions.current
+    val toolbarDimensions = remember(dimensions, controlHeight) { dimensions.copy(iconButtonSize = controlHeight) }
     var toolbarOriginInWindow by remember { mutableStateOf<Offset?>(null) }
     val source = sourceBoundsInWindow?.takeIf {
         it.width > 0f && it.height > 0f &&
@@ -310,7 +338,7 @@ private fun BoxScope.SearchBarLayer(
         modifier = Modifier
             .align(if (topAligned) Alignment.TopCenter else Alignment.BottomCenter)
             .fillMaxWidth()
-            .padding(glasmioHorizontalContentPadding(PaddingValues(horizontal = 8.dp)))
+            .then(sidePadding)
             .padding(toolbarPadding),
     ) {
         Box(
@@ -339,7 +367,11 @@ private fun BoxScope.SearchBarLayer(
                     layout(maxWidth, envelopeHeight) { placeable.place(x, bottom - height) }
                 },
         ) {
-            CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
+            CompositionLocalProvider(
+                LocalGlassBackdrop provides backdrop,
+                LocalGlassDimensions provides toolbarDimensions,
+                LocalGlasmioFloatingSearchToolbar provides !topAligned,
+            ) {
                 GlasmioSearchToolbar(
                     query = query,
                     onQueryChange = onQueryChange,
@@ -355,6 +387,16 @@ private fun BoxScope.SearchBarLayer(
             }
         }
     }
+}
+
+internal fun floatingSearchSideMargin(imeBottom: Int, sourceBottom: Int, targetBottom: Int): Dp {
+    val resting = GlasmioAdaptiveNavigationDefaults.PortraitLayoutSideMargin
+    val keyboard = 8.dp
+    if (imeBottom <= 0) return resting
+    if (minOf(sourceBottom, targetBottom) > 0) return keyboard
+    val fullHeight = maxOf(sourceBottom, targetBottom, 1)
+    val fraction = (imeBottom.toFloat() / fullHeight).coerceAtMost(1f)
+    return resting + (keyboard - resting) * fraction
 }
 
 /**
@@ -496,7 +538,7 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                     ) {
                         GlasmioBadgedBox(
                             trailingItem.badge,
-                            modifier = if (trailingItem.badge != null) iconMovement else Modifier,
+                            modifier = iconMovement,
                             announceBadge = false,
                         ) {
                             SfIcon(
@@ -508,7 +550,6 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                                 weight = if (isHorizontal) null else FontWeight.Medium,
                                 fontFeatureSettings = "'ss16' 1",
                                 fitGlyphToBounds = isHorizontal,
-                                modifier = if (trailingItem.badge == null) iconMovement else Modifier,
                             )
                         }
                     }

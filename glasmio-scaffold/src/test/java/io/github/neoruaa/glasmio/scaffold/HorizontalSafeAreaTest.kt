@@ -9,6 +9,18 @@ import org.junit.Test
 
 class HorizontalSafeAreaTest {
     @Test
+    fun floatingSearchMarginsFollowKeyboardInsetsInBothDirections() {
+        for ((source, target) in listOf(0 to 320, 320 to 0)) {
+            assertEquals(20.dp, floatingSearchSideMargin(0, source, target))
+            assertEquals(14.dp, floatingSearchSideMargin(160, source, target))
+            assertEquals(8.dp, floatingSearchSideMargin(320, source, target))
+        }
+        assertEquals(20.dp, floatingSearchSideMargin(0, 0, 0))
+        assertEquals(8.dp, floatingSearchSideMargin(320, 0, 0))
+        assertEquals(8.dp, floatingSearchSideMargin(300, 240, 360))
+    }
+
+    @Test
     fun pageMarginsUseTheLargestHardwareSide() {
         for ((left, right) in listOf(80 to 0, 0 to 80, 30 to 80, 80 to 30)) {
             assertEquals(HorizontalInsets(80, 80), resolvePageHorizontalInsets(left, right, true))
