@@ -1,5 +1,7 @@
 package io.github.neoruaa.glasmio.ui
 
+import android.os.SystemClock
+
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.view.RoundedCorner
@@ -73,14 +75,14 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.paneTitle
@@ -401,13 +403,11 @@ fun GlasmioBottomSheet(
     val currentVisible by rememberUpdatedState(visible)
     var presented by remember { mutableStateOf(visible) }
     var shown by remember(sheetState) { mutableStateOf(false) }
+    var dismissRequested by remember(sheetState) { mutableStateOf(false) }
     LaunchedEffect(visible) {
         if (visible) {
             if (!presented) shown = false
             presented = true
-        } else if (presented) {
-            sheetState.hide()
-            if (sheetState.currentValue == GlasmioSheetValue.Hidden) presented = false
         }
     }
     LaunchedEffect(sheetState) {
@@ -417,14 +417,16 @@ fun GlasmioBottomSheet(
                 sheetState.targetValue == GlasmioSheetValue.Hidden
         }.distinctUntilChanged().collect { dismissed ->
             if (dismissed && presented) {
+                dismissRequested = false
                 presented = false
                 if (currentVisible) currentDismiss()
             }
         }
     }
     if (!presented) return
-    val dismiss = { scope.launch { sheetState.hide() }; Unit }
     val hostView = LocalView.current
+    val closingRequested = !visible || dismissRequested
+    val dismiss = { dismissRequested = true }
     Dialog(
         onDismissRequest = { if (dismissOnBackPress) dismiss() },
         properties = DialogProperties(
@@ -436,7 +438,20 @@ fun GlasmioBottomSheet(
     ) {
         val colors = LocalGlassColors.current
         val focus = LocalFocusManager.current
-        LaunchedEffect(visible) { if (!visible) focus.clearFocus(force = true) }
+        LaunchedEffect(closingRequested, sheetState) {
+            if (closingRequested) {
+                focus.clearFocus(force = true)
+                if (!shown) {
+                    dismissRequested = false
+                    presented = false
+                    if (currentVisible) currentDismiss()
+                    return@LaunchedEffect
+                }
+                sheetState.hide()
+                if (!currentVisible && sheetState.currentValue == GlasmioSheetValue.Hidden) presented = false
+                if (sheetState.targetValue != GlasmioSheetValue.Hidden) dismissRequested = false
+            }
+        }
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SyncOverlayWindowDynamicRange(hostView = hostView, dialogWindow = window)
         DisposableEffect(window, colors.isDark) {
@@ -475,7 +490,8 @@ fun GlasmioBottomSheet(
                 )
                 val hardwareLeft = hardwareInsets.getLeft(density, layoutDirection).toFloat()
                 val hardwareRight = hardwareInsets.getRight(density, layoutDirection).toFloat()
-                var measuredContentHeight by remember { mutableStateOf(0) }
+                val wantsFittedDetent = fitContent && sheetState.skipPartiallyExpanded
+                var measuredContentHeight by remember(widthPx, heightPx) { mutableStateOf(0) }
                 val layout = IosSheetLayout.page(
                     width = widthPx,
                     height = heightPx,
@@ -483,18 +499,42 @@ fun GlasmioBottomSheet(
                     safeLeft = hardwareLeft,
                     safeBottom = safeBottom,
                     safeRight = hardwareRight,
-                    keyboardBottom = lowerInset,
+                    keyboardBottom = if (wantsFittedDetent) 0f else lowerInset,
                     density = density.density,
                     hasMultipleDetents = !sheetState.skipPartiallyExpanded,
                     edgeAttachedInCompactHeight = edgeAttachedInCompactHeight,
+                    fitContent = wantsFittedDetent,
                 )
                 val fullScreen = layout.placement == IosSheetPlacement.FullScreen
                 val floating = layout.placement == IosSheetPlacement.Floating
                 val compactEdge = layout.placement == IosSheetPlacement.CompactEdge
-                val contentSized = fitContent && sheetState.skipPartiallyExpanded && !fullScreen
+                val contentSized = wantsFittedDetent && !fullScreen
+                val imeSource = WindowInsets.imeAnimationSource.getBottom(density)
+                val imeTarget = WindowInsets.imeAnimationTarget.getBottom(density)
+                val imeCurrent = WindowInsets.ime.getBottom(density)
+                val imeVisible = WindowInsets.isImeVisible
+                val imeAnimating = imeSource != imeTarget
+                val imeShowing = if (imeAnimating) imeTarget > 0 else imeVisible || imeTarget > 0
+                val fittedKeyboardExpansion = if (contentSized && sheetState.expandFittedForKeyboard) {
+                    when {
+                        imeAnimating && minOf(imeSource, imeTarget) == 0 ->
+                            (imeCurrent.toFloat() / maxOf(imeSource, imeTarget, 1)).coerceIn(0f, 1f)
+                        imeShowing -> 1f
+                        else -> 0f
+                    }
+                } else null
+                val keyboardOverlap = layout.keyboardOverlap(lowerInset)
+                val fittedKeyboardOverlap = if (contentSized) {
+                    (keyboardOverlap - layout.safeBottom).coerceAtLeast(0f)
+                } else 0f
+                val fittedHeight = measuredContentHeight.takeIf { contentSized && it > 0 }?.toFloat()
+                val restingAnchors = layout.anchors(sheetState.skipPartiallyExpanded, fittedHeight)
                 val anchors = layout.anchors(
                     sheetState.skipPartiallyExpanded,
-                    measuredContentHeight.takeIf { contentSized && it > 0 }?.toFloat(),
+                    fittedHeight,
+                    sheetState.mediumHeight?.let { with(density) { it.toPx() } },
+                    fittedKeyboardOverlap = fittedKeyboardOverlap,
+                    fittedKeyboardExpansion = fittedKeyboardExpansion,
                 ).copy(hidden = heightPx)
                 SideEffect {
                     val refreshRate = view.display?.refreshRate?.takeIf { it > 1f } ?: 60f
@@ -502,61 +542,37 @@ fun GlasmioBottomSheet(
                     sheetState.updateAnchors(anchors, density.density, topInset)
                 }
                 val ready = sheetState.hasAnchors && (!contentSized || measuredContentHeight > 0)
-                LaunchedEffect(visible, sheetState, ready) {
-                    if (visible && ready && (!shown || sheetState.targetValue == GlasmioSheetValue.Hidden)) {
+                LaunchedEffect(closingRequested, sheetState, ready) {
+                    if (!closingRequested && ready && (!shown || sheetState.targetValue == GlasmioSheetValue.Hidden)) {
                         shown = true
                         sheetState.show()
                     }
                 }
-                val imeSource = WindowInsets.imeAnimationSource.getBottom(density)
-                val imeTarget = WindowInsets.imeAnimationTarget.getBottom(density)
-                val imeVisible = WindowInsets.isImeVisible
-                // IME visibility handles dismissal and keyboards reopened with focus still held.
-                val imeShowing = if (imeSource != imeTarget) imeTarget > 0 else imeVisible || imeTarget > 0
-                val supportsImeExpansion = anchors.medium != null
-                val keyboardOverlap = if (supportsImeExpansion) {
-                    (layout.containerHeight - (heightPx - lowerInset)).coerceAtLeast(0f)
-                } else 0f
-                val shouldExpandOnInput by rememberUpdatedState(supportsImeExpansion)
-                val inputScope = rememberCoroutineScope()
-                val textInputInterceptor = remember(sheetState, view) {
-                    PlatformTextInputInterceptor { request, nextHandler ->
-                        if (shouldExpandOnInput && currentVisible && view.hasWindowFocus()) {
-                            inputScope.launch(start = CoroutineStart.UNDISPATCHED) { sheetState.expandForKeyboard() }
-                        }
-                        nextHandler.startInputMethod(request)
-                    }
-                }
-                var imeSession by remember(sheetState) { mutableStateOf(false) }
-                LaunchedEffect(sheetState, visible, shown, supportsImeExpansion, imeShowing) {
-                    if (!visible) {
-                        imeSession = false
-                        return@LaunchedEffect
-                    }
-                    if (!shown || sheetState.requestedDetent == GlasmioSheetValue.Hidden) return@LaunchedEffect
-                    if (imeShowing && supportsImeExpansion) {
-                        imeSession = true
-                        sheetState.expandForKeyboard()
-                    } else if (!imeShowing && imeSession) {
-                        imeSession = false
-                        sheetState.restoreAfterKeyboard()
+                LaunchedEffect(
+                    sheetState, visible, shown, anchors.medium, anchors.large, sheetState.isDragging,
+                    imeSource, imeTarget, imeCurrent, imeShowing,
+                ) {
+                    if (visible && shown && anchors.medium != null) {
+                        val progress = if (imeAnimating) (imeCurrent - imeSource).toFloat() / (imeTarget - imeSource) else 1f
+                        sheetState.syncKeyboardDetent(imeShowing, progress.coerceIn(0f, 1f), finished = !imeAnimating)
                     }
                 }
                 val scrollDetent = if (anchors.medium != null) GlasmioSheetValue.Medium else GlasmioSheetValue.Large
                 val restingTop = anchors.offsetOf(scrollDetent)
-                val controllerTop = sheetState.presentationDetent?.let { anchors.offsetOf(it) }
-                val canFullyExpand = !contentSized || anchors.large <= layout.fullTop
+                val dismissalLayoutTop = sheetState.dismissalLayoutTop
+                val controllerTop = dismissalLayoutTop ?: sheetState.presentationDetent?.let { anchors.offsetOf(it) }
+                val canFullyExpand = !contentSized || fittedKeyboardExpansion != null || restingAnchors.large <= layout.fullTop
                 val fixedLayoutTop = remember(sheetState, controllerTop, restingTop) {
                     derivedStateOf {
                         controllerTop ?: restingTop.takeIf { sheetState.rubberBandsAtRestingDetent && sheetState.offset < it }
                     }
                 }
-                val frame = remember(layout, sheetState, anchors, fixedLayoutTop, canFullyExpand) {
+                val frame = remember(layout, sheetState, anchors, restingAnchors, fixedLayoutTop, canFullyExpand) {
                     derivedStateOf {
                         val offset = fixedLayoutTop.value ?: if (sheetState.hasAnchors) sheetState.offset else anchors.hidden
                         layout.frame(
                             offset,
-                            restingTop,
+                            if (contentSized) restingAnchors.large else restingTop,
                             fullHeightDetentAvailable = canFullyExpand,
                             settlingToMedium = anchors.medium != null && sheetState.settlingToMedium,
                         )
@@ -565,8 +581,12 @@ fun GlasmioBottomSheet(
                 val reboundExtent = with(density) { 100.dp.toPx() }
                 val contentOverscroll = remember(sheetState, scope, reboundExtent) { SheetContentOverscroll(scope, reboundExtent) }
                 val parentOverscroll = LocalOverscrollFactory.current
-                val contentOverscrollFactory = remember(contentOverscroll, parentOverscroll, fullScreen) {
-                    if (fullScreen) parentOverscroll else contentOverscroll.factory(parentOverscroll)
+                val allowsSheetDragging = sheetState.dragEnabled && !fullScreen
+                LaunchedEffect(sheetState, allowsSheetDragging) {
+                    if (!allowsSheetDragging) sheetState.cancelDrag()
+                }
+                val contentOverscrollFactory = remember(contentOverscroll, parentOverscroll, allowsSheetDragging) {
+                    if (allowsSheetDragging) contentOverscroll.factory(parentOverscroll) else parentOverscroll
                 }
                 val currentLarge by rememberUpdatedState(anchors.large)
                 val currentScrollDetent by rememberUpdatedState(scrollDetent)
@@ -574,24 +594,42 @@ fun GlasmioBottomSheet(
                 val nestedScroll = remember(sheetState, contentOverscroll, prefersScrollingExpandsWhenScrolledToEdge) {
                     object : NestedScrollConnection {
                         private var contentScrolledDuringDrag = false
-                        private var contentDragsSheet = false
+                        private var sheetOwnsScrollDrag = false
+                        private var startedByPull = false
+                        private var lastContentRelease = Long.MIN_VALUE / 2
+                        private var quickContentReentry: Boolean? = null
 
                         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                            if (!currentVisible || source != NestedScrollSource.UserInput || available.y >= 0f) return Offset.Zero
+                            if (!currentVisible || source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
+                            if (quickContentReentry == null) {
+                                quickContentReentry = SystemClock.uptimeMillis() - lastContentRelease < 400L &&
+                                    !sheetState.isAnimationRunning
+                            }
                             val offset = sheetState.offset
+                            if (available.y > 0f) {
+                                // Keep the reversal on the sheet until upward travel actually reached the list.
+                                if (!sheetOwnsScrollDrag || contentScrolledDuringDrag) return Offset.Zero
+                                sheetState.dragBy(available.y)
+                                return Offset(0f, available.y)
+                            }
+                            if (contentScrolledDuringDrag && !sheetOwnsScrollDrag) return Offset.Zero
                             if ((sheetState.isDragging && sheetState.rubberBandsAtRestingDetent) ||
-                                (offset > currentRestingTop && (contentDragsSheet || !prefersScrollingExpandsWhenScrolledToEdge))
+                                (offset > currentRestingTop && (startedByPull || !prefersScrollingExpandsWhenScrolledToEdge))
                             ) {
                                 sheetState.dragBy(available.y, allowOverdrag = true, rubberBandAtRestingDetent = true)
+                                sheetOwnsScrollDrag = sheetState.isDragging
                                 return if (sheetState.isDragging) Offset(0f, available.y) else Offset.Zero
                             }
                             if (prefersScrollingExpandsWhenScrolledToEdge) {
                                 if (offset <= currentLarge) return Offset.Zero
-                                return Offset(0f, sheetState.dragBy(available.y, allowOverdrag = false))
+                                val handled = sheetState.dragBy(available.y, allowOverdrag = false)
+                                if (!sheetOwnsScrollDrag && sheetState.isDragging) contentOverscroll.reset()
+                                sheetOwnsScrollDrag = sheetState.isDragging
+                                return Offset(0f, handled)
                             }
                             if (offset < currentRestingTop) {
-                                if (contentDragsSheet && sheetState.isDragging) {
-                                    contentDragsSheet = false
+                                if (sheetOwnsScrollDrag && sheetState.isDragging) {
+                                    sheetOwnsScrollDrag = false
                                     scope.launch(start = CoroutineStart.UNDISPATCHED) { settleAtScrollDetent() }
                                 }
                                 if (sheetState.isAnimationRunning && sheetState.targetValue == currentScrollDetent) {
@@ -604,15 +642,22 @@ fun GlasmioBottomSheet(
                         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                             if (!currentVisible || source != NestedScrollSource.UserInput) return Offset.Zero
                             if (consumed.y != 0f) contentScrolledDuringDrag = true
-                            // A pull that scrolled to the leading edge belongs to the child until release.
-                            if (available.y > 0f && contentScrolledDuringDrag) {
+                            // A child-owned pan keeps its own rebound. A sheet-owned pan can return
+                            // from the list at its leading edge without stretching the list.
+                            if (available.y > 0f && !sheetOwnsScrollDrag &&
+                                (contentScrolledDuringDrag || quickContentReentry == true)
+                            ) {
                                 return Offset(0f, contentOverscroll.pull(available.y))
                             }
                             if (available.y == 0f) return Offset.Zero
                             if (available.y < 0f && (!prefersScrollingExpandsWhenScrolledToEdge ||
                                 sheetState.offset <= currentLarge)) return Offset.Zero
                             val consumed = sheetState.dragBy(available.y, allowOverdrag = available.y > 0f)
-                            if (available.y > 0f && sheetState.isDragging) contentDragsSheet = true
+                            if (!sheetOwnsScrollDrag && sheetState.isDragging) {
+                                contentOverscroll.reset()
+                                startedByPull = available.y > 0f
+                            }
+                            sheetOwnsScrollDrag = sheetState.isDragging
                             // The interactor owns resisted input as well as displayed travel;
                             // forwarding the difference would also stretch the child scroller.
                             return Offset(0f, if (available.y > 0f && sheetState.isDragging) available.y else consumed)
@@ -620,22 +665,25 @@ fun GlasmioBottomSheet(
 
                         override suspend fun onPreFling(available: Velocity): Velocity {
                             val contentScrolled = contentScrolledDuringDrag
-                            contentScrolledDuringDrag = false
-                            contentDragsSheet = false
-                            if (!sheetState.isDragging) return Velocity.Zero
+                            val owned = resetScrollDrag()
+                            if (!owned || !sheetState.isDragging) return Velocity.Zero
                             val scrollStop = if (prefersScrollingExpandsWhenScrolledToEdge) currentLarge else currentRestingTop
                             val passesIntoContent = !sheetState.rubberBandsAtRestingDetent &&
-                                sheetState.offset <= scrollStop && (available.y < 0f || contentScrolled)
-                            finishScrollDrag(if (passesIntoContent) 0f else available.y)
+                                sheetState.offset <= scrollStop && (available.y < 0f || contentScrolled && available.y == 0f)
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                finishScrollDrag(if (passesIntoContent) 0f else available.y)
+                            }
                             return if (passesIntoContent) Velocity.Zero else available
                         }
 
-                        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                        private fun resetScrollDrag(): Boolean {
+                            if (contentScrolledDuringDrag && !sheetOwnsScrollDrag) lastContentRelease = SystemClock.uptimeMillis()
+                            val owned = sheetOwnsScrollDrag
                             contentScrolledDuringDrag = false
-                            contentDragsSheet = false
-                            if (!sheetState.isDragging) return Velocity.Zero
-                            finishScrollDrag(available.y)
-                            return available
+                            sheetOwnsScrollDrag = false
+                            startedByPull = false
+                            quickContentReentry = null
+                            return owned
                         }
 
                         private suspend fun finishScrollDrag(velocity: Float) {
@@ -667,9 +715,14 @@ fun GlasmioBottomSheet(
                 val largeBackground by remember(frame) {
                     derivedStateOf(structuralEqualityPolicy()) { frame.value.expansionProgress > 0.5f }
                 }
-                val surfaceHeightState = remember(frame) {
+                val fittedAvoidingKeyboard = fittedKeyboardOverlap > 0f || (fittedKeyboardExpansion ?: 0f) > 0f
+                val fixesFittedViewport = contentSized && (fittedAvoidingKeyboard || dismissalLayoutTop != null) &&
+                    fittedHeight != null
+                val surfaceHeightState = remember(frame, fixesFittedViewport) {
                     derivedStateOf(structuralEqualityPolicy()) {
-                        val height = if (contentSized) layout.containerHeight - layout.fullTop else frame.value.naturalHeight
+                        val height = if (contentSized && !fixesFittedViewport) {
+                            layout.containerHeight - layout.fullTop
+                        } else frame.value.naturalHeight
                         height.roundToInt().coerceAtLeast(1)
                     }
                 }
@@ -732,9 +785,9 @@ fun GlasmioBottomSheet(
                 val sheetDragModifier = Modifier.draggable(
                     state = rememberDraggableState { sheetState.dragBy(it) },
                     orientation = Orientation.Vertical,
-                    enabled = visible && !fullScreen,
+                    enabled = !closingRequested && allowsSheetDragging,
                     interactionSource = dragInteractions,
-                    startDragImmediately = sheetState.isAnimationRunning,
+                    startDragImmediately = sheetState.isAnimationRunning && !imeAnimating,
                     onDragStarted = { sheetState.beginDrag() },
                     onDragStopped = {
                         if (dragInteractions.cancelled) sheetState.cancelDrag() else sheetState.endDrag(it)
@@ -747,7 +800,6 @@ fun GlasmioBottomSheet(
                 val contentMaterial = remember(colors.isDark, glass, groupedStyle, directBackplate) {
                     IosSheetMaterialContext(colors.isDark, 1f, groupedStyle, directBackplate, glass.asState())
                 }
-                InterceptPlatformTextInput(textInputInterceptor) {
                 CompositionLocalProvider(
                     LocalIosSheetMaterialContext provides contentMaterial,
                     LocalSheetLensHost provides lensHost,
@@ -768,12 +820,12 @@ fun GlasmioBottomSheet(
                         }
                         .then(modifier)
                         .then(if (dragFromHeader) Modifier else sheetDragModifier)
-                        .then(if (fullScreen) Modifier else Modifier.nestedScroll(nestedScroll))
+                        .then(if (allowsSheetDragging) Modifier.nestedScroll(nestedScroll) else Modifier)
                         .semantics {
                             paneTitle = title
                             stateDescription = sheetState.currentValue.name
                             dismiss { dismiss(); true }
-                            if (sheetState.hasMediumDetent) {
+                            if (allowsSheetDragging && sheetState.hasMediumDetent) {
                                 if (sheetState.currentValue == GlasmioSheetValue.Large) {
                                     collapse { scope.launch { sheetState.partialExpand() }; true }
                                 } else {
@@ -818,7 +870,11 @@ fun GlasmioBottomSheet(
                     }
 
                     var toolbarHeight by remember(density.density) { mutableStateOf(with(density) { 54.dp.roundToPx() }) }
-                    val handleHeight = if (fullScreen) with(density) { topInset.toDp() } else 20.dp
+                    val showsGrabber = allowsSheetDragging && sheetState.showsGrabber
+                    val handleHeight = when {
+                        fullScreen -> with(density) { topInset.toDp() }
+                        else -> 20.dp
+                    }
                     val headerHeight = handleHeight + with(density) { toolbarHeight.toDp() }
                     val bottomContentInset = max(if (floating) 0f else safeBottom, keyboardOverlap)
                     val chromePadding = if (topBar != null) PaddingValues(
@@ -836,6 +892,40 @@ fun GlasmioBottomSheet(
                         else navigationInsets.only(WindowInsetsSides.Vertical))
                         .union(WindowInsets(bottom = keyboardOverlap.roundToInt()))
                     @Composable
+                    fun SheetGrabber() {
+                        Box(Modifier.fillMaxWidth().height(handleHeight), contentAlignment = Alignment.TopCenter) {
+                            Box(
+                                Modifier.size(60.dp, handleHeight).then(if (visible) {
+                                    Modifier.clickable(
+                                        interactionSource = null,
+                                        indication = null,
+                                        role = Role.Button,
+                                        onClickLabel = when {
+                                            imeShowing -> "Hide keyboard"
+                                            !sheetState.hasMediumDetent -> "Dismiss sheet"
+                                            sheetState.targetValue == GlasmioSheetValue.Large -> "Collapse sheet"
+                                            else -> "Expand sheet"
+                                        },
+                                    ) {
+                                        when {
+                                            imeShowing -> focus.clearFocus()
+                                            !sheetState.hasMediumDetent -> dismiss()
+                                            else -> scope.launch {
+                                                if (sheetState.targetValue == GlasmioSheetValue.Large) sheetState.partialExpand()
+                                                else sheetState.expand()
+                                            }
+                                        }
+                                    }.semantics { contentDescription = "Sheet grabber" }
+                                } else Modifier),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                Box(Modifier.padding(top = 6.dp).size(60.dp, 4.dp)
+                                    .background(colors.tertiaryContent.copy(alpha = 0.55f), Capsule()))
+                            }
+                        }
+                    }
+
+                    @Composable
                     fun ColumnScope.SheetContent() {
                         CompositionLocalProvider(
                             LocalGlasmioSheetContentPadding provides chromePadding,
@@ -849,12 +939,8 @@ fun GlasmioBottomSheet(
                                 Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) {
                                     CustomBackground()
                                     Column(Modifier.fillMaxWidth().windowInsetsPadding(sheetVerticalInsets)) {
-                                        Box(Modifier.fillMaxWidth().height(handleHeight), contentAlignment = Alignment.TopCenter) {
-                                            if (!fullScreen) Box(
-                                                Modifier.padding(top = 6.dp).size(60.dp, 4.dp)
-                                                    .background(colors.tertiaryContent.copy(alpha = 0.55f), Capsule()),
-                                            )
-                                        }
+                                        if (showsGrabber) SheetGrabber()
+                                        else Box(Modifier.height(handleHeight))
                                         SheetBodyColumn(Modifier.fillMaxWidth().windowInsetsPadding(sheetHorizontalInsets)) {
                                             SheetContent()
                                         }
@@ -913,10 +999,7 @@ fun GlasmioBottomSheet(
                                                 topBar()
                                             }
                                         }
-                                        if (!fullScreen) Box(Modifier.fillMaxWidth().height(handleHeight), contentAlignment = Alignment.TopCenter) {
-                                            Box(Modifier.padding(top = 6.dp).size(60.dp, 4.dp)
-                                                .background(colors.tertiaryContent.copy(alpha = 0.55f), Capsule()))
-                                        }
+                                        if (showsGrabber) SheetGrabber()
                                     }
                                 }
                             }
@@ -926,10 +1009,15 @@ fun GlasmioBottomSheet(
                         val child = measurables.single().measure(Constraints(
                             minWidth = constraints.maxWidth,
                             maxWidth = constraints.maxWidth,
-                            minHeight = if (contentSized) 0 else height,
+                            minHeight = if (contentSized && !fixesFittedViewport) 0 else height,
                             maxHeight = height,
                         ))
-                        if (contentSized && measuredContentHeight != child.height) measuredContentHeight = child.height
+                        if (contentSized && dismissalLayoutTop == null &&
+                            (!fittedAvoidingKeyboard || measuredContentHeight == 0)
+                        ) {
+                            val heightWithoutKeyboard = (child.height - fittedKeyboardOverlap.roundToInt()).coerceAtLeast(1)
+                            if (measuredContentHeight != heightWithoutKeyboard) measuredContentHeight = heightWithoutKeyboard
+                        }
                         layout(child.width, child.height) { child.place(0, 0) }
                     }
                 }
@@ -945,7 +1033,6 @@ fun GlasmioBottomSheet(
                     }
                 }
                 with(lensHost) { Render() }
-                }
                 }
             }
         }

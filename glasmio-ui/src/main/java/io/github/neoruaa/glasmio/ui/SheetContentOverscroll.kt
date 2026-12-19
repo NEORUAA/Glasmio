@@ -50,6 +50,12 @@ internal class SheetContentOverscroll(private val scope: CoroutineScope, private
         return delta
     }
 
+    fun reset() {
+        motion?.cancel()
+        offset = 0f
+        owner = null
+    }
+
     private fun rebound(effect: SheetOverscrollEffect, velocity: Float) {
         motion?.cancel()
         if (owner !== effect) offset = 0f

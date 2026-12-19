@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateTo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +68,14 @@ class GlasmioSheetState(
         if (skipPartiallyExpanded) GlasmioSheetValue.Large else GlasmioSheetValue.Medium,
     private val confirmValueChange: (GlasmioSheetValue) -> Boolean = { true },
 ) {
+    var mediumHeight by mutableStateOf<Dp?>(null)
+        internal set
+
+    var dragEnabled by mutableStateOf(true)
+        internal set
+    internal var showsGrabber by mutableStateOf(true)
+    internal var expandFittedForKeyboard by mutableStateOf(false)
+
     init {
         require(!skipPartiallyExpanded || initialValue != GlasmioSheetValue.Medium) {
             "A medium initial value requires skipPartiallyExpanded = false."
@@ -77,6 +86,8 @@ class GlasmioSheetState(
     internal var requestedDetent by mutableStateOf(GlasmioSheetValue.Hidden)
         private set
     private var expandedForKeyboard = false
+    private data class KeyboardTransition(val destination: GlasmioSheetValue, val initialOffset: Float, val initialProgress: Float)
+    private var keyboardTransition: KeyboardTransition? = null
     internal val savedDetent: GlasmioSheetValue
         get() = if (expandedForKeyboard) GlasmioSheetValue.Medium else requestedDetent
     private var controllerDetent by mutableStateOf<GlasmioSheetValue?>(null)
@@ -100,6 +111,8 @@ class GlasmioSheetState(
      * A finished dismissal retains this value until the presenter removes its window.
      */
     val presentationDetent: GlasmioSheetValue? get() = controllerDetent?.let(::availableDetent)
+    internal var dismissalLayoutTop by mutableStateOf<Float?>(null)
+        private set
 
     private var anchors by mutableStateOf<GlasmioSheetAnchors?>(null)
     private var density = 1f
@@ -153,6 +166,18 @@ class GlasmioSheetState(
         if (previous == resolved) return
         this.anchors = resolved
         anchorsRevision++
+        if (resolved.medium == null && !isDragging && (keyboardTransition != null || expandedForKeyboard)) {
+            generation++
+            animationJob?.cancel()
+            animationJob = null
+            keyboardTransition = null
+            expandedForKeyboard = false
+            isAnimationRunning = false
+            settlingToMedium = false
+            velocity = 0f
+            requestedDetent = GlasmioSheetValue.Medium
+            settledDetent = GlasmioSheetValue.Medium
+        }
         when {
             previous == null -> offset = resolved.hidden
             isDragging -> {
@@ -195,6 +220,39 @@ class GlasmioSheetState(
         partialExpand()
     }
 
+    /** Follow the interpolated window inset for the lifetime of the platform IME animation. */
+    internal fun syncKeyboardDetent(expanding: Boolean, progress: Float, finished: Boolean) {
+        val geometry = anchors ?: return
+        if (!hasMediumDetent || isDragging || requestedDetent == GlasmioSheetValue.Hidden) return
+        val destination = if (expanding) GlasmioSheetValue.Large else GlasmioSheetValue.Medium
+        val active = keyboardTransition
+        val transition = if (active?.destination == destination) active else {
+            if ((expanding && requestedDetent != GlasmioSheetValue.Medium) || (!expanding && !expandedForKeyboard)) return
+            if (!confirmValueChange(destination)) return
+            generation++
+            animationJob?.cancel()
+            animationJob = null
+            controllerDetent = null
+            controllerDimmingActive = false
+            settlingToMedium = false
+            rubberBandsAtRestingDetent = false
+            velocity = 0f
+            requestedDetent = destination
+            expandedForKeyboard = expanding
+            KeyboardTransition(destination, offset, if (active == null) 0f else progress).also { keyboardTransition = it }
+        }
+        val end = geometry.offsetOf(destination)
+        val fraction = if (finished) 1f else
+            ((progress - transition.initialProgress) / (1f - transition.initialProgress).coerceAtLeast(.001f)).coerceIn(0f, 1f)
+        offset = transition.initialOffset + (end - transition.initialOffset) * fraction
+        rawOffset = offset
+        isAnimationRunning = !finished
+        if (finished) {
+            settledDetent = destination
+            keyboardTransition = null
+        }
+    }
+
     /** Programmatic retargeting starts with the current presentation velocity by default. */
     suspend fun animateTo(value: GlasmioSheetValue, initialVelocity: Float = velocity) =
         animateRequested(value, initialVelocity, presentationMotion = false)
@@ -219,18 +277,20 @@ class GlasmioSheetState(
 
     fun beginDrag() {
         val geometry = anchors ?: return
-        if (!isVisible || isDragging) return
+        if (!dragEnabled || !isVisible || isDragging) return
         dragOrigin = controllerDetent ?: if (requestedDetent == GlasmioSheetValue.Hidden) {
             IosSheetMotion.closestValue(offset, 0f, geometry, false, density)
         } else requestedDetent
         dragDismissible = confirmValueChange(GlasmioSheetValue.Hidden)
         generation++
+        keyboardTransition = null
         animationJob?.cancel()
         animationJob = null
         isAnimationRunning = false
         settlingToMedium = false
         isDragging = true
         controllerDetent = null
+        dismissalLayoutTop = null
         controllerDimmingActive = false
         controllerClosing = false
         controllerDimmingVelocity = 0f
@@ -247,7 +307,7 @@ class GlasmioSheetState(
         dragBy(deltaPx, allowOverdrag, rubberBandAtRestingDetent = false)
 
     internal fun dragBy(deltaPx: Float, allowOverdrag: Boolean, rubberBandAtRestingDetent: Boolean): Float {
-        if (!deltaPx.isFinite() || deltaPx == 0f) return 0f
+        if (!dragEnabled || !deltaPx.isFinite() || deltaPx == 0f) return 0f
         if (!isDragging) beginDrag()
         if (!isDragging) return 0f
         if (rubberBandAtRestingDetent) rubberBandsAtRestingDetent = true
@@ -274,6 +334,10 @@ class GlasmioSheetState(
 
     suspend fun endDrag(velocityPxPerSecond: Float) {
         if (!isDragging) return
+        if (!dragEnabled) {
+            cancelDrag()
+            return
+        }
         val fullGeometry = anchors ?: return
         val geometry = dragAnchors(fullGeometry)
         val releaseVelocity = velocityPxPerSecond.takeIf { it.isFinite() } ?: 0f
@@ -354,6 +418,7 @@ class GlasmioSheetState(
         val initialDimming = presentationProgress
         val initialDimmingVelocity = presentationVelocity()
         val token = ++generation
+        keyboardTransition = null
         animationJob?.cancel()
         animationJob = coroutineContext.job
         isDragging = false
@@ -384,11 +449,15 @@ class GlasmioSheetState(
         if (presentationMotion) {
             controllerDetent = restingDetent ?: visibleRestingDetent()
             controllerClosing = value == GlasmioSheetValue.Hidden
+            dismissalLayoutTop = if (controllerClosing) {
+                requireNotNull(anchors).offsetOf(requireNotNull(presentationDetent))
+            } else null
             controllerDimming = initialDimming
             controllerDimmingVelocity = initialDimmingVelocity
             controllerDimmingActive = true
         } else {
             controllerDetent = null
+            dismissalLayoutTop = null
             controllerClosing = false
             controllerDimmingActive = false
             controllerDimmingVelocity = 0f
@@ -455,20 +524,55 @@ fun rememberGlasmioSheetState(
     skipPartiallyExpanded: Boolean = true,
     initialValue: GlasmioSheetValue =
         if (skipPartiallyExpanded) GlasmioSheetValue.Large else GlasmioSheetValue.Medium,
+    mediumHeight: Dp? = null,
+    confirmValueChange: (GlasmioSheetValue) -> Boolean = { true },
+): GlasmioSheetState = rememberGlasmioSheetState(
+    dragEnabled = true,
+    skipPartiallyExpanded = skipPartiallyExpanded,
+    initialValue = initialValue,
+    mediumHeight = mediumHeight,
+    confirmValueChange = confirmValueChange,
+)
+
+/** Set [dragEnabled] to false to disable direct drags and scroll-driven detent changes. */
+@Composable
+fun rememberGlasmioSheetState(
+    skipPartiallyExpanded: Boolean = true,
+    initialValue: GlasmioSheetValue =
+        if (skipPartiallyExpanded) GlasmioSheetValue.Large else GlasmioSheetValue.Medium,
+    mediumHeight: Dp? = null,
+    dragEnabled: Boolean,
+    showsGrabber: Boolean = dragEnabled,
+    expandFittedForKeyboard: Boolean = false,
     confirmValueChange: (GlasmioSheetValue) -> Boolean = { true },
 ): GlasmioSheetState {
+    require(mediumHeight == null || (!skipPartiallyExpanded && mediumHeight.value.isFinite() && mediumHeight.value > 0f)) {
+        "A custom medium height must be positive, finite and enabled."
+    }
     val confirm by rememberUpdatedState(confirmValueChange)
-    return rememberSaveable(
+    fun newState(detent: GlasmioSheetValue) =
+        GlasmioSheetState(skipPartiallyExpanded, detent) { confirm(it) }.also {
+            it.mediumHeight = mediumHeight
+            it.dragEnabled = dragEnabled
+            it.showsGrabber = showsGrabber
+            it.expandFittedForKeyboard = expandFittedForKeyboard
+        }
+    val state = rememberSaveable(
         skipPartiallyExpanded, initialValue,
         saver = Saver(
             save = { state: GlasmioSheetState ->
                 state.savedDetent.takeUnless { it == GlasmioSheetValue.Hidden }?.name ?: initialValue.name
             },
-            restore = { saved: String ->
-                GlasmioSheetState(skipPartiallyExpanded, GlasmioSheetValue.valueOf(saved)) { confirm(it) }
-            },
+            restore = { saved: String -> newState(GlasmioSheetValue.valueOf(saved)) },
         ),
     ) {
-        GlasmioSheetState(skipPartiallyExpanded, initialValue) { confirm(it) }
+        newState(initialValue)
     }
+    androidx.compose.runtime.SideEffect {
+        state.mediumHeight = mediumHeight
+        state.dragEnabled = dragEnabled
+        state.showsGrabber = showsGrabber
+        state.expandFittedForKeyboard = expandFittedForKeyboard
+    }
+    return state
 }
