@@ -1,6 +1,10 @@
 package io.github.neoruaa.glasmio.ui
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,13 +36,19 @@ fun GlasmioProgressView(
 ) {
     require(progress.isFinite()) { "Progress must be finite." }
     val target = progress.coerceIn(0f, 1f)
-    val animation = if (animated) animateFloatAsState(target, tween(durationMillis = 250), label = "Progress") else null
+    val animation = remember { Animatable(target) }
+    LaunchedEffect(target, animated) {
+        if (animated) {
+            val duration = (abs(target - animation.value) * 1000f).roundToInt()
+            animation.animateTo(target, tween(duration))
+        } else animation.snapTo(target)
+    }
     val isBar = progressViewStyle == GlasmioProgressViewStyle.Bar
     val trackHeight = if (isBar) 2.dp else 4.dp
     Canvas(modifier.fillMaxWidth().height(trackHeight).progressSemantics(target)) {
         val radius = if (isBar) CornerRadius.Zero else CornerRadius(size.height / 2f)
         drawRoundRect(trackTintColor, cornerRadius = radius)
-        val width = size.width * (animation?.value ?: target)
+        val width = size.width * (if (animated) animation.value else target)
         if (width > 0f) {
             val left = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
             drawRoundRect(

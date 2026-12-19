@@ -15,6 +15,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -80,6 +82,7 @@ import io.github.neoruaa.glasmio.glass.InteractiveHighlight
 enum class GlasmioAlertButtonLayout {
     SideBySide,
     Stacked,
+    Automatic,
 }
 
 enum class GlasmioAlertButtonRole {
@@ -109,7 +112,7 @@ fun GlasmioAlertDialog(
     message: String? = null,
     modifier: Modifier = Modifier,
     backdrop: Backdrop = LocalBlurBackdrop.current,
-    buttonLayout: GlasmioAlertButtonLayout = GlasmioAlertButtonLayout.SideBySide,
+    buttonLayout: GlasmioAlertButtonLayout = GlasmioAlertButtonLayout.Automatic,
     buttons: List<GlasmioAlertButtonSpec> = emptyList(),
     properties: DialogProperties = DialogProperties(
         dismissOnBackPress = true,
@@ -222,9 +225,17 @@ fun GlasmioAlertDialog(
                         isPresentationSettled = isPresentationSettled,
                     ) {
                         content()
-                        if (buttons.isNotEmpty()) {
-                            when (buttonLayout) {
-                                GlasmioAlertButtonLayout.SideBySide -> {
+                        if (buttons.isNotEmpty()) BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val measurer = rememberTextMeasurer()
+                            val density = androidx.compose.ui.platform.LocalDensity.current
+                            val available = (constraints.maxWidth - with(density) { 8.dp.roundToPx() } * (buttons.size - 1)) / buttons.size
+                            val stacked = buttonLayout == GlasmioAlertButtonLayout.Stacked ||
+                                buttonLayout == GlasmioAlertButtonLayout.Automatic && (buttons.size > 2 || buttons.any {
+                                    measurer.measure(it.label, IosTypography.headline, softWrap = false).size.width +
+                                        with(density) { 24.dp.roundToPx() } > available
+                                })
+                            when (stacked) {
+                                false -> {
                                     Row(
                                         Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -241,7 +252,7 @@ fun GlasmioAlertDialog(
                                     }
                                 }
 
-                                GlasmioAlertButtonLayout.Stacked -> {
+                                true -> {
                                     Column(
                                         Modifier.fillMaxWidth(),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -430,7 +441,7 @@ fun GlasmioAlertButton(
 
     Row(
         modifier
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .clip(ConvexCapsule)
             .background(fill)
             .clickable(

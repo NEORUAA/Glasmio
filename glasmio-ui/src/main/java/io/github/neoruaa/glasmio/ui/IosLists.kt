@@ -5,8 +5,15 @@ import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.*
 
 import androidx.annotation.RestrictTo
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +71,66 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+
+@Composable
+fun GlasmioSectionIndex(
+    sections: List<String>,
+    onSectionSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (sections.isEmpty()) return
+    val currentSelect by rememberUpdatedState(onSectionSelected)
+    val accent = LocalGlassColors.current.accent
+    BoxWithConstraints(modifier.width(15.dp)) {
+        // The compact phone branch adds 6 pt to the roughly 8 pt capital height.
+        val pitch = 14.dp
+        val capacity = (maxHeight / pitch).toInt().coerceIn(1, sections.size)
+        val compressed = capacity < sections.size
+        val visibleCount = if (compressed && capacity > 2 && capacity % 2 == 0) capacity - 1 else capacity
+        Box(
+            Modifier.fillMaxWidth().height(minOf(maxHeight, pitch * visibleCount))
+                .pointerInput(sections) {
+                    awaitEachGesture {
+                        var previous = -1
+                        fun select(change: androidx.compose.ui.input.pointer.PointerInputChange) {
+                            val index = (change.position.y * sections.size / size.height.coerceAtLeast(1))
+                                .toInt().coerceIn(sections.indices)
+                            if (index != previous) {
+                                previous = index
+                                currentSelect(index)
+                            }
+                            change.consume()
+                        }
+                        val down = awaitFirstDown()
+                        select(down)
+                        drag(down.id) { select(it) }
+                    }
+                },
+        ) {
+            Column(Modifier.matchParentSize().clearAndSetSemantics {}) {
+                repeat(visibleCount) { i ->
+                    val section = (i * sections.lastIndex.toFloat() / (visibleCount - 1).coerceAtLeast(1)).roundToInt()
+                    val label = if (compressed && visibleCount > 2 && i % 2 == 1) "•" else sections[section]
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text(label, color = accent, fontSize = 11.sp, lineHeight = 12.sp,
+                            fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
+            Column(Modifier.matchParentSize()) {
+                sections.forEachIndexed { index, label ->
+                    Box(Modifier.weight(1f).fillMaxWidth().semantics {
+                        contentDescription = label
+                        onClick {
+                            currentSelect(index)
+                            true
+                        }
+                    })
+                }
+            }
+        }
+    }
+}
 
 private val GroupedListRadius = 26.dp
 private val RegularListRowHeight = 52.dp
@@ -558,10 +625,13 @@ fun GlasmioListValuePill(
     enabled: Boolean = true,
 ) {
     val colors = LocalGlassColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Box(
         Modifier.offset(x = if (LocalOptionTrailing.current) 2.dp else 0.dp).then(modifier)
-            .height(34.dp).clip(ConvexCapsule).background(colors.segmentedControlBackground)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .height(34.dp)
+            .background(if (pressed) colors.systemGray4 else colors.segmentedControlBackground, ConvexCapsule)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -602,11 +672,13 @@ fun GlasmioListSwipeActions(
         )
     }
     val rowBackground = LocalGlassColors.current.elevatedBackground
+    val cardClip = if (LocalGroupedListCoordinates.current == null) Modifier.glasmioGroupedListClip()
+    else Modifier.clipToBounds()
     Layout(
         modifier = modifier
             .swipeBackExcluded()
             .fillMaxWidth()
-            .clipToBounds(),
+            .then(cardClip),
         content = {
             Row(
                 modifier = Modifier

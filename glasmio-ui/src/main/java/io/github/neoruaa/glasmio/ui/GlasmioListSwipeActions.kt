@@ -237,6 +237,8 @@ fun GlasmioListSwipeActions(
             if (!state.owns(row)) state.close()
             val tracker = VelocityTracker().apply { addPointerInputChange(down) }
             var travel = motion.offset
+            val initialLeading = latestLeading?.actions?.first()?.value
+            val initialTrailing = latestTrailing?.actions?.first()?.value
             var fullSwipe = false
 
             fun sideLayout(offset: Float) = if (offset > 0f) latestLeading else latestTrailing
@@ -289,8 +291,12 @@ fun GlasmioListSwipeActions(
                     destination = if (layout != null && projected >= layout.extent * 0.5f) {
                         SwipeActionEdge.fromOffset(travel)
                     } else null
-                    if (fullSwipe && layout != null && projected >= fullSwipeThreshold(size.width, layout.extent)) {
-                        action = layout.actions.first().value
+                    val initial = if (travel > 0f) initialLeading else initialTrailing
+                    if (fullSwipe && layout?.performsFirstActionWithFullSwipe == true &&
+                        initial == layout.actions.first().value &&
+                        minOf(abs(travel), projected) >= fullSwipeThreshold(size.width, layout.extent)
+                    ) {
+                        action = initial
                         destination = null
                     }
                 }
@@ -318,8 +324,10 @@ fun GlasmioListSwipeActions(
         }
     } else emptyList()
 
+    // Clip the stationary viewport before applying the moving row's own end cap.
+    val cardClip = if (grouped) Modifier.clipToBounds() else Modifier.glasmioGroupedListClip()
     Box(
-        modifier.fillMaxWidth().clipToBounds()
+        modifier.fillMaxWidth().then(cardClip)
             .swipeBackExcluded(leadingEnabled)
             .onSizeChanged { size = it }
             .then(gesture)

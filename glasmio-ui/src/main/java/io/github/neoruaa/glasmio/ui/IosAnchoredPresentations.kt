@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +85,8 @@ import io.github.neoruaa.glasmio.core.LocalGlassAppearance
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.glasmioSafeDrawing
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
+import io.github.neoruaa.glasmio.glass.LocalControlLensBackdrop
+import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
 import io.github.neoruaa.glasmio.glass.NavigationGlassOutlineShape
 import io.github.neoruaa.glasmio.glass.navigationGlassBackground
@@ -91,6 +95,8 @@ import io.github.neoruaa.glasmio.glass.rememberNavigationInnerShadows
 import io.github.neoruaa.glasmio.glass.rememberStationaryBackdrop
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.ProvideGlassMaterialContext
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.drawBackdrop
 import io.github.neoruaa.glasmio.glass.render.effects.blur
 import io.github.neoruaa.glasmio.glass.render.isRuntimeShaderSupported
@@ -347,6 +353,10 @@ private fun GlasmioPopoverPopup(
         var samplingCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
         val sampling = rememberStationaryBackdrop(backdrop, remember { { samplingCoordinates } })
         val fill = if (dark) Color(0xFF202126) else Color(0xFFF6F7FA)
+        val exportedSurface = rememberLayerBackdrop()
+        val flatSurface = rememberCanvasBackdrop(fill)
+        // Export the platter paint only. Capturing the children would feed a lens its own output.
+        val childBackdrop = if (appearance.usesBackdrop) exportedSurface else flatSurface
         val shadowColor = Color.Black.copy(alpha = if (dark) 0.35f else 0.15f)
         val surface = if (placement == null) {
             Modifier
@@ -354,6 +364,7 @@ private fun GlasmioPopoverPopup(
             val opticalShape = remember(shape) { NavigationGlassOutlineShape(shape, bodyInset = PopoverPointerDepth) }
             Modifier.navigationGlassBackground(
                 backdrop = sampling,
+                exportedBackdrop = exportedSurface,
                 shape = { opticalShape },
                 containerColor = fill,
                 navigationMaterial = true,
@@ -365,6 +376,7 @@ private fun GlasmioPopoverPopup(
         } else if (appearance.usesBackdrop) {
             Modifier.drawBackdrop(
                 backdrop = sampling,
+                exportedBackdrop = exportedSurface,
                 shape = { shape },
                 layerBlock = transform,
                 luminanceState = material.luminanceState,
@@ -392,7 +404,12 @@ private fun GlasmioPopoverPopup(
                     .semantics { paneTitle = title },
             ) {
                 ProvideGlassMaterialContext(material) {
-                    CompositionLocalProvider(LocalContentColor provides material.colors.content) {
+                    CompositionLocalProvider(
+                        LocalContentColor provides material.colors.content,
+                        LocalGlassBackdrop provides childBackdrop,
+                        LocalBlurBackdrop provides childBackdrop,
+                        LocalControlLensBackdrop provides childBackdrop,
+                    ) {
                         ProvideTextStyle(bodyStyle) { content() }
                     }
                 }
@@ -471,7 +488,9 @@ private fun AnchoredPopup(
     val left = safe.getLeft(density, direction) + edge
     val right = safe.getRight(density, direction) + edge
     val top = safe.getTop(density) + edge
-    val bottom = safe.getBottom(density) + edge
+    var popupImeBottom by remember { mutableIntStateOf(0) }
+    val hostImeBottom = if (tooltip) 0 else WindowInsets.ime.getBottom(density)
+    val bottom = maxOf(safe.getBottom(density), hostImeBottom, popupImeBottom) + edge
     val bounds = with(density) {
         DpSize(
             (window.width - left - right - baseGutter * 2).coerceAtLeast(1).toDp(),

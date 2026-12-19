@@ -16,16 +16,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.core.IosTypography
@@ -96,17 +93,6 @@ private fun GlasmioBarButtonItemBadge.resolvedTextStyle(): TextStyle =
         letterSpacing = 0.sp,
     )
 
-@Composable
-internal fun GlasmioBarButtonItemBadge.badgeWidth(measurer: TextMeasurer): Dp {
-    val text = displayText() ?: return BadgeDotSize
-    val style = resolvedTextStyle()
-    val density = LocalDensity.current
-    return remember(text, style, density, measurer) {
-        val textWidth = measurer.measure(text, style, softWrap = false, maxLines = 1).size.width
-        (with(density) { textWidth.toDp() } + BadgeTextPadding * 2).coerceIn(BadgeMinWidth, BadgeMaxWidth)
-    }
-}
-
 /** Adds the badge's localized value to a target's existing accessibility semantics. */
 @Composable
 fun Modifier.glasmioBadgeSemantics(badge: GlasmioBarButtonItemBadge?): Modifier {
@@ -133,24 +119,19 @@ fun GlasmioBadgedBox(
     announceBadge: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    if (badge == null) {
-        if (modifier == Modifier) content()
-        else Box(modifier, propagateMinConstraints = true) { content() }
-        return
-    }
     val semantics = if (announceBadge) modifier.glasmioBadgeSemantics(badge) else modifier
     Layout(
         modifier = semantics,
         content = {
             Box(propagateMinConstraints = true) { content() }
-            BadgeBody(badge, Modifier.clearAndSetSemantics { })
+            if (badge != null) BadgeBody(badge, Modifier.clearAndSetSemantics { })
         },
     ) { children, constraints ->
         val anchor = children[0].measure(constraints)
-        val indicator = children[1].measure(Constraints(maxWidth = maxOf(anchor.width + 8.dp.roundToPx(), 18.dp.roundToPx())))
+        val indicator = children.getOrNull(1)?.measure(Constraints(maxWidth = maxOf(anchor.width + 8.dp.roundToPx(), 18.dp.roundToPx())))
         layout(anchor.width, anchor.height) {
             anchor.placeRelative(0, 0)
-            indicator.placeRelative(
+            if (indicator != null) indicator.placeRelative(
                 x = anchor.width - indicator.width + minOf(indicator.width / 2, 7.dp.roundToPx()),
                 y = -3.dp.roundToPx(),
             )
