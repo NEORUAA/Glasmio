@@ -31,6 +31,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -108,9 +111,7 @@ internal val GlasmioLoupeBodyHeight: Dp = 85.dp
  *   display link even on ProMotion, so a 120 Hz display is smoother than the reference, not more
  *   faithful.
  *
- * The opening passes animate alpha, size and lift; UIKit also drives `borderWidth 42.5 → 2` and the
- * corner radius through `GlassSurface`, whose border is part of the shared material and stays static
- * here. Size and lift keep the ~1.5% overshoot of UIKit's 0.8 damped morph pass, and the lens is
+ * Size and lift keep the ~1.5% overshoot of UIKit's 0.8 damped morph pass, and the lens is
  * kicked by a one-shot non-uniform scale when the interaction activates, standing in for
  * `scaleSpring.retargetImpulse`. While [tracking] the body deforms with acceleration
  * ([GlasmioLoupeFlexMotion]): a constant-speed drag leaves it undeformed, a flick stretches the
@@ -328,6 +329,8 @@ fun GlasmioMagnifier(
             else Offset(width / 2f, height * LoupeSampleAnchorFraction),
         )
         val currentBackground = rememberUpdatedState(backgroundColor)
+        val portal = remember { Path() }
+        val opening = rememberUpdatedState(progress.coerceIn(0f, 1f))
         val transform: DrawScope.(DrawScope.() -> Unit) -> Unit = remember {
             { drawSource ->
                 // The magnified region can extend beyond the source window near an edge.
@@ -335,17 +338,24 @@ fun GlasmioMagnifier(
                 drawRect(currentBackground.value)
                 val touch = currentTouchLocal.value
                 val anchor = currentAnchor.value
-                withTransform(
-                    {
-                        // The recorded scene is drawn in surface-local coordinates and DrawScope
-                        // scales about its own centre, so this is T(anchor - s·touch) · S(s): the
-                        // touch point lands on the anchor, magnified about itself.
-                        val scale = currentZoom.value
-                        translate(scale * (anchor.x - touch.x), scale * (anchor.y - touch.y))
-                        scale(scale, scale, pivot = anchor)
-                    },
-                    drawSource,
-                )
+                val fraction = opening.value
+                val radius = size.minDimension / 2f
+                val inset = radius * (1f - fraction) + 2.dp.toPx() * fraction
+                if (radius > inset) {
+                    portal.reset()
+                    portal.addRoundRect(RoundRect(inset, inset, size.width - inset, size.height - inset,
+                        (radius - inset) * fraction, (radius - inset) * fraction))
+                    clipPath(portal) {
+                        withTransform(
+                            {
+                                val scale = currentZoom.value
+                                translate(scale * (anchor.x - touch.x), scale * (anchor.y - touch.y))
+                                scale(scale, scale, pivot = anchor)
+                            },
+                            drawSource,
+                        )
+                    }
+                }
             }
         }
         val magnifiedBackdrop = rememberBackdrop(backdrop, transform)
