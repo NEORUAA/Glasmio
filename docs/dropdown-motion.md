@@ -1,5 +1,38 @@
 # Native menu motion reference
 
+## iPhone18,3 · iOS 27.2.1 (24B156)
+
+Use the device firmware as the primary reference. [UIKitCore](../.local-research/ios-24B156/menu.txt)
+checks `sourcePreviewMorphsToMenu` at `0x184dc3070` and `0x184dc30d8`.
+[Toolbar selection](../.local-research/ios-24B156/event.txt) asks for the targeted preview
+during both presentation and dismissal. The helper at `0x1854c8450` checks
+`showsMenuFromSource` before choosing the morph view.
+
+[AnimationKit](../.local-research/ios-24B156/animation.txt) enables V2 and sets the
+speed to 0.7 at `0x19f2db420`–`0x19f2db440`. The initializers that follow set the
+main eject and absorb pairs to 0.75/0.5 and 0.8/0.7. The synthetic transform
+uses half the through height divided by the longer destination axis at
+`0x19f338294`–`0x19f3382a4`. Pivot weights are 0.75 and 0.25 at
+`0x19f338924`. The two kick inputs are −80 and +40, and the Gaussian radius
+has independent actions at `0x19f33bb0c` and `0x19f33bbb0`.
+
+Glasmio runs geometry, material and Gaussian channels concurrently. An extra
+diameter threshold would delay the incoming surface and change its speed.
+All source-preview fusion menus use the shared V2 clock. Gaussian radius starts
+at zero for eject and runs 20 pt to zero for absorb. The release starts after
+70 ms at the firmware's 0.7 speed multiplier. CASDF smoothness is a separate
+attribute and the V2 path uses its zero default. At zero Gaussian, the renderer
+combines the two component outlines without requiring a single connected skin.
+The source and platter centers follow their own springs.
+
+Glasmio defaults to a 238 dp menu width and a 34 dp root menu corner radius.
+Popover uses its own presentation. A Cascading Menu uses V2 for its root preview
+transfer and uses the stacked hierarchy springs between rows and submenu panels.
+The rasterized contour and cross-window portal handoff remain Android adaptations.
+See the [24B156 shared fusion trace](../.local-research/ios-24B156/all-menu-fusion-parity.md).
+
+## Earlier simulator reference
+
 The menu branches are based on IDA Professional 9.4 and Hex-Rays analysis of the
 iOS 27.0 simulator image, build 24A434. The original images are read-only. Extracted
 UIKitCore and AnimationKit retain their virtual addresses; SpringBoard.framework

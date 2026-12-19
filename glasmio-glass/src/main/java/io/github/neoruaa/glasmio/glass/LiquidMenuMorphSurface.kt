@@ -297,23 +297,19 @@ fun LiquidMenuMorphSurface(
                 val outgoing = rawOutgoing?.takeUnless {
                     isOutgoingBuried(it, incoming, radii.x, radii.y, frame.smoothing)
                 }
-                val minRadius = minOf(radii.x, radii.y)
-                // Skip the dense Gaussian field grid when there is no secondary glass lobe, or
-                // once a glass source orb is buried deep inside the menu and corner blur is subpixel.
-                val effectiveSmoothing = when {
-                    rawOutgoing == null -> 0f
-                    outgoing == null && frame.smoothing * frame.smoothing <= minRadius -> 0f
-                    else -> frame.smoothing
-                }
+                // CASDFLayer Gaussian is a layer-wide post-union pass. It still
+                // rounds the visible skirt when the source is inside the menu.
+                val gaussianRadius = if (rawOutgoing == null) 0f else frame.smoothing
                 val worldContour = LiquidMenuContour(
                     incoming, radii, outgoing,
-                    Offset(frame.sourceRadiusX, frame.sourceRadiusY), effectiveSmoothing,
+                    Offset(frame.sourceRadiusX, frame.sourceRadiusY), gaussianRadius,
+                    unionSmoothness = 0f,
                 )
                 val bounds = worldContour.exteriorBounds()
                 val shape = LiquidMenuContour(
                     incoming.translate(-bounds.topLeft), radii,
-                    outgoing?.translate(-bounds.topLeft), Offset(frame.sourceRadiusX, frame.sourceRadiusY), effectiveSmoothing,
-                    contourWorkspace,
+                    outgoing?.translate(-bounds.topLeft), Offset(frame.sourceRadiusX, frame.sourceRadiusY), gaussianRadius,
+                    contourWorkspace, unionSmoothness = 0f,
                 )
                 val path = contourPath.apply {
                     rewind()
@@ -388,12 +384,12 @@ fun LiquidMenuMorphSurface(
                         viewport = capture,
                         origin = origin,
                         bounds = bounds,
-                        radius = minRadius,
+                        radius = minOf(radii.x, radii.y),
                         cornerRadii = radii,
                         lensBounds = incoming,
                         secondaryLensBounds = outgoing,
                         secondaryLensRadii = Offset(frame.sourceRadiusX, frame.sourceRadiusY),
-                        lensSmoothing = effectiveSmoothing,
+                        lensSmoothing = shape.unionSmoothness,
                         menuField = fieldTexture,
                         shape = shape,
                         outlinePath = path,
@@ -554,7 +550,7 @@ fun LiquidMenuMorphSurface(
                         portal.setFloatUniform("secondaryCenter", second.center.x, second.center.y)
                         portal.setFloatUniform("secondaryHalfSize", second.width / 2f, second.height / 2f)
                         portal.setFloatUniform("secondaryRadii", frame.sourceRadiusX, frame.sourceRadiusY)
-                        portal.setFloatUniform("smoothing", effectiveSmoothing)
+                        portal.setFloatUniform("smoothing", shape.unionSmoothness)
                         portal.setFloatUniform("height", lensHeight)
                         portal.setFloatUniform("amount", lensAmount)
                         bindLiquidMenuField(portal, fieldTexture)

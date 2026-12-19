@@ -270,6 +270,7 @@ private val PopupMenuShadowOutsets = LayerOutsets(
     PopupMenuShadowMargin, PopupMenuShadowMargin, PopupMenuShadowMargin, PopupMenuShadowMargin,
 )
 internal val PopupMenuWidth = 238.dp
+internal val GlassMenuCornerRadius = 34.dp
 
 /** The stable shell is larger than the resting menu so the spring overshoot (up to 1.12x)
  *  fits inside the shell's constraints and actually renders. */
@@ -352,7 +353,7 @@ internal class IosPopupPositionProvider(
         val toolbarOnLeft = topBarSide?.let { it.align(0, viewport.width, layoutDirection) == 0 }
         val requestedLeft = if (centerHorizontally) {
             (viewportCenterXPx ?: windowSize.width / 2) - targetMenuWidthPx / 2
-        } else if (alignToToolbarEdge && toolbarOnLeft != null) {
+        } else if (toolbarOnLeft != null && (alignToToolbarEdge || !alignToAnchorStart)) {
             if (toolbarOnLeft) anchorBounds.left else anchorBounds.right - targetMenuWidthPx
         } else if (alignToAnchorStart) {
             if (layoutDirection == LayoutDirection.Rtl) anchorBounds.right - targetMenuWidthPx else anchorBounds.left
@@ -361,13 +362,19 @@ internal class IosPopupPositionProvider(
         }
         val minLeft = viewport.left + inset
         val maxLeft = (viewport.right - targetMenuWidthPx - inset).coerceAtLeast(minLeft)
-        val anchoredLeft = requestedLeft.coerceIn(minLeft, maxLeft)
-        val menuLeft = if (toolbarOnLeft != null && !centerHorizontally) {
-            val inwardOffset = if (toolbarOnLeft) topBarExtraInsetPx else -topBarExtraInsetPx
-            (anchoredLeft + inwardOffset).coerceIn(minLeft, maxLeft)
-        } else anchoredLeft
-        val anchorX = anchorBounds.left + anchorAlignment.align(0, anchorBounds.width, layoutDirection)
-        onAnchorOriginResolved((anchorX - menuLeft).toFloat() / targetMenuWidthPx.coerceAtLeast(1))
+        val toolbarOffset = when {
+            centerHorizontally -> 0
+            toolbarOnLeft == true -> topBarExtraInsetPx
+            toolbarOnLeft == false -> -topBarExtraInsetPx
+            else -> 0
+        }
+        val menuLeft = (requestedLeft + toolbarOffset).coerceIn(minLeft, maxLeft)
+        val anchorX = if (toolbarOnLeft != null) {
+            anchorBounds.left + anchorBounds.width / 2f
+        } else {
+            (anchorBounds.left + anchorAlignment.align(0, anchorBounds.width, layoutDirection)).toFloat()
+        }
+        onAnchorOriginResolved((anchorX - menuLeft) / targetMenuWidthPx.coerceAtLeast(1))
         val menuLeftInHost = if (layoutDirection == LayoutDirection.Rtl) {
             horizontalOvershootMarginPx
         } else {
@@ -470,7 +477,7 @@ fun GlasmioContextMenu(
     val panelGesture = if (panelMotion != null && isInteractive) Modifier.menuPanelDrag(panelMotion) else Modifier
     val progress = animationProgress.coerceIn(0f, 1f)
     val menuHeight = heightOverride ?: with(LocalDensity.current) { paddedMenuHeight(DefaultMenuItemHeight.roundToPx() * itemCount) }
-    val radius = reveal?.cornerRadius ?: 34.dp
+    val radius = reveal?.cornerRadius ?: if (popoverMotion) 34.dp else GlassMenuCornerRadius
     var menuScreenOrigin by remember { mutableStateOf<Offset?>(null) }
     val menuShape = remember(radius) { ContinuousRoundedRectangle(radius) }
     val transitionScale = if (popoverMotion) popoverMotionScale(animationProgress)
@@ -710,8 +717,8 @@ fun GlasmioContextMenu(
  * the compact popup transition. The source returns only after the physical surface settles.
  * [morphFromAnchor] controls the source transfer independently of anchor measurement.
  * [anchorEnabled] controls opening from the local anchor, including its hold gesture.
- * A supplied [menuAnchorState] uses the trigger's layout for placement and the incoming shape
- * unless [externalAnchorBounds] overrides placement.
+ * A supplied [menuAnchorState] uses the trigger's layout for placement and its targeted
+ * preview for the incoming shape. [externalAnchorBounds] can provide the placement instead.
  * [separatorCount] includes default-height [GlasmioMenuSeparator]s in the panel height.
  * [reserveCheckmarkSpace] aligns checkable and regular action rows on a shared leading gutter.
  */
@@ -760,7 +767,7 @@ fun GlasmioMenu(
     val localTopBarSide = LocalGlasmioTopBarAnchorSide.current
     val alignToToolbarEdge = LocalGlasmioAlignMenusToToolbarEdge.current
     val ownsLocalAnchor = menuAnchorState == null && externalAnchorBounds == null
-    val usesLayoutAnchor = menuAnchorState != null && externalAnchorBounds == null
+    val usesLayoutAnchor = menuAnchorState != null && (externalAnchorBounds == null || sourceAnchor.topBarSide != null)
     val toolbarGroup = LocalIosToolbarActionGroup.current
     LaunchedEffect(localMenuAnchor, menuAnchorState, externalAnchorBounds, toolbarGroup) {
         if (menuAnchorState == null && externalAnchorBounds != null) {
@@ -790,8 +797,12 @@ fun GlasmioMenu(
     val resolvedFullScreen = fullScreen || usesMorph
     val viewport = if (popupAlive) menuSafeViewport(viewportBounds) else null
 
-    fun closingAnchorBounds() = if (sourceAnchor.closesToOriginalCenter) null
-    else sourceAnchor.liveBounds?.takeUnless { it.isEmpty } ?: positionAnchorBounds.takeIf { usesLayoutAnchor }
+    fun closingAnchorBounds() = sourceAnchor.liveBounds?.takeUnless { it.isEmpty }
+        ?: positionAnchorBounds.takeIf { usesLayoutAnchor && !sourceAnchor.usesNavigationBackPreview }
+
+    // The placement anchor stays at its layout edge. The through item uses the
+    // same targeted button preview on both the opening and dismissal paths.
+    fun morphPreviewBounds() = sourceAnchor.previewBounds ?: sourceAnchor.layoutBounds ?: positionAnchorBounds
 
     fun updateClosingSource(source: Rect, through: Rect?) {
         liquidMotion.updateSource(
@@ -843,15 +854,16 @@ fun GlasmioMenu(
                     try {
                         morphSourceBounds[0] = sourceAnchor.acquire(hideSource = false)?.translate(windowScreenOffset)
                             ?: morphSourceBounds[0]
-                        val through = if (usesLayoutAnchor) positionAnchorBounds else sourceAnchor.previewBounds
+                        val through = morphPreviewBounds()
                         liquidMotion.initialize(
                             morphSourceBounds[0]!!,
                             requireNotNull(measuredMorphTarget),
-                            with(density) { 34.dp.toPx() },
+                            with(density) { GlassMenuCornerRadius.toPx() },
                             density.density,
                             through = through?.translate(windowScreenOffset) ?: morphSourceBounds[0]!!,
+                            toolbar = positionTopBarSide != null,
+                            navigationBack = sourceAnchor.usesNavigationBackPreview,
                         )
-                        liquidMotion.setOpeningDirection(opensAbove && !forceBelowAnchor)
                         if (sourceAnchor.isAcquired) {
                             snapshotFlow { previewComposed }.first { it }
                             val view = snapshotFlow { popupView }.first { it != null }!!
@@ -863,7 +875,7 @@ fun GlasmioMenu(
                 }
                 // Reopening during collapse retains the live contour and every velocity.
                 // Its content may have changed while the source lease remained acquired.
-                liquidMotion.updateTarget(requireNotNull(measuredMorphTarget), with(density) { 34.dp.toPx() })
+                liquidMotion.updateTarget(requireNotNull(measuredMorphTarget), with(density) { GlassMenuCornerRadius.toPx() })
             }
             coroutineScope {
                 if (morphSourceBounds[0] != null) launch {
@@ -885,13 +897,11 @@ fun GlasmioMenu(
             sourceAnchor.releaseOpeningPress()
             if (popupAlive && (morphSourceBounds[0] == null || sourceAnchor.isLiveSourceHidden)) coroutineScope {
                 if (morphSourceBounds[0] != null && liquidMotion.initialized) launch {
-                    liquidMotion.setOpeningDirection(opensAbove && !forceBelowAnchor)
-                    if (sourceAnchor.closesToOriginalCenter) {
-                        val center = positionAnchorBounds?.let { it.center + windowScreenOffset }
-                            ?: requireNotNull(morphSourceBounds[0]).center
-                        liquidMotion.updateClosingPoint(center)
-                    } else {
-                        closingAnchorBounds()?.let { updateClosingSource(it, sourceAnchor.previewBounds) }
+                    val bounds = closingAnchorBounds()
+                    if (bounds != null) {
+                        updateClosingSource(bounds, morphPreviewBounds())
+                    } else if (sourceAnchor.usesNavigationBackPreview) {
+                        liquidMotion.closeToDetachedBackPreview()
                     }
                     liquidMotion.animateTo(false)
                 }
@@ -903,7 +913,7 @@ fun GlasmioMenu(
                 }
             }
             val closingView = popupView
-            if (closingView != null && sourceAnchor.isLiveSourceHidden && !sourceAnchor.closesToOriginalCenter &&
+            if (closingView != null && sourceAnchor.isLiveSourceHidden && !sourceAnchor.removesNavigationBackSource &&
                 (sourceAnchor.isGroupedSource || sourceAnchor.portal != null)
             ) {
                 restoreMenuAnchor(hostView, closingView, sourceAnchor)
@@ -925,9 +935,10 @@ fun GlasmioMenu(
     // only the current closing session, preserving every spring's value and velocity.
     LaunchedEffect(sourceAnchor, popupAlive, usesMorph, expanded) {
         if (popupAlive && usesMorph && !expanded) {
-            snapshotFlow { closingAnchorBounds() to sourceAnchor.previewBounds }
+            snapshotFlow { closingAnchorBounds() to morphPreviewBounds() }
                 .collect { (source, through) ->
                     if (source != null) updateClosingSource(source, through)
+                    else if (sourceAnchor.usesNavigationBackPreview) liquidMotion.closeToDetachedBackPreview()
                 }
         }
     }
@@ -938,7 +949,7 @@ fun GlasmioMenu(
         if (popupAlive && usesMorph && expanded) {
             snapshotFlow { measuredMorphTarget }.collect { target ->
                 if (target != null && liquidMotion.initialized) {
-                    liquidMotion.animateToTarget(target, with(density) { 34.dp.toPx() })
+                    liquidMotion.animateToTarget(target, with(density) { GlassMenuCornerRadius.toPx() })
                 }
             }
         }
@@ -1007,7 +1018,8 @@ fun GlasmioMenu(
             val targetMenuHeightPx = with(density) { menuHeight.roundToPx() }
             val targetMenuWidthPx = with(density) { resolvedMenuWidth.roundToPx() }
             val horizontalInsetPx = with(density) { 12.dp.roundToPx() }
-            val topBarExtraInsetPx = with(density) { 8.dp.roundToPx() }
+            // UIKit's extra inset is installed by the Back-indicator provider.
+            val topBarExtraInsetPx = if (sourceAnchor.usesNavigationBackPreview) with(density) { 8.dp.roundToPx() } else 0
             val visualHostWidthPx = with(density) {
                 (PopupMenuOvershootMarginStart + resolvedMenuWidth * PopupMenuOvershootScale).roundToPx()
             }
@@ -1075,7 +1087,7 @@ fun GlasmioMenu(
                         popupContentSize: IntSize,
                     ): IntOffset {
                         val requestedAnchor = positionAnchorBounds?.let {
-                            IntRect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+                            IntRect(it.left.roundToInt(), it.top.roundToInt(), it.right.roundToInt(), it.bottom.roundToInt())
                         } ?: anchorBounds
                         val menuOffset = positionProvider.calculatePosition(
                             requestedAnchor,

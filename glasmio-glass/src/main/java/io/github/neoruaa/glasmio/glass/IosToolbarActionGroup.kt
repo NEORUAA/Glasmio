@@ -183,13 +183,13 @@ class GlasmioMenuAnchorState constructor() {
         private set
 
     @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-    var closesToOriginalCenter by mutableStateOf(false)
+    var removesNavigationBackSource by mutableStateOf(false)
         private set
 
-    /** Finish at the original trigger's center when navigation removes the button. */
+    /** The selected ancestor has no Back button to receive the dismissal preview. */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-    fun closeToOriginalCenter() {
-        closesToOriginalCenter = true
+    fun markNavigationBackSourceRemoved() {
+        removesNavigationBackSource = true
     }
 
     /** The current or acquired glass source in window coordinates. */
@@ -199,6 +199,15 @@ class GlasmioMenuAnchorState constructor() {
     /** The trigger's window bounds before its press transform. */
     @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     val layoutBounds: Rect? get() = triggerBounds
+
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    var usesNavigationBackPreview: Boolean = false
+        private set
+
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    fun markNavigationBackPreview() {
+        usesNavigationBackPreview = true
+    }
 
     @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     var topBarSide: Alignment.Horizontal? = null
@@ -453,7 +462,7 @@ class GlasmioMenuAnchorState constructor() {
     fun release() {
         restoreLiveSource()
         releaseOpeningPress()
-        closesToOriginalCenter = false
+        removesNavigationBackSource = false
         acquiredGroup?.clearMenuSurface(acquiredRun)
         acquiredGroup = null
         acquiredRun = emptyList()
