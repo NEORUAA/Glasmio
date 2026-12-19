@@ -10,14 +10,15 @@ Glasmio uses state-hoisted Compose APIs: pass a value and handle its change call
 | Text styles | `GlasmioTextStyles`, `glasmioTextStyles`, `rememberGlasmioTextStyles`, `IosTextStyle`, `IosTextVariant`, `IosDynamicTypeSize` |
 | Glass | `GlasmioBackdropHost`, `GlasmioBackdropProvider`, `GlassSurface`, `GlassSurfaceStyle`, `GlassEmphasis`, `rememberCrossWindowBackdrop`, `rememberSharedGlassBackdrop`, `rememberRasterizedBackdrop` |
 | Buttons | `GlasmioButton`, `GlasmioIconButton`, `GlasmioButtonSize`, `GlasmioButtonDefaults` |
-| Controls | `GlasmioSwitch`, `GlasmioSlider`, `GlasmioSliderTrackConfiguration`, `GlasmioSliderStyle`, `GlasmioVolumeSlider`, `GlasmioAdaptiveSlider`, `GlasmioStepper`, `GlasmioSegmentedControl`, `GlasmioScrollableTabRow`, `GlasmioColorPicker` |
+| Controls | `GlasmioSwitch`, `GlasmioSlider`, `GlasmioSliderTrackConfiguration`, `GlasmioSliderStyle`, `GlasmioVolumeSlider`, `GlasmioAdaptiveSlider`, `GlasmioStepper`, `GlasmioSegmentedControl`, `GlasmioScrollableTabRow` |
+| Color | `GlasmioColorWell`, `GlasmioColorPicker`, `GlasmioColorPickerLabels` |
 | Pickers | `GlasmioPickerView`, `GlasmioPickerComponent`, `GlasmioDatePicker`, `GlasmioDatePickerMode`, `GlasmioDatePickerStyle`, `GlasmioCalendarView` |
-| Indicators | `GlasmioPageControl`, `GlasmioPageControlBackgroundStyle`, `GlasmioPageControlDirection`, `GlasmioProgressView`, `GlasmioProgressViewStyle`, `GlasmioProgressIndicator` |
+| Indicators | `GlasmioActivityIndicator`, `GlasmioPageControl`, `GlasmioPageControlBackgroundStyle`, `GlasmioPageControlDirection`, `GlasmioProgressView`, `GlasmioProgressViewStyle`, `GlasmioProgressIndicator` |
 | Unavailable content | `GlasmioContentUnavailableView`, `GlasmioContentUnavailableConfiguration`, `GlasmioContentUnavailableAction` |
-| Input | `GlasmioTextField`, `GlasmioSearchBar`, `GlasmioSearchToolbar`, `GlasmioEditableText` |
+| Input | `GlasmioTextField`, `GlasmioSearchBar`, `GlasmioSearchToken`, `GlasmioSearchScopeBar`, `GlasmioSearchToolbar`, `GlasmioEditableText` |
 | Messages | `GlasmioMessageBubble`, `MessageBubbleShape`, `MessageBubbleDefaults`, `GlasmioMessageContextMenu`, `GlasmioMessageReaction`, `GlasmioMessageReactionArtwork` |
 | Text editing | `GlasmioTextSelectionHost`, `GlasmioTextSelectionMenu`, `GlasmioTextSelectionLabels`, `GlasmioMagnifier`, `GlasmioLoupeMotion`, `GlasmioLoupeFlex`, `rememberGlasmioLoupeFollow`, `GlasmioLoupeFollowState` |
-| Lists | `GlasmioCard`, `GlasmioGroupedList`, `GlasmioListRow`, `GlasmioCardTitle`, `GlasmioSectionTitle`, `GlasmioGroupedTableFooter`, `GlasmioListValuePill`, `GlasmioListSwipeActions`, `GlasmioSwipeActionsConfiguration`, `GlasmioContextualAction`, `GlasmioContextualActionStyle`, `rememberGlasmioSwipeActionsState`, `GlasmioListSwipeAction`, `GlasmioSwipeActionStyle`, `GlasmioReorderableGroup` |
+| Lists | `GlasmioSectionIndex`, `GlasmioCard`, `GlasmioGroupedList`, `GlasmioListRow`, `GlasmioCardTitle`, `GlasmioSectionTitle`, `GlasmioGroupedTableFooter`, `GlasmioListValuePill`, `GlasmioListSwipeActions`, `GlasmioSwipeActionsConfiguration`, `GlasmioContextualAction`, `GlasmioContextualActionStyle`, `rememberGlasmioSwipeActionsState`, `GlasmioListSwipeAction`, `GlasmioSwipeActionStyle`, `GlasmioReorderableGroup` |
 | Toolbars | `GlasmioTopBar`, `GlasmioTopBarStyle`, `GlasmioToolbarActionGroup`, `GlasmioToolbarActionStyle`, `GlasmioBottomToolbar`, `GlasmioSheetTopToolbar`, `GlasmioSheetToolbarButton`, `GlasmioSheetButton` |
 | Navigation | `GlasmioNavigationBar`, `GlasmioNavigationBarWithTrailingItem`, `GlasmioTabItem`, `GlasmioNavigationScrollState`, `rememberGlasmioNavigationScrollState`, `Modifier.glasmioNavigationScrollHint` |
 | Badges | `GlasmioBarButtonItemBadge`, `GlasmioBadge`, `GlasmioBadgedBox` |
@@ -118,9 +119,47 @@ fun ExampleHost(content: @Composable () -> Unit) {
 }
 ```
 
+## Choosing a component
+
+| Task | Entry point | Host responsibility |
+| --- | --- | --- |
+| Show an action in progress | `GlasmioButton(loading = busy, ...)` | Keep the label composed to preserve width. |
+| Show ongoing or measurable work | `GlasmioActivityIndicator` or `GlasmioProgressView` | Supply a progress fraction only when the total is known. |
+| Edit a setting | `GlasmioSwitchPreference` or `GlasmioListPreference` | Store the confirmed value. |
+| Search within a category | `GlasmioSearchScopeBar` and `GlasmioSearchBar` | Store the category separately from the text and removable tokens. |
+| Browse sections | `GlasmioSectionIndex` | Map each index to a list position, accounting for headers. |
+| Choose a color | `GlasmioColorWell` and `GlasmioColorPicker` | Keep the picker composed while it closes. |
+
+```kotlin
+GlasmioSearchScopeBar(
+    items = listOf(0 to "All", 1 to "Titles"),
+    selected = scope,
+    onSelected = { scope = it },
+)
+GlasmioSearchBar(
+    query = query,
+    onQueryChange = { query = it },
+    active = active,
+    onActiveChange = { active = it },
+    onClose = { active = false },
+    placeholder = "Search",
+    closeContentDescription = "Close",
+    tokens = {
+        if (scope == 1) GlasmioSearchToken("Titles", onRemove = { scope = 0 })
+    },
+)
+```
+
+`GlasmioColorPicker` accepts a readable `ImageBitmap` as `eyedropperSource`.
+The eyedropper samples the supplied image on release. It stays hidden without a source.
+The Sliders panel accepts red, green and blue values from 0 to 255 or a six-digit
+hex color. All three channel tracks share the opacity slider's lens and keep alpha unchanged.
+The spectrum uses horizontal hue and vertical white-to-color-to-black shading.
+The plus button keeps up to nine recent swatches in saveable state. Selecting a swatch keeps the current opacity.
+
 ## Controls and input
 
-Values belong to the caller. `GlasmioSlider` also accepts `onValueChangeFinished` for committing a drag or accessibility adjustment. `GlasmioStepper` disables actions at the ends of its range. Search takes `TextFieldValue` so selection and composition are preserved.
+Values belong to the caller. `GlasmioSlider` also accepts `onValueChangeFinished` for committing a drag or accessibility adjustment. `GlasmioStepper` supports a positive integer `step`, optional `wraps` and hold-to-repeat with `autorepeat`. The default stops at the range boundaries. Search takes `TextFieldValue` so selection and composition are preserved.
 
 `GlasmioVolumeSlider` uses a normalized `0f..1f` value in a 52 dp filled capsule. It provides
 local drag feedback, a changing speaker symbol, RTL input, keyboard adjustments, and progress
@@ -164,12 +203,33 @@ fun ControlsScreen() = ExampleHost {
 Supply localized descriptions for icon-only actions and Stepper controls. Use `enabled = false` for disabled controls. Slider values and range endpoints must be finite, with an increasing range.
 
 `GlasmioSliderTrackConfiguration` follows UIKit's `UISlider.TrackConfiguration`.
+Use `minimumValueImage` and `maximumValueImage` for painters, or supply
+`minimumValueContent` and `maximumValueContent` for custom symbols. Content
+takes precedence on the corresponding side. The symbol bounces once when
+tracking reaches its endpoint. Repeated samples at the same limit and external
+value updates leave the symbol at rest.
+
+The thumb and endpoint symbols follow the displayed track when it stretches.
+Dragging beyond an endpoint tick can stretch the track while the value stays
+at that tick. A horizontal move from
+the thumb starts tracking early on a scrolling page. Once the drag starts,
+vertical drift stays with the slider, including when it crosses a detent.
+The lifted lens samples the card's painted background, the track and the
+slider's endpoint symbols. Each symbol follows its own track edge during
+elastic drag so the gap stays fixed. Use
+`onDragStateChange` to coordinate a host that owns a separate scroll gesture.
+
 Use `numberOfTicks` for even spacing or pass explicit `Tick` positions.
-`allowsTickValuesOnly` confines adjustments to the available ticks. Tick positions,
+`allowsTickValuesOnly` with a nonempty tick list confines adjustments to enabled ticks and both selectable endpoints. If the interval excludes every tick, the two endpoints remain selectable. Tick positions,
 `neutralValue`, and `enabledRange` are fractions along the track. Value callbacks use
-the slider's `valueRange`. Accessibility advances through irregular stops in order
-and announces the tick title or its formatted value. The lifted thumb stretches when dragged past an endpoint
-and springs back when the motion settles. In `GlasmioSliderStyle.Thumbless`, drag
+the slider's `valueRange`. During a stepped drag, the fill follows the elastic
+presentation value between stops. The outer intervals use the same track
+coordinate mapping as the middle intervals. Accessibility advances through irregular stops in order
+and announces the tick title or its formatted value. Set `allowsTickValuesOnly = false`
+for continuous values with elastic drag inside a window of five percentage
+points on either side of the nearest tick, including interior ticks. Arrow keys move by
+one percentage point on a continuous track with ticks. The lifted lens keeps
+its shape as the track stretches and settles at an endpoint. In `GlasmioSliderStyle.Thumbless`, drag
 from anywhere on the track to adjust the current value. The track expands under
 the finger and stretches at the endpoints. Set `isContinuous = false` to report
 a drag's value on release.
@@ -188,7 +248,7 @@ GlasmioSlider(
 )
 ```
 
-`GlasmioSegmentedControl` keeps its 32 dp text layout by default. Set `height` and `itemContent`
+`GlasmioSegmentedControl` accepts `disabledItems` and an optional `onReselect` callback. Repeated taps on the selected item do not call `onSelected`. It keeps its 32 dp text layout by default. Set `height` and `itemContent`
 for taller icon segments; each pair's label remains its accessibility name. The content slot is
 rendered in both the optical source and the visible row, so icons refract with the lens. The
 indicator uses the bottom bar's glass and motion. Tapping another segment moves the lens on release.
@@ -227,13 +287,13 @@ name. The callback gives the component and row indices.
 `GlasmioDatePicker` uses `LocalDateTime` for date and time and `Duration` for
 countdown. The date picker supports `Wheels`, `Compact`, and `Inline` presentations,
 with localized labels and optional date bounds. Set `minuteInterval` to a divisor
-of 60. Use `GlasmioCalendarView` for a standalone calendar that selects a date.
+of 60. Use `GlasmioCalendarView` for a standalone calendar. Pass `selectedDates` to mark multiple days and toggle the tapped day in `onDateChange`. Set `visibleMonth` and `onVisibleMonthChange` together to control browsing. The optional `decoration` slot draws below each day.
 [Apple's picker guide](https://developer.apple.com/design/human-interface-guidelines/pickers)
 
 ## Page, progress, and unavailable content
 
 `GlasmioPageControl` reports zero-based page indices. Bind its current page and
-callback to a Compose pager. Use `allowsContinuousInteraction` to control scrubbing
+callback to a Compose pager. Pass `pageOffset = pager.currentPageOffsetFraction` to blend the adjacent indicator colors. Use `allowsContinuousInteraction` to control scrubbing
 and `hidesForSinglePage` to hide a lone indicator. The default tints follow the
 theme. Set both indicator tints when placing the control over a photo.
 [UIPageControl](https://developer.apple.com/documentation/uikit/uipagecontrol)
@@ -315,7 +375,7 @@ fun EditingScreen() = ExampleHost {
 }
 ```
 
-`GlasmioEditableText`, text fields, search fields and Alert fields use the Clear magnifier and 16 dp selection lollipops. The lens follows UIKit's glass caret loupe: `115 × 85 dp` at `1.25×`, centred `75 dp` above the finger, a `0.3` low-pass feeding a `damping 0.7 / 0.2 s` spring, the two opening passes started together, a `0.23 s` dismissal that collapses the sampled content towards `0.125×`, and acceleration-driven body deformation while tracking, as recovered in [the native loupe motion reference](ios-loupe-motion.zh-CN.md). The opening shape is the caret rect, a caret-to-selection swap replays the opening passes, and a selection widget taller than the lens body suppresses the lens. The lens and its sample stay inside status-bar, navigation-bar and IME insets, a body larger than the viewport is scaled down, and a body that would leave the container on its lift side is hidden instead of flipped. UIKit's `borderWidth 42.5 → 2` and corner-radius morph, its status-bar hiding, and its vertical-writing lens are not wired to `GlassSurface`: the border is part of the shared material. Expanded editing menus stay within the same viewport and scroll when space is limited. Foundation continues to own text input, selection recognition, transformations and IME sessions. Set `singleLine = false` to wrap text and scroll vertically while retaining the same editing chrome. Constrain the editor with a height, `fillMaxSize()`, or `maxLines`; `maxLines` limits the visible lines without truncating the document. Selection handles support cross-line dragging and vertical edge scrolling, and editing menus anchor to the visible selection. The editor owns its scroll container, so avoid wrapping it in another vertical scroller. Apply IME insets at the screen level so the viewport can shrink above the keyboard. Without a host, fields use their normal Foundation behavior.
+`GlasmioEditableText`, text fields, search fields and Alert fields use the Clear magnifier and 16 dp selection lollipops. The lens follows UIKit's glass caret loupe: `115 × 85 dp` at `1.25×`, centred `75 dp` above the finger, a `0.3` low-pass feeding a `damping 0.7 / 0.2 s` spring, the two opening passes started together, a `0.23 s` dismissal that collapses the sampled content towards `0.125×`, and acceleration-driven body deformation while tracking, as recovered in [the native loupe motion reference](ios-loupe-motion.zh-CN.md). The opening shape is the caret rect, a caret-to-selection swap replays the opening passes, and a selection widget taller than the lens body suppresses the lens. The lens and its sample stay inside status-bar, navigation-bar and IME insets, a body larger than the viewport is scaled down, and a body that would leave the container on its lift side is hidden instead of flipped. The magnified content opens through a rounded mask with an inset that decreases from half the short side to 2 dp. The host owns status bar visibility. Expanded editing menus stay within the same viewport and scroll when space is limited. Foundation continues to own text input, selection recognition, transformations and IME sessions. Set `singleLine = false` to wrap text and scroll vertically while retaining the same editing chrome. Constrain the editor with a height, `fillMaxSize()`, or `maxLines`; `maxLines` limits the visible lines without truncating the document. Selection handles support cross-line dragging and vertical edge scrolling, and editing menus anchor to the visible selection. The editor owns its scroll container, so avoid wrapping it in another vertical scroller. Apply IME insets at the screen level so the viewport can shrink above the keyboard. Without a host, fields use their normal Foundation behavior.
 
 `GlasmioMagnifier` can also be used independently in a bounded overlay. Pass its source position, the shape it grows out of, and optional viewport bounds in physical pixels relative to that overlay. Its backdrop must exclude the lens itself. `lensSize`, `verticalOffset`, `orientation`, `magnification`, `collapsedMagnification` and `horizontalInset` override the recovered geometry; `motion` replaces every timing constant at once, `tracking` selects the tracking deformation spring, `identity` replays the opening passes when the attached widget changes, and `onDismissed` reports the end of the dismissal spring. `dismissalProgress` closes the lens without ending the caller's gesture; UIKit only writes that progress when `YukonMagnifiersDisabled` is set, so hosts keep it at its `0f` default. `backgroundColor` fills sampling beyond the source window near its edges. The lens uses Glasmio's [owned material renderer](native-materials.md) with Clear edges and shadows, a local zero-frost override, preserved source colors and explicit 8/24 dp refraction overrides. Those retained optical values originated in the AndroidLiquidGlass adaptation; they are separate from the default native-calibrated Clear profile. `GlassSurface.frostRadius` and `preserveBackdropColors` affect only the specified surface. A lens with its own placement can reuse only the follower through `rememberGlasmioLoupeFollow`, which needs the same `GlasmioLoupeMotion`.
 
@@ -499,9 +559,11 @@ material observations. The touch tooltip is specific to Glasmio.
 
 `GlasmioAlertButtonSpec` carries the action, role, and enabled state. Keep alerts and sheets in composition and drive their `visible` state so the window and its backdrop remain mounted through dismissal.
 
-`GlasmioBottomSheet` owns its modal window, native-style detents, drag resistance, projected release and scroll handoff. Its `GlasmioSheetState` is independent of Material3. Enable medium and large with `skipPartiallyExpanded = false`; the default has only large. Medium is resolved from available height and safe areas, then the entire platter and its content are uniformly inset. By default, upward scrolling expands the sheet before scrolling its content. Set `prefersScrollingExpandsWhenScrolledToEdge = false` to scroll the content at either detent. With a pinned `topBar`, drag the header or grabber to expand or collapse directly. When a drag scrolls the content back to its start, remaining travel goes to the content's overscroll. A new downward drag from that edge hands off to the sheet. If that drag goes below the lowest visible detent, reversing through it moves the entire window with Action Sheet resistance until release.
+`GlasmioBottomSheet` owns its modal window, detents, drag resistance, projected release and scroll handoff. Enable Medium and Large with `skipPartiallyExpanded = false`. Medium defaults to a fraction of the available height. A custom `mediumHeight` excludes the bottom safe area. When the window cannot fit Medium, the sheet uses Large.
 
-Content rebound settles independently of sheet dragging.
+Upward scrolling from the leading edge expands the sheet before the list moves. A reversal in that same pan can return from the list to the sheet at the leading edge. A pan that starts inside scrolled content keeps its own rebound. Set `prefersScrollingExpandsWhenScrolledToEdge = false` to allow scrolling at either detent and drag the header to change detents.
+
+Set `showsGrabber = false` to hide the grip and keep the header spacing. Set `dragEnabled = false` to disable manual sheet dragging. An editor that uses `fitContent = true` can also set `expandFittedForKeyboard = true` on its sheet state. The editor then expands to full height as the keyboard appears and returns to the fitted height when the keyboard closes.
 
 The medium background is glass; the large background uses the system background color. Crossing the native full-height threshold retargets a separate background spring. `fitContent = true` presents a short action panel with floating insets. Vertical spacing includes the IME by default and can be overridden through `contentWindowInsets` and `contentNavigationBarInsets`. See the [native sheet reference](ios-sheet-motion.md) for the recovered implementation and device measurements.
 

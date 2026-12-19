@@ -156,6 +156,7 @@ internal fun LiquidGlassDemo(
 ) {
     val appearance = LocalGlassAppearance.current
     val enabled = !appearance.reduceTransparency
+    var previewDiffusion by remember(glassDiffusion) { mutableFloatStateOf(glassDiffusion) }
     LazyColumn(
         state = listState,
         flingBehavior = rememberGlasmioFlingBehavior(),
@@ -166,13 +167,20 @@ internal fun LiquidGlassDemo(
     ) {
         item { largeTitle() }
         item {
-            LiquidGlassPreviewCard()
+            CompositionLocalProvider(LocalGlassAppearance provides appearance.copy(glassDiffusion = previewDiffusion)) {
+                LiquidGlassPreviewCard()
+            }
         }
         item {
             GlasmioCard(Modifier.fillMaxWidth()) {
                 LiquidGlassDiffusionSliderRow(
-                    value = glassDiffusion,
-                    onValueChange = onGlassDiffusion,
+                    value = previewDiffusion,
+                    onValueChange = { previewDiffusion = it },
+                    onCommit = onGlassDiffusion,
+                    onValueChangeFinished = {
+                        previewDiffusion = snapGlassDiffusionDetent(previewDiffusion)
+                        onGlassDiffusion(previewDiffusion)
+                    },
                     enabled = enabled,
                 )
             }
@@ -465,7 +473,7 @@ private fun LiquidGlassPreviewCard() {
                         playEntrance = oakRidgeUnlocked,
                         cursorVisible = cursorVisible,
                         contentColor = LocalGlassContentColor.current ?: colors.content,
-                        modifier = Modifier.padding(start = 11.dp, end = 10.dp),
+                        modifier = Modifier.padding(horizontal = GlasmioFloatingSearchFieldPadding),
                     )
                 }
             }
@@ -523,14 +531,7 @@ private fun OakRidgeRevealField(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SfIcon(
-            "magnifyingglass", null,
-            modifier = Modifier.width(20.dp),
-            size = 16.dp,
-            tint = contentColor,
-            weight = FontWeight.Medium,
-        )
-        Spacer(Modifier.width(4.dp))
+        GlasmioFloatingSearchFieldIcon(contentColor)
         if (revealedCount <= 0) {
             Text(
                 text = "Search",
@@ -639,6 +640,8 @@ private fun OakRidgeCursor(visible: Boolean) {
 private fun LiquidGlassDiffusionSliderRow(
     value: Float,
     onValueChange: (Float) -> Unit,
+    onCommit: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
     enabled: Boolean,
 ) {
     val iconSize = 22.dp
@@ -654,36 +657,25 @@ private fun LiquidGlassDiffusionSliderRow(
             allowsTickValuesOnly = false,
         )
     }
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .height(rowHeight)
-            .padding(horizontal = iconInset),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        LiquidGlassDiffusionEndpoint(
-            symbol = "capsule.on.rectangle.liquid.glass",
-            description = "Clear",
-            size = iconSize,
-            enabled = enabled,
-            onClick = { onValueChange(0f) },
-        )
-        GlasmioSlider(
-            value = normalizeGlassDiffusion(value),
-            onValueChange = { onValueChange(snapGlassDiffusionDetent(it)) },
-            enabled = enabled,
-            modifier = Modifier.weight(1f).fillMaxHeight().testTag("liquid-glass-diffusion-slider")
-                .semantics { contentDescription = "Liquid Glass Diffusion" },
-            trackConfiguration = track,
-        )
-        LiquidGlassDiffusionEndpoint(
-            symbol = "capsule.on.rectangle.fill",
-            description = "Tinted",
-            size = iconSize,
-            enabled = enabled,
-            onClick = { onValueChange(1f) },
-        )
-    }
+    GlasmioSlider(
+        value = normalizeGlassDiffusion(value),
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().height(rowHeight).padding(horizontal = iconInset)
+            .testTag("liquid-glass-diffusion-slider").semantics { contentDescription = "Liquid Glass Diffusion" },
+        trackConfiguration = track,
+        minimumValueContent = {
+            LiquidGlassDiffusionEndpoint("capsule.on.rectangle.liquid.glass", "Clear", iconSize, enabled) {
+                onCommit(0f)
+            }
+        },
+        maximumValueContent = {
+            LiquidGlassDiffusionEndpoint("capsule.on.rectangle.fill", "Tinted", iconSize, enabled) {
+                onCommit(1f)
+            }
+        },
+    )
 }
 
 @Composable

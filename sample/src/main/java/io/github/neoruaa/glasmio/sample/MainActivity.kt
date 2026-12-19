@@ -39,6 +39,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.*
@@ -60,6 +62,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -615,6 +618,7 @@ private fun SampleNavigation(
                                                             topPaddingAdjustment = if (currentTopTabs && route.isSampleSearch())
                                                                 GlasmioAdaptiveNavigationDefaults.SearchTopPadding +
                                                                     LocalGlassDimensions.current.iconButtonSize + 8.dp - 72.dp else 0.dp,
+                                                            showScrollBar = !route.isSampleSearch(),
                                                             backgroundColor = if (route == "Text Editing") {
                                                                 if (LocalGlassColors.current.isDark) Color.Black else Color.White
                                                             } else LocalGlassColors.current.groupedBackground,
@@ -849,6 +853,7 @@ private fun SamplePinnedPage(
     listState: LazyListState? = null,
     topPaddingAdjustment: Dp = 0.dp,
     backgroundColor: Color = LocalGlassColors.current.groupedBackground,
+    showScrollBar: Boolean = true,
     content: @Composable (SamplePageLayout) -> Unit,
 ) {
     val state = listState ?: rememberLazyListState()
@@ -869,7 +874,7 @@ private fun SamplePinnedPage(
     val scrollEdge = rememberGlasmioHeaderScrollEdgeState(state)
     GlasmioPageBody(
         contentPadding = bodyPadding,
-        scrollBarState = state.takeUnless { entry.alwaysCompact },
+        scrollBarState = state.takeIf { showScrollBar && !entry.alwaysCompact },
         backgroundColor = backgroundColor,
         topBarBlurProgress = { scrollEdge.value },
         background = wallpaper?.let { source ->
@@ -1337,10 +1342,14 @@ private fun ControlsDemo(layout: SamplePageLayout) {
     var checked by rememberSaveable { mutableStateOf(true) }
     var value by rememberSaveable { mutableFloatStateOf(0.45f) }
     var steppedValue by rememberSaveable { mutableFloatStateOf(0.5f) }
+    var continuousWithIcons by rememberSaveable { mutableFloatStateOf(0.45f) }
+    var steppedWithIcons by rememberSaveable { mutableFloatStateOf(0.5f) }
+    var magneticValue by rememberSaveable { mutableFloatStateOf(0.5f) }
     var balance by rememberSaveable { mutableFloatStateOf(0f) }
     val steppedTrack = remember {
         GlasmioSliderTrackConfiguration(numberOfTicks = 5, allowsTickValuesOnly = true)
     }
+    val magneticTrack = remember { steppedTrack.copy(allowsTickValuesOnly = false) }
     val balanceTrack = remember {
         GlasmioSliderTrackConfiguration(
             allowsTickValuesOnly = false,
@@ -1357,6 +1366,13 @@ private fun ControlsDemo(layout: SamplePageLayout) {
     var groupedAdaptivePosition by rememberSaveable { mutableFloatStateOf(.4f) }
     var color by remember { mutableStateOf(Color(0xFF0088FF)) }
     var colorPicker by rememberSaveable { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    LaunchedEffect(loading) {
+        if (loading) {
+            delay(1400)
+            loading = false
+        }
+    }
     var preferenceChecked by rememberSaveable { mutableStateOf(false) }
     var preferenceName by rememberSaveable { mutableStateOf("Glasmio") }
     var preferenceChoice by rememberSaveable { mutableStateOf("System") }
@@ -1391,6 +1407,19 @@ private fun ControlsDemo(layout: SamplePageLayout) {
                         },
                     )
                     GlasmioListRow(
+                        title = "Continuous with icons · ${(continuousWithIcons * 100).roundToInt()}%",
+                        enabled = enabled,
+                        adjustment = {
+                            GlasmioSlider(
+                                continuousWithIcons, { continuousWithIcons = it },
+                                Modifier.fillMaxWidth().semantics { contentDescription = "Continuous slider with icons" },
+                                enabled = enabled,
+                                minimumValueContent = { SliderDemoSymbol(showWaves = false) },
+                                maximumValueContent = { SliderDemoSymbol(showWaves = true) },
+                            )
+                        },
+                    )
+                    GlasmioListRow(
                         title = "Stepped · ${(steppedValue * 100).roundToInt()}%",
                         enabled = enabled,
                         adjustment = {
@@ -1399,6 +1428,33 @@ private fun ControlsDemo(layout: SamplePageLayout) {
                                 Modifier.fillMaxWidth().semantics { contentDescription = "Stepped slider" },
                                 enabled = enabled,
                                 trackConfiguration = steppedTrack,
+                            )
+                        },
+                    )
+                    GlasmioListRow(
+                        title = "Stepped with icons · ${(steppedWithIcons * 100).roundToInt()}%",
+                        enabled = enabled,
+                        adjustment = {
+                            GlasmioSlider(
+                                steppedWithIcons, { steppedWithIcons = it },
+                                Modifier.fillMaxWidth().semantics { contentDescription = "Stepped slider with icons" },
+                                enabled = enabled, trackConfiguration = steppedTrack,
+                                minimumValueContent = { SliderDemoSymbol(showWaves = false) },
+                                maximumValueContent = { SliderDemoSymbol(showWaves = true) },
+                            )
+                        },
+                    )
+                    GlasmioListRow(
+                        title = "Continuous with ticks · ${(magneticValue * 100).roundToInt()}%",
+                        enabled = enabled,
+                        adjustment = {
+                            GlasmioSlider(
+                                magneticValue, { magneticValue = it },
+                                Modifier.fillMaxWidth().semantics { contentDescription = "Continuous slider with ticks" },
+                                enabled = enabled,
+                                trackConfiguration = magneticTrack,
+                                minimumValueContent = { SliderDemoSymbol(showWaves = false) },
+                                maximumValueContent = { SliderDemoSymbol(showWaves = true) },
                             )
                         },
                     )
@@ -1504,12 +1560,12 @@ private fun ControlsDemo(layout: SamplePageLayout) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlasmioButton(onClick = { colorPicker = true }, enabled = enabled, size = GlasmioButtonSize.Medium) { Text("Color Picker") }
-                Box(Modifier.size(34.dp).background(color, Capsule()))
+                GlasmioColorWell(color, { colorPicker = true }, "Choose color", enabled = enabled)
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlasmioButton(onClick = {}, enabled = enabled, emphasis = GlassEmphasis.Prominent, size = GlasmioButtonSize.Large) { Text("Continue") }
+                GlasmioButton(onClick = { loading = true }, loading = loading, enabled = enabled, emphasis = GlassEmphasis.Prominent, size = GlasmioButtonSize.Large) { Text("Continue") }
                 GlasmioButton(onClick = {}, enabled = false, size = GlasmioButtonSize.Large) { Text("Disabled") }
             }
         }
@@ -1549,7 +1605,25 @@ private fun ControlsDemo(layout: SamplePageLayout) {
             }
         }
     }
-    GlasmioColorPicker(colorPicker, color, { color = it }, { colorPicker = false }, "Colors")
+    val assets = LocalSampleAssets.current
+    GlasmioColorPicker(
+        colorPicker, color, { color = it }, { colorPicker = false }, "Colors",
+        eyedropperSource = if (LocalGlassColors.current.isDark) assets.darkWallpaper else assets.lightWallpaper,
+    )
+}
+
+@Composable
+private fun SliderDemoSymbol(showWaves: Boolean) {
+    // Recenter the speaker contour of the same fitted glyph, keeping its scale and weight.
+    val modifier = if (showWaves) Modifier else Modifier.drawWithContent {
+        translate(left = size.width * .245f) {
+            clipRect(right = center.x) { this@drawWithContent.drawContent() }
+        }
+    }
+    SfIcon(
+        "speaker.wave.3", null, modifier = modifier, size = 22.dp,
+        tint = LocalGlassColors.current.secondaryContent, weight = FontWeight.Medium,
+    )
 }
 
 @Composable
@@ -1594,6 +1668,7 @@ private fun IndicatorsDemo(layout: SamplePageLayout) {
                     GlasmioPageControl(
                         numberOfPages = pages.size,
                         currentPage = pager.currentPage,
+                        pageOffset = pager.currentPageOffsetFraction,
                         onPageChange = { page -> scope.launch { pager.scrollToPage(page) } },
                         modifier = Modifier.semantics { contentDescription = "Preview pages" },
                         backgroundStyle = GlasmioPageControlBackgroundStyle.Prominent,
@@ -1610,7 +1685,7 @@ private fun IndicatorsDemo(layout: SamplePageLayout) {
                     adjustment = {
                         GlasmioProgressView(
                             progress,
-                            Modifier.semantics { contentDescription = "Sync progress" },
+                            Modifier.padding(top = 8.dp).semantics { contentDescription = "Sync progress" },
                         )
                     },
                 )
@@ -1650,6 +1725,7 @@ private fun PickersDemo(layout: SamplePageLayout) {
     var minutes by rememberSaveable { mutableIntStateOf(2) }
     val initialDate = remember { LocalDateTime.now().withMinute(0).withSecond(0).withNano(0) }
     var date by rememberSaveable { mutableStateOf(initialDate) }
+    var markedDays by remember { mutableStateOf(setOf(date.toLocalDate())) }
     var countdown by rememberSaveable { mutableStateOf(Duration.ofMinutes(30)) }
     DemoList(layout) {
         item {
@@ -1686,6 +1762,20 @@ private fun PickersDemo(layout: SamplePageLayout) {
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                     mode = GlasmioDatePickerMode.Date,
                     style = GlasmioDatePickerStyle.Inline,
+                )
+            }
+        }
+        item {
+            GlasmioCardTitle("Multiple Dates")
+            GlasmioGroupedList {
+                GlasmioCalendarView(
+                    date = date.toLocalDate(),
+                    selectedDates = markedDays,
+                    onDateChange = { day -> markedDays = if (day in markedDays) markedDays - day else markedDays + day },
+                    modifier = Modifier.padding(12.dp),
+                    decoration = { day ->
+                        if (day == date.toLocalDate()) Box(Modifier.size(4.dp).background(LocalGlassColors.current.accent, Capsule()))
+                    },
                 )
             }
         }
@@ -2091,27 +2181,42 @@ private fun DemoSettings(
 
 @Composable
 private fun SearchLanding(layout: SamplePageLayout, onOpen: (String) -> Unit) {
-    DemoList(layout) {
-        item {
-            ViewportBody {
-                GlasmioGroupedList {
-                    catalog.filter { it.route != "Search" }.forEachIndexed { index, entry ->
-                        GlasmioListRow(entry.title, subtitle = entry.subtitle, systemName = entry.icon,
-                            showTopSeparator = index > 0, onClick = { onOpen(entry.route) })
+    val groups = remember { catalog.filter { it.route != "Search" }.groupBy { it.title.take(1) }.toSortedMap() }
+    Box(Modifier.fillMaxSize()) {
+        DemoList(layout) {
+            groups.forEach { (letter, entries) ->
+                item(key = letter) {
+                    Column {
+                        GlasmioCardTitle(letter)
+                        GlasmioGroupedList {
+                            entries.forEachIndexed { index, entry ->
+                                GlasmioListRow(entry.title, subtitle = entry.subtitle, systemName = entry.icon,
+                                    showTopSeparator = index > 0, onClick = { onOpen(entry.route) })
+                            }
+                        }
                     }
                 }
             }
         }
+        GlasmioSectionIndex(
+            groups.keys.toList(),
+            { layout.listState.requestScrollToItem(it + 1) },
+            Modifier.align(Alignment.CenterEnd).padding(
+                top = layout.padding.calculateTopPadding(),
+                bottom = layout.padding.calculateBottomPadding(),
+            ),
+        )
     }
 }
 
 @Composable
 private fun SearchResults(query: String, padding: PaddingValues, onOpen: (String) -> Unit) {
-    val matches = remember(query) {
+    var scope by rememberSaveable { mutableIntStateOf(0) }
+    val matches = remember(query, scope) {
         val term = query.trim()
         catalog.filter { entry ->
             entry.route != "Search" && (entry.route.contains(term, ignoreCase = true) ||
-                entry.title.contains(term, ignoreCase = true) || entry.subtitle.contains(term, ignoreCase = true))
+                entry.title.contains(term, ignoreCase = true) || (scope == 0 && entry.subtitle.contains(term, ignoreCase = true)))
         }
     }
     LazyColumn(
@@ -2121,6 +2226,12 @@ private fun SearchResults(query: String, padding: PaddingValues, onOpen: (String
         contentPadding = glasmioHorizontalContentPadding(padding),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlasmioSearchScopeBar(listOf(0 to "All", 1 to "Titles"), scope, { scope = it }, Modifier.fillMaxWidth())
+                if (scope == 1) GlasmioSearchToken("Titles", { scope = 0 })
+            }
+        }
         if (matches.isEmpty()) {
             item {
                 GlasmioContentUnavailableView(
@@ -2149,6 +2260,7 @@ private fun MenusDemo(bottomPadding: Dp, dark: Boolean, onDark: (Boolean) -> Uni
     var inputAlert by rememberSaveable { mutableStateOf(false) }
     var nestedMenu by remember { mutableStateOf(false) }
     var appearancePopover by remember { mutableStateOf(false) }
+    var popoverText by rememberSaveable { mutableStateOf("") }
     val nestedAnchor = rememberGlasmioMenuAnchorState()
     val toolbarAnchor = rememberGlasmioMenuAnchorState()
     val headerEntry = LocalSampleHeaderEntry.current
@@ -2208,6 +2320,7 @@ private fun MenusDemo(bottomPadding: Dp, dark: Boolean, onDark: (Boolean) -> Uni
                             onCheckedChange = onDark,
                             modifier = Modifier.testTag("popover-dark-mode"),
                         )
+                        GlasmioTextField(popoverText, { popoverText = it }, placeholder = "Note")
                     }
                 }
             }
@@ -2237,6 +2350,10 @@ private fun MenusDemo(bottomPadding: Dp, dark: Boolean, onDark: (Boolean) -> Uni
                 GlasmioCascadingMenuItem("Sort By", systemName = "arrow.up.arrow.down", children = listOf(
                     GlasmioCascadingMenuItem("Name", onClick = { selection = "Name" }),
                     GlasmioCascadingMenuItem("Recent", onClick = { selection = "Recent" }),
+                    GlasmioCascadingMenuItem("Date Added", children = listOf(
+                        GlasmioCascadingMenuItem("Newest First", onClick = { selection = "Newest First" }),
+                        GlasmioCascadingMenuItem("Oldest First", onClick = { selection = "Oldest First" }),
+                    )),
                 )),
                 GlasmioCascadingMenuItem("Favorite", systemName = "heart", onClick = { selection = "Favorite" }),
             ),
@@ -2269,29 +2386,50 @@ private fun MenusDemo(bottomPadding: Dp, dark: Boolean, onDark: (Boolean) -> Uni
     }
 }
 
+private enum class SheetDemoMode(val title: String) {
+    Resizable("Sheet"),
+    Large("Full Sheet"),
+    Fixed("Non-Draggable Sheet"),
+}
+
 @Composable
 private fun SheetsDemo(layout: SamplePageLayout) {
     var sheet by rememberSaveable { mutableStateOf(false) }
+    var mode by rememberSaveable { mutableStateOf(SheetDemoMode.Resizable) }
     var actionSheet by rememberSaveable { mutableStateOf(false) }
     var checked by rememberSaveable { mutableStateOf(true) }
     var sheetText by rememberSaveable { mutableStateOf("") }
+    var inputSheetText by rememberSaveable { mutableStateOf("") }
+    var inputSheetNotifications by rememberSaveable { mutableStateOf(true) }
     val sheetListState = rememberLazyListState()
     val sheetEdgeProgress = rememberGlasmioHeaderScrollEdge(sheetListState)
     DemoList(layout) {
         item {
             GlasmioGroupedList {
-                GlasmioListRow("Sheet", showTopSeparator = false, onClick = { sheet = true })
+                SheetDemoMode.entries.forEachIndexed { index, entry ->
+                    GlasmioListRow(entry.title, showTopSeparator = index > 0, onClick = {
+                        mode = entry
+                        sheet = true
+                    })
+                }
                 GlasmioListRow("Action Sheet", onClick = { actionSheet = true })
             }
         }
     }
     GlasmioBottomSheet(
-        visible = sheet,
-        skipPartiallyExpanded = false,
+        visible = sheet && mode != SheetDemoMode.Fixed,
+        skipPartiallyExpanded = mode == SheetDemoMode.Large,
+        sheetState = rememberGlasmioSheetState(
+            skipPartiallyExpanded = mode == SheetDemoMode.Large,
+            mediumHeight = 360.dp.takeUnless { mode == SheetDemoMode.Large },
+            dragEnabled = true,
+            showsGrabber = mode != SheetDemoMode.Large,
+        ),
         onDismissRequest = { sheet = false },
+        title = mode.title,
         topBarBlurProgress = sheetEdgeProgress,
         topBar = {
-            GlasmioSheetTopToolbar("Sheet", actions = {
+            GlasmioSheetTopToolbar(mode.title, actions = {
                 GlasmioSheetToolbarButton(onClick = { sheet = false }) { SfIcon("xmark", "Close") }
             })
         },
@@ -2321,16 +2459,7 @@ private fun SheetsDemo(layout: SamplePageLayout) {
                     }
                 }
                 item {
-                    GlasmioGroupedList {
-                        GlasmioSwitchPreference(
-                            title = { GlasmioListRowText("Notifications", modifier = Modifier.fillMaxWidth()) },
-                            checked = checked,
-                            onCheckedChange = { checked = it },
-                            showTopSeparator = false,
-                        )
-                        GlasmioListRow("Privacy", systemName = "lock", onClick = {})
-                        GlasmioListRow("Appearance", systemName = "circle.lefthalf.filled", onClick = {})
-                    }
+                    SheetDemoOptions(checked, { checked = it })
                 }
                 item {
                     GlasmioGroupedList {
@@ -2354,11 +2483,56 @@ private fun SheetsDemo(layout: SamplePageLayout) {
             }
         }
     }
+    GlasmioBottomSheet(
+        visible = sheet && mode == SheetDemoMode.Fixed,
+        onDismissRequest = { sheet = false },
+        fitContent = true,
+        sheetState = rememberGlasmioSheetState(dragEnabled = false, expandFittedForKeyboard = true),
+        edgeAttachedInCompactHeight = true,
+        title = SheetDemoMode.Fixed.title,
+        topBar = {
+            GlasmioSheetTopToolbar(SheetDemoMode.Fixed.title, actions = {
+                GlasmioSheetToolbarButton(onClick = { sheet = false }) { SfIcon("xmark", "Close") }
+            })
+        },
+    ) {
+        val chrome = LocalGlasmioSheetContentPadding.current
+        Column(
+            Modifier.fillMaxWidth().padding(chrome).verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing),
+        ) {
+            GlasmioGroupedList {
+                GlasmioTextField(inputSheetText, { inputSheetText = it }, placeholder = "Enter text")
+            }
+            SheetDemoOptions(inputSheetNotifications, { inputSheetNotifications = it })
+            GlasmioButton(
+                onClick = { sheet = false },
+                modifier = Modifier.fillMaxWidth(),
+                emphasis = GlassEmphasis.Prominent,
+                size = GlasmioButtonSize.Large,
+            ) { Text("Done") }
+        }
+    }
     GlasmioBottomSheet(visible = actionSheet, fitContent = true, onDismissRequest = { actionSheet = false }) {
         GlasmioActionSheetContent("Actions", message = "Choose an action") {
             GlasmioListRow("Share", systemName = "square.and.arrow.up", showTopSeparator = false, onClick = { actionSheet = false })
             GlasmioListRow("Duplicate", systemName = "plus.square.on.square", onClick = { actionSheet = false })
             GlasmioListRow("Cancel", onClick = { actionSheet = false })
         }
+    }
+}
+
+@Composable
+private fun SheetDemoOptions(notifications: Boolean, onNotificationsChange: (Boolean) -> Unit) {
+    GlasmioGroupedList {
+        GlasmioSwitchPreference(
+            title = { GlasmioListRowText("Notifications", modifier = Modifier.fillMaxWidth()) },
+            checked = notifications,
+            onCheckedChange = onNotificationsChange,
+            showTopSeparator = false,
+        )
+        GlasmioListRow("Privacy", systemName = "lock", onClick = {})
+        GlasmioListRow("Appearance", systemName = "circle.lefthalf.filled", onClick = {})
     }
 }
