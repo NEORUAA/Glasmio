@@ -1,5 +1,8 @@
 package io.github.neoruaa.glasmio.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -73,6 +76,7 @@ fun GlasmioVolumeSlider(
     val currentOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
     var dragging by remember(enabled) { mutableStateOf(false) }
     var dragValue by remember(enabled) { mutableFloatStateOf(currentValue) }
+    var overflow by remember(enabled) { mutableFloatStateOf(0f) }
     var focused by remember { mutableStateOf(false) }
     val displayedValue = if (dragging) dragValue else currentValue
     val updateValue by rememberUpdatedState<(Float) -> Boolean> { requested ->
@@ -88,8 +92,12 @@ fun GlasmioVolumeSlider(
     }
     val finishGesture by rememberUpdatedState {
         if (dragging && currentEnabled) currentOnValueChangeFinished?.invoke()
+        overflow = 0f
         dragging = false
     }
+    val stretch = animateFloatAsState(
+        if (dragging) overflow else 0f, spring(1f, 246.74f), label = "Volume stretch",
+    )
     val symbol = when {
         displayedValue <= 0f -> "speaker.slash.fill"
         displayedValue < 1f / 3f -> "speaker.wave.1.fill"
@@ -135,6 +143,7 @@ fun GlasmioVolumeSlider(
                 if (!enabled) return@pointerInput
                 fun updateFromPosition(x: Float) {
                     val fraction = (x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    if (dragging) overflow = IosSheetMotion.rubberBand(x - x.coerceIn(0f, size.width.toFloat()), 50.dp.toPx())
                     updateValue(if (ltr) fraction else 1f - fraction)
                 }
                 awaitEachGesture {
@@ -158,6 +167,14 @@ fun GlasmioVolumeSlider(
                         if (dragging) finishGesture()
                     }
                 }
+            }
+            .graphicsLayer {
+                val amount = kotlin.math.abs(stretch.value)
+                val compression = (amount / 50.dp.toPx()).coerceIn(0f, 1f)
+                translationX = stretch.value * .27f
+                scaleX = 1f + amount / size.width.coerceAtLeast(1f)
+                val minimum = minOf(.92f * size.height, size.height - 4.dp.toPx())
+                scaleY = 1f - (1f - minimum.coerceAtLeast(0f) / size.height.coerceAtLeast(1f)) * compression
             }
             .clip(ConvexCapsule)
             .drawBehind {

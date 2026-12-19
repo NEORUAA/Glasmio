@@ -6,6 +6,112 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SliderScaleTest {
+    @Test fun symbolsTranslateByTheExactDisplacementOfTheirTrackEdges() {
+        val stretch = EndpointStretch()
+        val width = 240f
+        val gap = 11f
+        val extent = 20f
+        for (excess in listOf(0f, -30f, 30f)) {
+            stretch.drag(excess, extent)
+            val leading = stretch.trackEdgeOffset(false, extent)
+            val trailing = stretch.trackEdgeOffset(true, extent)
+            assertEquals(stretch.trackOffset(0f, width, extent), leading, .0001f)
+            assertEquals(stretch.trackOffset(width, width, extent), trailing, .0001f)
+            assertEquals(gap, leading - (-gap + leading), .0001f)
+            assertEquals(gap, (width + gap + trailing) - (width + trailing), .0001f)
+        }
+    }
+
+    @Test fun lensCenterFollowsTheStretchedTrackAtBothLimits() {
+        val stretch = EndpointStretch()
+        val width = 240f
+        val inset = 18.5f
+        val travel = width - 2f * inset
+        val extent = 20f
+        assertEquals(inset, stretch.thumbCenter(0f, inset, travel, extent), 0f)
+        assertEquals(width - inset, stretch.thumbCenter(1f, inset, travel, extent), 0f)
+
+        stretch.drag(-30f, extent)
+        val leading = stretch.thumbCenter(0f, inset, travel, extent)
+        assertTrue(leading < inset)
+        assertEquals(inset, leading - stretch.trackEdgeOffset(false, extent), .0001f)
+        stretch.drag(30f, extent)
+        assertEquals(width - leading, stretch.thumbCenter(1f, inset, travel, extent), .0001f)
+
+        stretch.drag(0f, extent)
+        assertEquals(width - inset, stretch.thumbCenter(1f, inset, travel, extent), 0f)
+    }
+
+    @Test fun onlyEnteringAnActualEndpointBouncesItsSymbol() {
+        val range = -1f..1f
+        assertEquals(null, sliderEndpoint(1f, 1f, range))
+        assertEquals(null, sliderEndpoint(-1f, -.8f, range))
+        assertEquals(null, sliderEndpoint(.3f, .8f, range))
+        assertEquals(SliderEndpoint.Minimum, sliderEndpoint(.5f, -1f, range))
+        assertEquals(SliderEndpoint.Maximum, sliderEndpoint(-1f, 1f, range))
+        assertEquals(1f, sliderSymbolScale(0f), .0001f)
+        assertEquals(1.25f, sliderSymbolScale(13f / 60f), .0001f)
+        assertEquals(.909f, sliderSymbolScale(26f / 60f), .0001f)
+        assertEquals(1f, sliderSymbolScale(.7f), .0001f)
+    }
+
+    @Test fun overdragExtendsTheTrackItselfAndCompressesItsThickness() {
+        val stretch = EndpointStretch()
+        assertEquals(280f, stretch.trackWidth(280f, 20f), 0f)
+        assertEquals(6f, stretch.trackHeight(6f, 1f), 0f)
+        stretch.drag(50f, 20f)
+        val length = stretch.trackWidth(280f, 20f)
+        val thickness = stretch.trackHeight(6f, 1f)
+        val center = stretch.trackShift(20f)
+        assertTrue(length > 280f && thickness in 2f..5.99f)
+        assertTrue(center + length / 2f > 140f)
+        stretch.drag(-50f, 20f)
+        assertEquals(-center, stretch.trackShift(20f), 0f)
+        assertEquals(length, stretch.trackWidth(280f, 20f), 0f)
+        assertTrue(stretch.trackShift(20f) - length / 2f < -140f)
+    }
+
+    @Test fun endpointStretchIsSymmetricAndDoesNotChangeTheRestingLens() {
+        val stretch = EndpointStretch()
+        stretch.drag(0f, 20f)
+        assertEquals(1f, stretch.horizontal, 0f)
+        assertEquals(1f, stretch.vertical, 0f)
+        stretch.drag(-30f, 20f)
+        val shift = stretch.trackOffset(140f, 280f, 20f)
+        val width = stretch.horizontal
+        assertTrue(shift < 0f && width > 1f && stretch.vertical < 1f)
+        stretch.drag(30f, 20f)
+        assertEquals(-shift, stretch.trackOffset(140f, 280f, 20f), .0001f)
+        assertEquals(width, stretch.horizontal, .0001f)
+    }
+
+    @Test fun adaptiveThumbPreservesGrabAndReachesBothEndsBeforeOverflow() {
+        assertEquals(.5f, adaptiveDragPosition(163f, 13f, 0f, 100f), .0001f)
+        assertEquals(0f, adaptiveDragPosition(63f, 13f, 0f, 100f), .0001f)
+        assertEquals(1f, adaptiveDragPosition(263f, 13f, 0f, 100f), .0001f)
+        assertTrue(adaptiveDragPosition(30f, 13f, 0f, 100f) < 0f)
+        assertTrue(adaptiveDragPosition(300f, 13f, 0f, 100f) > 1f)
+    }
+
+    @Test fun denseStopsMatchNearestSelectionAndTieBreakTowardLowerValues() {
+        val scale = SliderScale(0f..1f, GlasmioSliderTrackConfiguration(4097))
+        for (index in 0..4095) {
+            val start = index / 4096f
+            assertEquals(start, scale.select(start + .5f / 4096f), 0f)
+            assertEquals(start + 1f / 4096f, scale.select(start + .75f / 4096f), 0f)
+        }
+    }
+
+    @Test fun clippedTracksUseTheSameStopsForTouchKeysAndAccessibility() {
+        val scale = SliderScale(0f..1f, GlasmioSliderTrackConfiguration(3, enabledRange = 0.21f..0.39f))
+        assertEquals(.39f, scale.drag(.31f), .0001f)
+        assertEquals(.39f, scale.adjust(.21f, true), .0001f)
+        assertEquals(.39f, scale.valueForAccessibility(.05f, .21f), .0001f)
+        val middle = SliderScale(0f..1f, GlasmioSliderTrackConfiguration(3, enabledRange = 0.2f..0.8f))
+        assertEquals(.2f, middle.select(.21f), .0001f)
+        assertEquals(.8f, middle.select(.79f), .0001f)
+    }
+
     @Test fun irregularTicksUseNormalizedPositionsAndRespectNonTickEndpoints() {
         val track = GlasmioSliderTrackConfiguration(
             ticks = listOf(0f, .2f, .4f, .62f, .8f, 1f).map { GlasmioSliderTrackConfiguration.Tick(it) },
@@ -31,12 +137,79 @@ class SliderScaleTest {
         val track = GlasmioSliderTrackConfiguration(numberOfTicks = 5, allowsTickValuesOnly = false)
         val scale = SliderScale(0f..1f, track)
 
-        assertEquals(.5f, scale.drag(.48f, magnetRadius = .03f), .001f)
-        assertEquals(.5f, scale.drag(.52f, magnetRadius = .03f), .001f)
-        assertEquals(.625f, scale.drag(.625f, magnetRadius = .03f), .001f)
+        assertEquals(.5f, scale.drag(.46f), .001f)
+        assertEquals(.5f, scale.drag(.54f), .001f)
+        assertEquals(.555f, scale.drag(.555f), .001f)
         assertEquals(.52f, scale.select(.52f), .001f)
+        assertEquals(.51f, scale.adjust(.50f, increase = true), .0001f)
+        assertEquals(.49f, scale.adjust(.50f, increase = false), .0001f)
     }
 
+    @Test fun magneticFillMovesWithinTheWindowAtMiddleAndEndpointTicks() {
+        val scale = SliderScale(0f..1f, GlasmioSliderTrackConfiguration(5, allowsTickValuesOnly = false))
+        fun presentation(raw: Float) = scale.dragPresentation(raw, scale.drag(raw))
+
+        assertEquals(.448f, presentation(.448f), .000001f)
+        assertEquals(.4984375f, presentation(.475f), .000001f)
+        assertEquals(.5f, presentation(.5f), .000001f)
+        assertEquals(.5015625f, presentation(.525f), .000001f)
+        assertEquals(.552f, presentation(.552f), .000001f)
+        assertEquals(.0015625f, presentation(.025f), .000001f)
+        assertEquals(.9984375f, presentation(.975f), .000001f)
+        assertEquals(-.0015625f, presentation(-.025f), .000001f)
+    }
+
+    @Test fun endpointSymbolsFollowBothFluidTrackEdgesOnlyAfterPresentationOverrunsTheTrack() {
+        val scale = SliderScale(0f..1f, GlasmioSliderTrackConfiguration(5))
+        val stretch = EndpointStretch()
+        val length = 200f
+        val extent = 50f
+        for (raw in listOf(0f, 1f)) {
+            stretch.dragSlider(scale.dragPresentation(raw, scale.drag(raw)), scale.enabledRange, length, extent)
+            assertEquals(0f, stretch.trackEdgeOffset(false, extent), .0001f)
+            assertEquals(0f, stretch.trackEdgeOffset(true, extent), .0001f)
+        }
+
+        assertEquals(1f, scale.drag(1.1f), 0f)
+        stretch.dragSlider(scale.dragPresentation(1.1f, scale.drag(1.1f)), scale.enabledRange, length, extent)
+        val overrun = 50f * (1f - 1f / 1.22f)
+        assertEquals(.405f * overrun, stretch.trackEdgeOffset(false, extent), .0001f)
+        assertEquals(1.135f * overrun, stretch.trackEdgeOffset(true, extent), .0001f)
+        assertEquals(0f, scale.drag(-.1f), 0f)
+        stretch.dragSlider(scale.dragPresentation(-.1f, scale.drag(-.1f)), scale.enabledRange, length, extent)
+        assertEquals(-1.135f * overrun, stretch.trackEdgeOffset(false, extent), .0001f)
+        assertEquals(-.405f * overrun, stretch.trackEdgeOffset(true, extent), .0001f)
+    }
+
+    @Test fun discretePresentationMovesInsideTheSelectedStopWithoutChangingTheValue() {
+        val scale = SliderScale(0f..1f, GlasmioSliderTrackConfiguration(numberOfTicks = 3))
+        assertEquals(.5f, scale.drag(.625f), 0f)
+        assertEquals(.5078125f, scale.dragPresentation(.625f, .5f), .00001f)
+        assertEquals(.75f, scale.dragPresentation(.75f, .5f), .00001f)
+        assertEquals(.75f, scale.dragPresentation(.75f, 1f), .00001f)
+    }
+
+    @Test fun barProgressIsContinuousThroughBothOuterSegmentsAndTheMiddleDetent() {
+        val scale = SliderScale(0f..1f, GlasmioSliderTrackConfiguration(numberOfTicks = 3))
+        fun edge(raw: Float) = sliderBarPosition(200f, scale.dragPresentation(raw, scale.drag(raw)), ltr = true)
+        assertEquals(0f, edge(0f), 0f)
+        assertTrue(edge(.01f) in 0f..1f)
+        assertEquals(50f, edge(.25f), .0001f)
+        assertTrue(edge(.249f) < edge(.25f))
+        assertTrue(edge(.251f) > edge(.25f))
+        assertEquals(100f, edge(.5f), .0001f)
+        assertEquals(150f, edge(.75f), .0001f)
+        assertTrue(edge(.99f) in 199f..200f)
+        assertEquals(200f, edge(1f), 0f)
+        assertEquals(150f, sliderBarPosition(200f, .25f, ltr = false), .0001f)
+    }
+
+    @Test fun fastReleaseProjectsToANeighboringStopWhileSlowReleaseUsesTheFingerPosition() {
+        val scale = SliderScale(0f..1f, GlasmioSliderTrackConfiguration(numberOfTicks = 5))
+        assertEquals(.5f, scale.select(sliderReleasePosition(60f, 100f, 10f) / 100f), 0f)
+        assertEquals(.75f, scale.select(sliderReleasePosition(60f, 250f, 10f) / 100f), 0f)
+        assertEquals(.25f, scale.select(sliderReleasePosition(60f, -250f, 10f) / 100f), 0f)
+    }
     @Test fun accessibilityRetainsValueSemanticsForEvenStopsAndAdvancesAcrossTwoStops() {
         val regular = SliderScale(
             10f..20f,

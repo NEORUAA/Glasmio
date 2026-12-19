@@ -5,6 +5,7 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 
 /**
@@ -16,6 +17,7 @@ import kotlin.math.abs
 suspend fun AwaitPointerEventScope.awaitHorizontalControlGesture(
     down: PointerInputChange,
     allowPointerHandoff: Boolean = true,
+    startOnHorizontalMovement: Boolean = false,
     onTap: ((up: PointerInputChange) -> Unit)? = null,
     onDrag: ((change: PointerInputChange, position: Offset, delta: Offset) -> Unit)? = null,
     onDragEnd: (up: PointerInputChange, position: Offset) -> Unit = { _, _ -> },
@@ -23,6 +25,7 @@ suspend fun AwaitPointerEventScope.awaitHorizontalControlGesture(
     if (down.isConsumed) return
     // Compose Foundation uses 0.125 dp / 18 dp of the configured touch slop for a mouse.
     val slop = if (down.type == PointerType.Mouse) viewConfiguration.touchSlop / 144f else viewConfiguration.touchSlop
+    val horizontalSlop = if (startOnHorizontalMovement) minOf(slop, 1.dp.toPx()) else slop
     var pointerId = down.id
     var tapCandidate = true
     var dragging = false
@@ -30,21 +33,28 @@ suspend fun AwaitPointerEventScope.awaitHorizontalControlGesture(
     // Before a handoff, use real local positions, including transforms of a moving control.
     var handoffOffset = Offset.Zero
     while (true) {
-        val event = awaitPointerEvent()
+        val pass = if (dragging) PointerEventPass.Initial else PointerEventPass.Main
+        val event = awaitPointerEvent(pass)
         val pointer = event.changes.firstOrNull { it.id == pointerId } ?: return
         if (pointer.isConsumed) return
         if (event.changes.size > 1) tapCandidate = false
         val position = pointer.position + handoffOffset
         val delta = pointer.position - pointer.previousPosition
         travel += delta
-        if (!dragging && travel.getDistance() >= slop) {
-            if (onDrag == null || abs(travel.x) <= abs(travel.y)) return
+        val horizontalIntent = abs(travel.x) > abs(travel.y)
+        val horizontalReady = if (startOnHorizontalMovement) abs(travel.x) >= horizontalSlop
+            else travel.getDistance() >= slop
+        if (!dragging && horizontalIntent && horizontalReady) {
+            if (onDrag == null) return
             dragging = true
+            pointer.consume()
             onDrag(pointer, position, Offset(travel.x, 0f))
-        } else if (dragging && delta.x != 0f) {
-            onDrag?.invoke(pointer, position, Offset(delta.x, 0f))
+        } else if (!dragging && !horizontalIntent && travel.getDistance() >= slop) {
+            return
+        } else if (dragging) {
+            pointer.consume()
+            if (delta.x != 0f) onDrag?.invoke(pointer, position, Offset(delta.x, 0f))
         }
-        if (dragging) pointer.consume()
         val next = if (!pointer.pressed && allowPointerHandoff) {
             event.changes.firstOrNull { it.pressed && !it.isConsumed }
         } else null

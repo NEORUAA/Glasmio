@@ -85,6 +85,55 @@ class ControlGestureOwnershipTest {
         changes++
     }
 
+    @Test fun disabledSegmentsAndReselectionDoNotSubmitNewValues() {
+        show { modifier ->
+            GlasmioSegmentedControl(
+                items = listOf(0 to "First", 1 to "Locked", 2 to "Third"),
+                selected = 0, onSelected = { commits++ }, modifier = modifier.width(270.dp),
+                disabledItems = setOf(1), onReselect = { changes++ },
+            )
+        }
+        control.performTouchInput { click(center) }
+        control.performTouchInput { click(Offset(width / 6f, centerY)) }
+        rule.runOnIdle {
+            assertEquals(0, commits)
+            assertEquals(1, changes)
+        }
+        control.performTouchInput { click(Offset(width * .85f, centerY)) }
+        rule.runOnIdle { assertEquals(1, commits) }
+    }
+
+    @Test fun fullSwipeDoesNotRunReplacementAction() {
+        var replacement by mutableStateOf(false)
+        show { modifier ->
+            val action = if (replacement) GlasmioContextualAction(title = "Delete") { commits++ }
+            else GlasmioContextualAction(title = "Archive") { changes++ }
+            GlasmioListSwipeActions(
+                modifier = modifier.width(300.dp),
+                trailingSwipeActions = GlasmioSwipeActionsConfiguration(listOf(action)),
+            ) { GlasmioListRow("Message") }
+        }
+        control.performTouchInput {
+            down(Offset(width * .95f, centerY))
+            moveTo(Offset(width * .05f, centerY))
+        }
+        rule.runOnIdle { replacement = true }
+        rule.waitForIdle()
+        control.performTouchInput { up() }
+        rule.runOnIdle { assertEquals(0, commits + changes) }
+    }
+
+    @Test fun returningToOriginalSwitchValueDoesNotNotify() {
+        show { GlasmioSwitch(false, { commits++ }, it) }
+        control.performTouchInput {
+            down(center)
+            moveTo(Offset(width * .95f, centerY))
+            moveTo(center)
+            up()
+        }
+        rule.runOnIdle { assertEquals(0, commits) }
+    }
+
     private fun show(content: @Composable (Modifier) -> Unit) {
         rule.setContent {
             GlasmioTheme(appearance = GlassAppearance(reduceTransparency = true)) {
@@ -146,6 +195,69 @@ class ControlGestureOwnershipTest {
         exerciseSlider()
     }
 
+    @Test fun sliderWithSymbolsKeepsThumbDragThroughVerticalDrift() {
+        value = .5f
+        show { modifier ->
+            GlasmioSlider(
+                value, ::changeValue, modifier.width(280.dp),
+                trackConfiguration = GlasmioSliderTrackConfiguration(
+                    numberOfTicks = 3, allowsTickValuesOnly = false,
+                ),
+                minimumValueContent = { Spacer(Modifier.size(22.dp)) },
+                maximumValueContent = { Spacer(Modifier.size(22.dp)) },
+                onValueChangeFinished = { commits++ },
+            )
+        }
+        val initialScroll = rule.runOnIdle { scroll.value }
+        control.performTouchInput {
+            down(center)
+            moveBy(Offset(4.dp.toPx(), -1.dp.toPx()))
+            moveBy(Offset(1.dp.toPx(), -48.dp.toPx()))
+            moveTo(Offset(width * .86f, centerY))
+            up()
+        }
+        rule.runOnIdle {
+            assertEquals(initialScroll, scroll.value)
+            assertTrue(value > .85f)
+            assertEquals(1, commits)
+        }
+    }
+
+    @Test fun sliderRetainsTrackingAfterContinuousDetentUpdatesTheTheme() {
+        value = .25f
+        val track = GlasmioSliderTrackConfiguration(numberOfTicks = 3, allowsTickValuesOnly = false)
+        show { modifier ->
+            GlasmioTheme(appearance = GlassAppearance(reduceTransparency = true, glassDiffusion = value)) {
+                GlasmioSlider(
+                    value, ::changeValue, modifier.width(280.dp),
+                    trackConfiguration = track,
+                    minimumValueContent = { Spacer(Modifier.size(22.dp)) },
+                    maximumValueContent = { Spacer(Modifier.size(22.dp)) },
+                    onValueChangeFinished = { commits++ },
+                )
+            }
+        }
+        val initialScroll = rule.runOnIdle { scroll.value }
+        control.performTouchInput {
+            down(Offset(width * .342f, centerY))
+            moveTo(center)
+        }
+        rule.runOnIdle {
+            assertEquals(.5f, value, .001f)
+            assertEquals(0, commits)
+        }
+        control.performTouchInput {
+            moveBy(Offset(0f, -48.dp.toPx()))
+            moveTo(Offset(width * .84f, centerY))
+            up()
+        }
+        rule.runOnIdle {
+            assertTrue(value > .85f)
+            assertEquals(initialScroll, scroll.value)
+            assertEquals(1, commits)
+        }
+    }
+
     @Test fun steppedSliderSnapsReleaseAndAccessibilityAdjustments() {
         value = 0.25f
         val track = GlasmioSliderTrackConfiguration(numberOfTicks = 5, allowsTickValuesOnly = true)
@@ -165,7 +277,10 @@ class ControlGestureOwnershipTest {
             assertEquals(0, changes)
             assertEquals(0, commits)
         }
-        control.performTouchInput { up() }
+        control.performTouchInput {
+            advanceEventTime(200)
+            up()
+        }
         rule.runOnIdle {
             assertEquals(.75f, value, 0f)
             assertEquals(1, changes)
@@ -336,6 +451,8 @@ class ControlGestureOwnershipTest {
         }
         secondWheel.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(2f)) }
         secondWheel.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Blue"))
+        secondWheel.performTouchInput { click(Offset(centerX, centerY - 24.dp.toPx())) }
+        secondWheel.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Green"))
         rule.runOnIdle { first = 1 }
         firstWheel.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Row 1"))
     }
