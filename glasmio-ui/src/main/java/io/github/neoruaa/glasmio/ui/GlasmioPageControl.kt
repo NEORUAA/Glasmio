@@ -1,6 +1,12 @@
 package io.github.neoruaa.glasmio.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import io.github.neoruaa.glasmio.glass.GlassSurface
+import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
+import io.github.neoruaa.glasmio.glass.render.Backdrop
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -98,6 +104,8 @@ fun GlasmioPageControl(
     indicatorImageForPage: ((Int) -> Painter?)? = null,
     currentPageIndicatorImageForPage: ((Int) -> Painter?)? = null,
     pageDescription: ((pageNumber: Int, numberOfPages: Int) -> String)? = null,
+    pageOffset: Float = 0f,
+    backdrop: Backdrop = LocalGlassBackdrop.current,
 ) {
     if (numberOfPages <= 0 || (numberOfPages == 1 && hidesForSinglePage)) return
 
@@ -122,6 +130,9 @@ fun GlasmioPageControl(
         GlasmioPageControlBackgroundStyle.Minimal -> false
     }
     val platePadding = if (backgroundStyle == GlasmioPageControlBackgroundStyle.Minimal) 0.dp else PageControlPlatePadding
+    val glass = GlasmioTheme.appearance.usesRefraction && backgroundStyle != GlasmioPageControlBackgroundStyle.Minimal
+    val contentScale = animateFloatAsState(if (glass && dragPage != null && backgroundStyle == GlasmioPageControlBackgroundStyle.Prominent) 1.05f else 1f, label = "Page content")
+    val reveal = animateFloatAsState(if (showsPlate) 1f else 0f, label = "Page glass")
     val plateFill = if (colors.isDark) Color.White.copy(alpha = .12f) else Color.Black.copy(alpha = .055f)
     val plateColor by animateColorAsState(
         targetValue = if (showsPlate) plateFill else plateFill.copy(alpha = 0f),
@@ -253,15 +264,25 @@ fun GlasmioPageControl(
             contentAlignment = Alignment.Center,
         ) {
             if (backgroundStyle != GlasmioPageControlBackgroundStyle.Minimal) {
-                Box(
-                    Modifier.size(
-                        width = if (vertical) PageControlPlateSize else plateAxis,
-                        height = if (vertical) plateAxis else PageControlPlateSize,
-                    ).background(plateColor, ConvexCapsule),
+                val plate = Modifier.size(
+                    width = if (vertical) PageControlPlateSize else plateAxis,
+                    height = if (vertical) plateAxis else PageControlPlateSize,
                 )
+                if (glass && (showsPlate || reveal.value > 0f)) {
+                    GlassSurface(
+                        modifier = plate.graphicsLayer {
+                            alpha = reveal.value
+                        },
+                        shape = ConvexCapsule,
+                        backdrop = backdrop,
+                    ) {}
+                } else if (!glass) Box(plate.background(plateColor, ConvexCapsule))
             }
             Layout(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = contentScale.value
+                    scaleY = contentScale.value
+                },
                 content = {
                     repeat(visibleCount) { slot ->
                         val page = firstPage + slot
@@ -282,7 +303,9 @@ fun GlasmioPageControl(
                         val image = if (selected) {
                             currentPageIndicatorImageForPage?.invoke(page) ?: preferredCurrentPageIndicatorImage ?: ordinaryImage
                         } else ordinaryImage
-                        val tint = if (selected) selectedTint else unselectedTint
+                        val offset = if (dragPage != null || !pageOffset.isFinite()) 0f else pageOffset.coerceIn(-1f, 1f)
+                        val emphasis = (1f - abs((page - selectedPage) - offset)).coerceIn(0f, 1f)
+                        val tint = lerp(unselectedTint, selectedTint, emphasis)
                         if (image != null) {
                             Image(image, null, Modifier.size(PageControlIndicatorSize * scale),
                                 colorFilter = ColorFilter.tint(tint))

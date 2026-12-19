@@ -207,25 +207,27 @@ private fun DatePickerWheels(
     val wheelBounds = remember(range) { range.displayRange(day) }
     val firstDay = minOf(day, wheelBounds.start)
     val lastDay = maxOf(day, wheelBounds.endInclusive)
-    val fields = if (mode == GlasmioDatePickerMode.Date || mode == GlasmioDatePickerMode.YearAndMonth) {
-        dateWheelFields(day, firstDay, lastDay, formats, showDay = mode == GlasmioDatePickerMode.Date)
-    } else {
-        val times = remember(day, range, minuteInterval) { range.timesOn(day, minuteInterval) }
-        val timeFields = timeWheelFields(date, times, formats)
-        if (mode == GlasmioDatePickerMode.DateAndTime) {
-            val labels = remember(firstDay, lastDay, formats) {
-                val firstEpochDay = firstDay.toEpochDay()
-                val count = (lastDay.toEpochDay() - firstEpochDay + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                object : AbstractList<String>() {
-                    override val size = count
-                    override fun get(index: Int): String = firstDay.plusDays(index.toLong()).format(formats.wheelDate)
+    val fields = remember(date, mode, firstDay, lastDay, formats, range, minuteInterval) {
+        if (mode == GlasmioDatePickerMode.Date || mode == GlasmioDatePickerMode.YearAndMonth) {
+            dateWheelFields(day, firstDay, lastDay, formats, showDay = mode == GlasmioDatePickerMode.Date)
+        } else {
+            val times = range.timesOn(day, minuteInterval)
+            val timeFields = timeWheelFields(date, times, formats)
+            if (mode == GlasmioDatePickerMode.DateAndTime) {
+                val labels = run {
+                    val firstEpochDay = firstDay.toEpochDay()
+                    val count = (lastDay.toEpochDay() - firstEpochDay + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    object : AbstractList<String>() {
+                        override val size = count
+                        override fun get(index: Int): String = firstDay.plusDays(index.toLong()).format(formats.wheelDate)
+                    }
                 }
-            }
-            val selectedDay = (day.toEpochDay() - firstDay.toEpochDay()).coerceAtMost((labels.size - 1).toLong()).toInt()
-            listOf(DateWheelField(GlasmioPickerComponent(labels, selectedDay, formats.dayLabel, 2.5f)) { row ->
-                date.with(firstDay.plusDays(row.toLong()))
-            }) + timeFields
-        } else timeFields
+                val selectedDay = (day.toEpochDay() - firstDay.toEpochDay()).coerceAtMost((labels.size - 1).toLong()).toInt()
+                listOf(DateWheelField(GlasmioPickerComponent(labels, selectedDay, formats.dayLabel, 2.5f)) { row ->
+                    date.with(firstDay.plusDays(row.toLong()))
+                }) + timeFields
+            } else timeFields
+        }
     }
     GlasmioPickerView(
         components = fields.map { it.component },

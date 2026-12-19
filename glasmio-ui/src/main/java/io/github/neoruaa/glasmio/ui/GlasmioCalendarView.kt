@@ -2,6 +2,8 @@ package io.github.neoruaa.glasmio.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -35,6 +39,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.IosTypography
+import io.github.neoruaa.glasmio.core.systemGray5
 import io.github.neoruaa.glasmio.icons.SfIcon
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -56,6 +61,10 @@ fun GlasmioCalendarView(
     locale: Locale = LocalConfiguration.current.locales[0],
     firstDayOfWeek: DayOfWeek = WeekFields.of(locale).firstDayOfWeek,
     enabled: Boolean = true,
+    visibleMonth: YearMonth? = null,
+    onVisibleMonthChange: ((YearMonth) -> Unit)? = null,
+    selectedDates: Set<LocalDate>? = null,
+    decoration: (@Composable (LocalDate) -> Unit)? = null,
 ) {
     require(minimumDate == null || maximumDate == null || minimumDate <= maximumDate) { "Calendar bounds must be ordered." }
     val first = minimumDate ?: LocalDate.MIN
@@ -64,7 +73,12 @@ fun GlasmioCalendarView(
     val selectedMonth = YearMonth.from(selected)
     val minimumMonth = YearMonth.from(first)
     val maximumMonth = YearMonth.from(last)
-    var month by remember(selectedMonth, minimumMonth, maximumMonth) { mutableStateOf(selectedMonth) }
+    var browsed by remember(selectedMonth, minimumMonth, maximumMonth) { mutableStateOf(selectedMonth) }
+    val month = (visibleMonth ?: browsed).coerceIn(minimumMonth, maximumMonth)
+    fun showMonth(next: YearMonth) {
+        browsed = next
+        onVisibleMonthChange?.invoke(next)
+    }
     var choosingMonth by remember(enabled) { mutableStateOf(false) }
     val today = remember { LocalDate.now() }
     val formats = remember(locale) { PickerDateFormats(locale, true) }
@@ -76,11 +90,16 @@ fun GlasmioCalendarView(
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val previous = if (month > minimumMonth) month.minusMonths(1) else null
     val next = if (month < maximumMonth) month.plusMonths(1) else null
+    val titleInteraction = remember { MutableInteractionSource() }
+    val titlePressed by titleInteraction.collectIsPressedAsState()
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.weight(1f).height(44.dp)
-                    .clickable(enabled = enabled, role = Role.Button) { choosingMonth = !choosingMonth }
+                    .clickable(interactionSource = titleInteraction, indication = null, enabled = enabled, role = Role.Button) {
+                        choosingMonth = !choosingMonth
+                    }
+                    .alpha(if (titlePressed) 0.5f else 1f)
                     .padding(horizontal = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -97,10 +116,10 @@ fun GlasmioCalendarView(
             }
             if (!choosingMonth) {
                 CalendarMonthButton(if (ltr) "chevron.left" else "chevron.right", previous, titleFormat, enabled) {
-                    month = it
+                    showMonth(it)
                 }
                 CalendarMonthButton(if (ltr) "chevron.right" else "chevron.left", next, titleFormat, enabled) {
-                    month = it
+                    showMonth(it)
                 }
             }
         }
@@ -113,7 +132,7 @@ fun GlasmioCalendarView(
             val fields = dateWheelFields(nearMonth, minOf(wheelRange.start, nearMonth), maxOf(wheelRange.endInclusive, nearMonth), formats, showDay = false)
             GlasmioPickerView(
                 components = fields.map { it.component },
-                onSelectedRowChange = { component, row -> month = YearMonth.from(fields[component].select(row)) },
+                onSelectedRowChange = { component, row -> showMonth(YearMonth.from(fields[component].select(row))) },
                 enabled = enabled,
             )
         } else {
@@ -133,7 +152,7 @@ fun GlasmioCalendarView(
                     }
                 }
             }
-            Column(Modifier.selectableGroup()) {
+            Column(if (selectedDates == null) Modifier.selectableGroup() else Modifier) {
                 repeat(rowCount) { row ->
                     Row(Modifier.fillMaxWidth()) {
                         repeat(7) { column ->
@@ -144,18 +163,34 @@ fun GlasmioCalendarView(
                             } else {
                                 val day = month.atDay(dayNumber)
                                 val available = enabled && day in first..last
-                                val checked = day == selected
+                                val checked = selectedDates?.contains(day) ?: (day == selected)
+                                val interaction = remember(day) { MutableInteractionSource() }
+                                val pressed by interaction.collectIsPressedAsState()
                                 Box(
                                     cell.clip(CircleShape)
-                                        .selectable(selected = checked, enabled = available, role = Role.RadioButton) {
-                                            onDateChange(day)
-                                        }
+                                        .then(if (selectedDates == null) {
+                                            Modifier.selectable(
+                                                checked, interactionSource = interaction, indication = null,
+                                                enabled = available, role = Role.RadioButton,
+                                            ) { onDateChange(day) }
+                                        } else {
+                                            Modifier.toggleable(
+                                                checked, interactionSource = interaction, indication = null,
+                                                enabled = available, role = Role.Checkbox,
+                                            ) { onDateChange(day) }
+                                        })
                                         .semantics { contentDescription = day.format(dayFormat) },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Box(
                                         Modifier.size(34.dp).background(
-                                            if (checked) colors.accent else Color.Transparent, CircleShape,
+                                            when {
+                                                checked && pressed -> colors.accent.copy(alpha = 0.75f)
+                                                checked -> colors.accent
+                                                pressed -> colors.systemGray5
+                                                else -> Color.Transparent
+                                            },
+                                            CircleShape,
                                         ),
                                         contentAlignment = Alignment.Center,
                                     ) {
@@ -172,6 +207,7 @@ fun GlasmioCalendarView(
                                             maxLines = 1,
                                         )
                                     }
+                                    if (decoration != null) Box(Modifier.align(Alignment.BottomCenter)) { decoration(day) }
                                 }
                             }
                         }
@@ -192,13 +228,17 @@ private fun CalendarMonthButton(
 ) {
     val colors = GlasmioTheme.colors
     val interactive = enabled && month != null
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(enabled = interactive, role = Role.Button) {
+        Modifier.size(44.dp).clip(CircleShape).clickable(
+            interactionSource = interaction, indication = null, enabled = interactive, role = Role.Button,
+        ) {
             if (month != null) onClick(month)
         },
         contentAlignment = Alignment.Center,
     ) {
-        SfIcon(symbol, month?.atDay(1)?.format(format), size = 16.dp,
+        SfIcon(symbol, month?.atDay(1)?.format(format), modifier = Modifier.alpha(if (pressed) 0.5f else 1f), size = 16.dp,
             tint = if (interactive) colors.accent else colors.tertiaryContent)
     }
 }

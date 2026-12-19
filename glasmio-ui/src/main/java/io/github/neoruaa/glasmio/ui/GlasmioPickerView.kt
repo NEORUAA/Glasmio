@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -94,7 +95,7 @@ fun GlasmioPickerView(
                     .background(selectionColor, RoundedCornerShape(8.dp)),
             )
         }
-        Row(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             components.forEachIndexed { index, component ->
                 PickerWheel(
                     component = component,
@@ -213,7 +214,7 @@ private fun PickerWheel(
                         val fade = (2f - 2f * abs(distance) / halfTurn).coerceIn(0f, 1f)
                         alpha = emphasis * fade * if (enabled) 1f else 0.4f
                     }
-                    .clickable(enabled = enabled) { select(row) }
+                    .clickable(interactionSource = null, indication = null, enabled = enabled) { select(row) }
                     .padding(horizontal = 3.dp),
                 contentAlignment = Alignment.Center,
             ) {
