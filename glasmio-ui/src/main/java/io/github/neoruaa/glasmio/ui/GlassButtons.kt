@@ -61,6 +61,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -127,6 +129,7 @@ fun GlasmioButton(
     detailAction: Boolean = false,
     size: GlasmioButtonSize? = null,
     destructive: Boolean = false,
+    loading: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     val colors = LocalGlassColors.current
@@ -162,19 +165,23 @@ fun GlasmioButton(
             navigationSurfaceAlphaMultiplier = navigationSurfaceAlphaMultiplier,
             shape = Capsule(),
             emphasis = if (enabled) emphasis else GlassEmphasis.Regular,
-            enabled = enabled,
+            enabled = enabled && !loading,
             sampleBackdrop = sampleBackdrop,
             pressResetKey = LocalGlasmioSidebarPressReset.current,
-            onClick = onClick,
+            onClick = if (loading) null else onClick,
             detailAction = enabled && detailAction,
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = horizontalPadding),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (explicitTextStyle != null) ProvideTextStyle(explicitTextStyle) { content() }
-                else content()
+            Box(contentAlignment = Alignment.Center) {
+                Row(
+                    modifier = Modifier.padding(horizontal = horizontalPadding)
+                        .then(if (loading) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (explicitTextStyle != null) ProvideTextStyle(explicitTextStyle) { content() }
+                    else content()
+                }
+                if (loading) GlasmioActivityIndicator(color = LocalContentColor.current, size = 16.dp)
             }
         }
     }
