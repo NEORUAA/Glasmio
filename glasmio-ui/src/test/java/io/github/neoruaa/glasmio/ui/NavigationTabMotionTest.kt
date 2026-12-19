@@ -8,6 +8,18 @@ import org.junit.Test
 
 class NavigationTabMotionTest {
     @Test
+    fun segmentIndicatorTracksFreelyBetweenCentersAndResistsBothEdges() {
+        val end = 180f
+        assertEquals(35f, segmentedIndicatorDragPosition(35f, end, 12f), 0f)
+        assertEquals(0f, segmentedIndicatorDragPosition(0f, end, 12f), 0f)
+        assertEquals(end, segmentedIndicatorDragPosition(end, end, 12f), 0f)
+        assertEquals(-4.258064f, segmentedIndicatorDragPosition(-12f, end, 12f), .0001f)
+        assertEquals(end + 4.258064f, segmentedIndicatorDragPosition(end + 12f, end, 12f), .0001f)
+        assertTrue(segmentedIndicatorDragPosition(end + 1_000f, end, 12f) < end + 12f)
+        assertEquals(0f, segmentedIndicatorDragPosition(30f, 0f, 12f), 0f)
+    }
+
+    @Test
     fun centerAndWidthUseSeparateSpringsAndRetainVelocityOnRelease() {
         val bottom = motion()
         val top = motion(isTopBar = true)

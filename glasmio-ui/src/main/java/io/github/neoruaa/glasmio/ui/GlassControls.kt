@@ -143,6 +143,7 @@ fun GlasmioSwitch(
     val currentEnabled by rememberUpdatedState(enabled)
     val currentChecked by rememberUpdatedState(checked)
     val currentOnCheckedChange by rememberUpdatedState(onCheckedChange)
+    var settleRequest by remember { mutableIntStateOf(0) }
     var didDrag by remember { mutableStateOf(false) }
     var fraction by remember { mutableFloatStateOf(if (checked) 1f else 0f) }
     val animation = remember(scope, travelPx, ltr) {
@@ -161,7 +162,9 @@ fun GlasmioSwitch(
                 } else if (currentChecked) 0f else 1f
                 didDrag = false
                 updateValue(fraction)
-                currentOnCheckedChange(fraction == 1f)
+                val requested = fraction == 1f
+                if (requested != currentChecked) currentOnCheckedChange(requested)
+                settleRequest++
             },
             onDrag = { _, dragAmount ->
                 if (!currentEnabled) return@DampedDragAnimation
@@ -181,7 +184,7 @@ fun GlasmioSwitch(
             lensStyle = NativeControlLensStyle.SwitchThumb,
         )
     }
-    LaunchedEffect(checked, enabled, animation) {
+    LaunchedEffect(checked, enabled, animation, settleRequest) {
         didDrag = false
         val target = if (checked) 1f else 0f
         if (target != fraction || target != animation.targetValue) {
@@ -191,6 +194,10 @@ fun GlasmioSwitch(
         }
     }
 
+    val trackColor = animateColorAsState(
+        if (didDrag) colorLerp(track, onColor, fraction) else if (checked) onColor else track,
+        tween(if (didDrag) 0 else 180), label = "Switch track",
+    )
     val isLifted by remember(animation) { derivedStateOf { animation.pressProgress > 0.0001f } }
     val lensOverlay = rememberSheetControlLensOverlay()
     val lensSource = rememberControlLensSource(backdrop, active = appearance.usesRefraction)
@@ -253,7 +260,7 @@ fun GlasmioSwitch(
                 .then(if (appearance.usesRefraction && isLifted) Modifier.layerBackdrop(trackBackdrop, reuseContent = true) else Modifier)
                 .drawWithCache {
                     val outline = ConvexCapsule.createOutline(size, layoutDirection, this)
-                    onDrawBehind { drawOutline(outline, colorLerp(track, onColor, animation.value)) }
+                    onDrawBehind { drawOutline(outline, trackColor.value) }
                 }
                 .size(width = 63.dp, height = 28.dp),
         )
@@ -365,6 +372,8 @@ fun <T> GlasmioSegmentedControl(
     height: Dp = 32.dp,
     enabled: Boolean = true,
     deferSelection: Boolean = false,
+    disabledItems: Set<T> = emptySet(),
+    onReselect: ((T) -> Unit)? = null,
     itemContent: (@Composable BoxScope.(value: T, selected: Boolean) -> Unit)? = null,
 ) {
     require(items.isNotEmpty())
@@ -377,7 +386,12 @@ fun <T> GlasmioSegmentedControl(
     val currentEnabled by rememberUpdatedState(enabled)
     val currentDeferSelection by rememberUpdatedState(deferSelection)
     val currentItems by rememberUpdatedState(items)
-    val currentOnSelected by rememberUpdatedState(onSelected)
+    val currentDisabled by rememberUpdatedState(disabledItems)
+    val currentOnSelected by rememberUpdatedState<(T) -> Unit> { value ->
+        if (enabled && value !in disabledItems) {
+            if (value == selected) onReselect?.invoke(value) else onSelected(value)
+        }
+    }
     val scope = rememberCoroutineScope()
     val tabsBackdrop = rememberLayerBackdrop()
     val trackBackdrop = rememberLayerBackdrop()
@@ -409,6 +423,7 @@ fun <T> GlasmioSegmentedControl(
         fun logicalX(position: Offset): Float = if (isLtr) position.x else contentWidthPx - position.x
         fun indexAt(x: Float): Int = (x / tabWidthPx).toInt().coerceIn(0, items.lastIndex)
 
+        val edgeTravel = with(density) { 12.dp.toPx() }
         val motion = remember(scope, tabWidthPx, indicatorWidthPx, indicatorHeightPx, density, items.size, isLtr, positionAnimation) {
             var touchAnchor = 0f
             NavigationTabMotion(
@@ -425,16 +440,16 @@ fun <T> GlasmioSegmentedControl(
                 },
                 onDragStopped = { position, isTap ->
                     val target = indexAt(logicalX(position))
-                    val restingIndex = if (currentDeferSelection || isTap) currentSelectedIndex else target
+                    val restingIndex = if (currentDeferSelection || isTap || currentItems[target].first in currentDisabled) currentSelectedIndex else target
                     moveTo(positionOf(if (restingIndex >= 0) restingIndex else target), indicatorWidthPx)
-                    if (currentEnabled) currentOnSelected(currentItems[target].first)
+                    if (currentEnabled && (target != currentSelectedIndex || isTap)) currentOnSelected(currentItems[target].first)
                 },
                 onDragCancelled = {
                     moveTo(positionOf(currentSelectedIndex), indicatorWidthPx)
                 },
                 onDrag = { position, _ ->
-                    val center = (logicalX(position) - tabWidthPx / 2f - touchAnchor)
-                        .coerceIn(0f, positionOf(items.lastIndex))
+                    val rawCenter = logicalX(position) - tabWidthPx / 2f - touchAnchor
+                    val center = segmentedIndicatorDragPosition(rawCenter, positionOf(items.lastIndex), edgeTravel)
                     moveTo(center, indicatorWidthPx, tracking = true)
                 },
                 sharedPositionAnimation = positionAnimation,
@@ -492,7 +507,7 @@ fun <T> GlasmioSegmentedControl(
                 .background(indicatorColor, Capsule()))
         }
         Row(Modifier.fillMaxSize().clip(ConvexCapsule).padding(vertical = 2.dp)) {
-            SegmentedTabContent(items, selectedIndex, onUserSelected, enabled, itemContent, pressedIndex = pressedIndex)
+            SegmentedTabContent(items, selectedIndex, onUserSelected, disabledItems, enabled, itemContent, pressedIndex = pressedIndex)
         }
         if (useGlass) {
             Row(
@@ -500,14 +515,17 @@ fun <T> GlasmioSegmentedControl(
                     .clearAndSetSemantics { }.alpha(0f).layerBackdrop(tabsBackdrop)
                     .padding(vertical = 2.dp),
             ) {
-                SegmentedTabContent(items, selectedIndex, onUserSelected, enabled = false, itemContent, interactive = false)
+                SegmentedTabContent(items, selectedIndex, onUserSelected, disabledItems, enabled = false, itemContent, interactive = false)
             }
         }
         PlaceControlLens(lensOverlay, active = { useGlass }, visible = useGlass && selectedIndex >= 0) {
             Box(Modifier.align(AbsoluteAlignment.TopLeft).then(indicatorPosition).clearAndSetSemantics { }) {
                 Box(
                     Modifier.fillMaxSize()
-                        .nativeControlLensGeometry(NativeControlLensStyle.SegmentedIndicator, { motion.pressProgress })
+                        .nativeControlLensGeometry(
+                            NativeControlLensStyle.SegmentedIndicator,
+                            horizontalProgress = { motion.pressProgress },
+                        )
                         .drawPlainBackdrop(
                             backdrop = indicatorBackdrop,
                             shape = { Capsule() },
@@ -533,12 +551,12 @@ fun <T> GlasmioSegmentedControl(
         if (enabled) {
             // Input stays stationary while the selection previews, stretches and settles.
             val canTrackFrom: (Offset) -> Boolean = remember(motion) {
-                { indexAt(logicalX(it)) == currentSelectedIndex }
+                { indexAt(logicalX(it)) == currentSelectedIndex && currentItems.getOrNull(currentSelectedIndex)?.first !in currentDisabled }
             }
             val onPressChange: (Offset?) -> Unit = remember(motion) {
                 { position ->
                     pressedIndex = position?.let { indexAt(logicalX(it)) }
-                        ?.takeUnless { it == currentSelectedIndex } ?: -1
+                        ?.takeUnless { it == currentSelectedIndex || currentItems[it].first in currentDisabled } ?: -1
                 }
             }
             Box(Modifier.fillMaxSize().then(motion.gestureModifier(
@@ -549,11 +567,19 @@ fun <T> GlasmioSegmentedControl(
     }
 }
 
+// The two end segments resist excess translation after the indicator reaches their centers.
+internal fun segmentedIndicatorDragPosition(position: Float, lastCenter: Float, edgeTravel: Float): Float {
+    if (lastCenter <= 0f) return 0f
+    val center = position.coerceIn(0f, lastCenter)
+    return center + IosSheetMotion.rubberBand(position - center, edgeTravel)
+}
+
 @Composable
 private fun <T> androidx.compose.foundation.layout.RowScope.SegmentedTabContent(
     items: List<Pair<T, String>>,
     selectedIndex: Int,
     onSelected: (T) -> Unit,
+    disabledItems: Set<T>,
     enabled: Boolean,
     itemContent: (@Composable BoxScope.(value: T, selected: Boolean) -> Unit)?,
     interactive: Boolean = true,
@@ -561,6 +587,7 @@ private fun <T> androidx.compose.foundation.layout.RowScope.SegmentedTabContent(
 ) {
     val colors = LocalGlassColors.current
     items.forEachIndexed { index, (key, label) ->
+        val available = key !in disabledItems
         val isSelected = index == selectedIndex
         val pressed = index == pressedIndex
         val contentColor by animateColorAsState(
@@ -573,9 +600,10 @@ private fun <T> androidx.compose.foundation.layout.RowScope.SegmentedTabContent(
                 .weight(1f)
                 .fillMaxHeight()
                 .clip(ConvexCapsule)
+                .alpha(if (available) 1f else .45f)
                 .then(if (interactive) Modifier.selectable(
                     selected = isSelected,
-                    enabled = enabled,
+                    enabled = enabled && available,
                     interactionSource = null,
                     indication = null,
                     role = Role.Tab,

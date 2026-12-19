@@ -49,7 +49,8 @@ class DampedDragAnimation(
 ) {
 
     private val valueAnimationSpec =
-        spring(1f, 1000f, visibilityThreshold)
+        if (lensStyle == NativeControlLensStyle.SwitchThumb) spring(.75f, 438.64908f, visibilityThreshold)
+        else spring(1f, 1000f, visibilityThreshold)
     private val velocityAnimationSpec =
         spring(0.5f, 300f, visibilityThreshold * 10f)
     // UIKit's lens spec supplies distinct lift/unlift springs for its small variant.
