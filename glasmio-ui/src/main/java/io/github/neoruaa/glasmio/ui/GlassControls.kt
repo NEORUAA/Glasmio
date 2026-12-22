@@ -88,6 +88,9 @@ import io.github.neoruaa.glasmio.glass.DampedDragAnimation
 
 internal val LocalMergedGlassCards = staticCompositionLocalOf { false }
 
+internal fun sliderLensDimension(restingSize: Int, lift: Float): Float =
+    restingSize * (1f + .55f * lift)
+
 /** Resize the rendered lens while retaining its resting layout and input bounds. */
 internal fun Modifier.nativeControlLensGeometry(
     style: NativeControlLensStyle,
@@ -100,13 +103,13 @@ internal fun Modifier.nativeControlLensGeometry(
     val vertical = verticalProgress()
     val width = when (style) {
         NativeControlLensStyle.SwitchThumb -> restingWidth * (1f + (58f / 37f - 1f) * horizontal)
-        NativeControlLensStyle.SliderThumb -> restingWidth * (1f + .55f * horizontal)
+        NativeControlLensStyle.SliderThumb -> sliderLensDimension(restingWidth, horizontal)
         NativeControlLensStyle.SegmentedIndicator -> restingWidth + 24.dp.toPx() * horizontal
         NativeControlLensStyle.TabBarIndicator -> restingWidth + 16.dp.toPx() * horizontal
     }.fastRoundToInt().coerceAtLeast(1)
     val height = when (style) {
         NativeControlLensStyle.SwitchThumb -> restingHeight * (1f + (38.333333f / 24f - 1f) * vertical)
-        NativeControlLensStyle.SliderThumb -> restingHeight * (1f + .55f * vertical)
+        NativeControlLensStyle.SliderThumb -> sliderLensDimension(restingHeight, vertical)
         NativeControlLensStyle.SegmentedIndicator,
         NativeControlLensStyle.TabBarIndicator -> restingHeight + 16.dp.toPx() * vertical
     }.fastRoundToInt().coerceAtLeast(1)

@@ -175,7 +175,7 @@ class ComponentBehaviorTest {
         for (left in listOf(true, false)) {
             assertEquals(Color.White, edge(left))
             slider.performTouchInput {
-                down(center)
+                down(if (left) center else Offset(18.5.dp.toPx() + (width - 37.dp.toPx()) * .25f, centerY))
                 moveTo(Offset(if (left) 1f else width - 1f, centerY))
             }
             assertEquals(Color.Red, edge(left))
@@ -1134,6 +1134,12 @@ class ComponentBehaviorTest {
         rule.onNodeWithTag("slider").performTouchInput {
             click(Offset(width * 0.1f, height / 2f))
         }
+        rule.runOnIdle { assertEquals(.75f, value, .001f); assertEquals(1, finished) }
+        rule.onNodeWithTag("slider").performTouchInput {
+            down(Offset(18.5.dp.toPx() + (width - 37.dp.toPx()) * .25f, centerY))
+            moveTo(Offset(width * .1f, centerY))
+            up()
+        }
         rule.runOnIdle { assertTrue(value > 0.8f); assertTrue(finished >= 2) }
         rule.onNodeWithTag("disabled-slider").assertIsNotEnabled()
             .performSemanticsAction(SemanticsActions.SetProgress) { it(0.9f) }
@@ -1188,6 +1194,25 @@ class ComponentBehaviorTest {
             }
             slider.performTouchInput { up() }
             rule.runOnIdle { assertEquals(bounds.right - thumbWidth / 2f, sampledCenter, 1f) }
+
+            // The original thumb position must stop responding once the lens has moved.
+            slider.performTouchInput { down(center) }
+            rule.runOnIdle { assertEquals(thumbWidth, sampledWidth) }
+            slider.performTouchInput { up() }
+
+            val restingCenter = rule.runOnIdle { sampledCenter - bounds.left }
+            slider.performTouchInput { down(Offset(restingCenter, centerY)) }
+            rule.runOnIdle {
+                assertTrue(sampledWidth > thumbWidth)
+                assertEquals(bounds.left + restingCenter, sampledCenter, 1f)
+            }
+            slider.performTouchInput {
+                moveTo(Offset(restingCenter - width / 4f, centerY))
+                up()
+            }
+            rule.runOnIdle {
+                assertTrue("A second drag must move the slider away from the endpoint", value in 0.1f..0.9f)
+            }
         }
     }
 

@@ -192,7 +192,6 @@ private fun <T> AdaptiveSegmentedRenderer(
     var lastOrdinaryIndex by remember { mutableIntStateOf(if (selectedIndex >= 0 && !expanded) selectedIndex else -1) }
     val child = remember { AdaptiveSpring(actualValue ?: .5f, AdaptiveSnapSpring) }
     val scale = remember { AdaptiveSpring(1f, AdaptiveScaleSpring) }
-    val stretch = rememberEndpointStretch()
     val restingFill = remember { AdaptiveSpring(.8f, AdaptiveSnapSpring) }
     val visibility = remember { mutableMapOf<T, AdaptiveSpring>() }
     items.forEach { (key, _) -> visibility.getOrPut(key) { AdaptiveSpring(if (key in hiddenItems) 0f else 1f, AdaptiveVisibilitySpring) } }
@@ -349,7 +348,6 @@ private fun <T> AdaptiveSegmentedRenderer(
                             val raw = if (dragKind == 1) adaptiveDragPosition(logical(x), grabOffset, cell.left, g.unit)
                                 else (logical(x) - cell.left) / cell.width.coerceAtLeast(1f)
                             val progress = raw.coerceIn(0f, 1f)
-                            if (dragKind == 1) stretch.drag((raw - progress) * g.unit * 2f, 20.dp.toPx())
                             draft = adaptiveInteractionValue(progress, currentDiscrete)
                             if (dragKind == 1 && emit) {
                                 // The thumb follows the pointer during an active drag. The
@@ -442,7 +440,6 @@ private fun <T> AdaptiveSegmentedRenderer(
                                     },
                                 )
                             } finally {
-                                stretch.release()
                                 val modeDrag = dragKind == 2
                                 dragKind = 0
                                 scale.target(1f)
@@ -464,11 +461,13 @@ private fun <T> AdaptiveSegmentedRenderer(
                         }
                     },
             ) {
-                Box(Modifier.fillMaxSize().elasticTrack(stretch, ltr).background(trackColor, ConvexCapsule))
+                val trackBackground = Modifier.fillMaxSize()
+                    .background(trackColor, ConvexCapsule)
+                Box(trackBackground)
                 Box(
                     Modifier.fillMaxSize().clearAndSetSemantics { }.alpha(0f).layerBackdrop(source),
                 ) {
-                    Box(Modifier.fillMaxSize().elasticTrack(stretch, ltr).background(trackColor, ConvexCapsule))
+                    Box(trackBackground)
                     AdaptiveContents(items, selectedIndex, adaptiveIndex, geometry, expansion.value,
                         itemContent, thumbContent, Modifier.fillMaxSize().clip(ConvexCapsule))
                 }
@@ -498,10 +497,8 @@ private fun <T> AdaptiveSegmentedRenderer(
                         .absoluteOffset { androidx.compose.ui.unit.IntOffset(physicalLeft.roundToInt(), with(density) { 2.dp.roundToPx() }) }
                         .width(with(density) { thumbWidth.toDp() }).height(52.dp)
                         .graphicsLayer {
-                            scaleX = scale.value * stretch.horizontal
-                            scaleY = scale.value * stretch.vertical
-                            val shift = stretch.trackOffset(childCenter(), geometry.width, 20.dp.toPx())
-                            translationX = if (ltr) shift else -shift
+                            scaleX = scale.value
+                            scaleY = scale.value
                         }
                         .clearAndSetSemantics { }
                     GlassSurface(

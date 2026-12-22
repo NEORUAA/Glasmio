@@ -18,6 +18,7 @@ suspend fun AwaitPointerEventScope.awaitHorizontalControlGesture(
     down: PointerInputChange,
     allowPointerHandoff: Boolean = true,
     startOnHorizontalMovement: Boolean = false,
+    retainDragOnConsumedMove: Boolean = false,
     onTap: ((up: PointerInputChange) -> Unit)? = null,
     onDrag: ((change: PointerInputChange, position: Offset, delta: Offset) -> Unit)? = null,
     onDragEnd: (up: PointerInputChange, position: Offset) -> Unit = { _, _ -> },
@@ -36,7 +37,8 @@ suspend fun AwaitPointerEventScope.awaitHorizontalControlGesture(
         val pass = if (dragging) PointerEventPass.Initial else PointerEventPass.Main
         val event = awaitPointerEvent(pass)
         val pointer = event.changes.firstOrNull { it.id == pointerId } ?: return
-        if (pointer.isConsumed) return
+        // A claimed slider drag survives a consumed move, but never a consumed up/cancel.
+        if (pointer.isConsumed && !(retainDragOnConsumedMove && dragging && pointer.pressed)) return
         if (event.changes.size > 1) tapCandidate = false
         val position = pointer.position + handoffOffset
         val delta = pointer.position - pointer.previousPosition

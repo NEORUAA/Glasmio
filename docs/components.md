@@ -218,13 +218,19 @@ The lifted lens samples the card's painted background, the track and the
 slider's endpoint symbols. Each symbol follows its own track edge during
 elastic drag so the gap stays fixed. Use
 `onDragStateChange` to coordinate a host that owns a separate scroll gesture.
+The sample uses decorative endpoint symbols. Start a drag inside the capsule.
+Touches outside the capsule leave the lens at rest and the value in place. A cancelled drag restores the starting preview and skips
+`onValueChangeFinished`. Persist settings in that callback, keeping
+`onValueChange` available for live preview.
 
 Use `numberOfTicks` for even spacing or pass explicit `Tick` positions.
 `allowsTickValuesOnly` with a nonempty tick list confines adjustments to enabled ticks and both selectable endpoints. If the interval excludes every tick, the two endpoints remain selectable. Tick positions,
 `neutralValue`, and `enabledRange` are fractions along the track. Value callbacks use
 the slider's `valueRange`. During a stepped drag, the fill follows the elastic
-presentation value between stops. The outer intervals use the same track
-coordinate mapping as the middle intervals. Accessibility advances through irregular stops in order
+presentation value between stops. With magnetic ticks, the fill can continue
+from the endpoint tick centers to the track edges while the value stays at its
+limit. With an unticked track, empty and full fill coincide with the minimum and
+maximum values. Accessibility advances through irregular stops in order
 and announces the tick title or its formatted value. Set `allowsTickValuesOnly = false`
 for continuous values with elastic drag inside a window of five percentage
 points on either side of the nearest tick, including interior ticks. Arrow keys move by

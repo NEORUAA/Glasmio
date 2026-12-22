@@ -1354,7 +1354,7 @@ private fun ControlsDemo(layout: SamplePageLayout) {
         GlasmioSliderTrackConfiguration(
             allowsTickValuesOnly = false,
             neutralValue = 0.5f,
-            ticks = listOf(0.25f, 0.5f, 0.75f).map { GlasmioSliderTrackConfiguration.Tick(position = it) },
+            ticks = emptyList(),
         )
     }
     var step by rememberSaveable { mutableIntStateOf(3) }

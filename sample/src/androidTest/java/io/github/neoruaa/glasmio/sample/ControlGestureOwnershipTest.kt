@@ -150,7 +150,7 @@ class ControlGestureOwnershipTest {
         }
     }
 
-    private fun exerciseControl(swipeDown: Boolean = false, assertHorizontal: () -> Unit, assertTap: () -> Unit) {
+    private fun exerciseControl(swipeDown: Boolean = false, tapCommits: Boolean = true, assertHorizontal: () -> Unit, assertTap: () -> Unit) {
         val start = rule.runOnIdle { scroll.value }
         control.performTouchInput {
             down(Offset(width * .25f, centerY))
@@ -165,7 +165,7 @@ class ControlGestureOwnershipTest {
         }
         control.performTouchInput { click(Offset(width * .25f, centerY)) }
         val changesBeforeSwipe = rule.runOnIdle {
-            assertEquals(2, commits)
+            assertEquals(if (tapCommits) 2 else 1, commits)
             assertTap()
             changes
         }
@@ -180,7 +180,7 @@ class ControlGestureOwnershipTest {
         rule.runOnIdle {
             assertTrue(if (swipeDown) scroll.value < start else scroll.value > start)
             assertEquals("A page swipe must not preview a control value", changesBeforeSwipe, changes)
-            assertEquals("A page swipe must not commit a control action", 2, commits)
+            assertEquals("A page swipe must not commit a control action", if (tapCommits) 2 else 1, commits)
         }
     }
 
@@ -192,7 +192,11 @@ class ControlGestureOwnershipTest {
 
     @Test fun sliderDistinguishesDragTapAndPageSwipe() {
         show { GlasmioSlider(value, ::changeValue, it.width(280.dp), onValueChangeFinished = { commits++ }) }
-        exerciseSlider()
+        exerciseControl(
+            tapCommits = false,
+            assertHorizontal = { assertTrue(value > .65f) },
+            assertTap = { assertTrue(value > .65f) },
+        )
     }
 
     @Test fun sliderWithSymbolsKeepsThumbDragThroughVerticalDrift() {
@@ -293,7 +297,7 @@ class ControlGestureOwnershipTest {
         }
     }
 
-    @Test fun canceledSliderDragFinishesContinuousUpdatesAndDiscardsReleaseOnlyPreview() {
+    @Test fun canceledSliderDragRestoresBothModesWithoutCommitting() {
         var continuous by mutableStateOf(true)
         show {
             GlasmioSlider(
@@ -309,17 +313,17 @@ class ControlGestureOwnershipTest {
             }
         }
 
+        val initial = value
         drag()
-        val lastPreview = rule.runOnIdle {
+        rule.runOnIdle {
             assertTrue(value > .65f)
             assertTrue(changes > 0)
             assertEquals(0, commits)
-            value
         }
         control.performTouchInput { cancel() }
         rule.runOnIdle {
-            assertEquals(lastPreview, value, 0f)
-            assertEquals(1, commits)
+            assertEquals(initial, value, 0f)
+            assertEquals(0, commits)
             continuous = false
             value = .3f
             changes = 0
@@ -330,7 +334,7 @@ class ControlGestureOwnershipTest {
         rule.runOnIdle {
             assertEquals(.3f, value, 0f)
             assertEquals(0, changes)
-            assertEquals(1, commits)
+            assertEquals(0, commits)
         }
     }
 

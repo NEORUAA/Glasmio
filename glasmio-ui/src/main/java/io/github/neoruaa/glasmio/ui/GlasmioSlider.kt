@@ -6,8 +6,6 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import kotlinx.coroutines.launch
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.focusable
@@ -37,6 +35,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.geometry.CornerRadius
@@ -46,7 +48,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.painter.Painter
@@ -95,6 +96,13 @@ private const val SliderStretchExtent = 50f
 
 internal fun sliderBarPosition(length: Float, progress: Float, ltr: Boolean): Float =
     length * if (ltr) progress else 1f - progress
+
+internal fun sliderThumbHit(dx: Float, dy: Float, halfWidth: Float, halfHeight: Float): Boolean {
+    val radius = minOf(halfWidth, halfHeight)
+    val x = (abs(dx) - (halfWidth - radius)).coerceAtLeast(0f)
+    val y = (abs(dy) - (halfHeight - radius)).coerceAtLeast(0f)
+    return x * x + y * y <= radius * radius
+}
 
 internal fun sliderReleasePosition(position: Float, velocity: Float, projectionThreshold: Float): Float {
     val projection = velocity * .099f
@@ -263,7 +271,6 @@ fun GlasmioSlider(
             clock.animateTo(.7f, tween(700, easing = LinearEasing))
         }
     }
-    val currentEnabled by rememberUpdatedState(enabled)
     val currentValue by rememberUpdatedState(scale.resolve(value))
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val currentOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
@@ -272,40 +279,19 @@ fun GlasmioSlider(
     val haptics by rememberUpdatedState(LocalHapticFeedback.current)
     var dragging by remember(scale, enabled, sliderStyle) { mutableStateOf(false) }
     var dragValue by remember(scale, enabled, sliderStyle) { mutableFloatStateOf(currentValue) }
-    var dragPresentation by remember(scale, enabled, sliderStyle) { mutableFloatStateOf(scale.progress(currentValue)) }
-    val stretch = rememberEndpointStretch()
+    val stretch = remember(scale, enabled, sliderStyle) { EndpointStretch() }
+    var presented by remember(scale, enabled, sliderStyle) { mutableFloatStateOf(0f) }
+    var rawPosition by remember(scale, enabled, sliderStyle) { mutableFloatStateOf(0f) }
+    var settling by remember(scale, enabled, sliderStyle) { mutableStateOf(false) }
+    var holdingSettle by remember(scale, enabled, sliderStyle) { mutableStateOf(false) }
     var trackStretch by remember(scale, enabled, sliderStyle) { mutableFloatStateOf(0f) }
     val displayedValue = if (dragging) dragValue else currentValue
     val displayedProgress = scale.progress(displayedValue)
-    val animatedProgress = if (scale.hasDragDetents) {
-        animateFloatAsState(
-            if (dragging) dragPresentation.coerceIn(scale.enabledRange) else displayedProgress,
-            if (dragging) snap() else spring(dampingRatio = 1f, stiffness = 246.7401f),
-            label = "Slider detent",
-        )
-    } else null
-    val drawnProgress = {
-        when {
-            dragging -> dragPresentation.coerceIn(scale.enabledRange)
-            animatedProgress != null -> animatedProgress.value.coerceIn(0f, 1f)
-            else -> displayedProgress
-        }
-    }
-    val currentDrawnProgress by rememberUpdatedState(drawnProgress)
-
     fun submit(next: Float): Boolean {
         if (!enabled || next == displayedValue) return false
         currentOnValueChange(next)
         currentOnValueChangeFinished?.invoke()
         return true
-    }
-
-    LaunchedEffect(dragging, scale, enabled, sliderStyle) {
-        if (!dragging && trackStretch != 0f) {
-            animate(trackStretch, 0f, animationSpec = spring(dampingRatio = .7f, stiffness = 157.91367f)) {
-                position, _ -> trackStretch = position
-            }
-        }
     }
 
     val title = scale.tickAt(displayedProgress)?.title ?: if (scale.usesIndexedAccessibility) {
@@ -367,9 +353,47 @@ fun GlasmioSlider(
             val travel = (width - 2 * inset).coerceAtLeast(1f)
             val currentInset by rememberUpdatedState(inset)
             val currentTravel by rememberUpdatedState(travel)
+            fun restingInput(progress: Float): Float =
+                scale.dragInputForPresentation(scale.restingFillProgress(progress, width.toFloat(), inset))
+
             val stretchExtentPx by rememberUpdatedState(with(density) {
                 (if (isThumbless) 20f else SliderStretchExtent).dp.toPx()
             })
+            // Read the same snapshot-backed placement in drawing and pointer input.
+            val thumbOffset by remember(scale, stretch, width, inset, travel) {
+                derivedStateOf {
+                    val progress = when {
+                        !dragging && !settling -> scale.progress(currentValue)
+                        scale.snapsToTicks -> presented
+                        else -> scale.continuousProgress(presented, width.toFloat(), inset)
+                    }
+                    (stretch.thumbCenter(progress, inset, travel, stretchExtentPx) - inset).roundToInt()
+                }
+            }
+            fun present(raw: Float, target: Float = scale.drag(raw)) {
+                val position = scale.dragPresentation(raw, target)
+                presented = position.coerceIn(scale.enabledRange)
+                rawPosition = raw
+                if (isThumbless) {
+                    val overflow = (raw - raw.coerceIn(scale.enabledRange)) * currentTravel
+                    trackStretch = IosSheetMotion.rubberBand(overflow, stretchExtentPx)
+                } else {
+                    stretch.dragSlider(position, scale.enabledRange, width.toFloat(), stretchExtentPx)
+                }
+            }
+            // One driver feeds the detent curve, the fill and the displaced track edges.
+            LaunchedEffect(settling, holdingSettle, displayedProgress, scale, width) {
+                if (!settling || holdingSettle) return@LaunchedEffect
+                val destination = restingInput(displayedProgress)
+                animate(rawPosition, destination, animationSpec = spring(1f, 246.7401f, .00001f)) { position, _ ->
+                    if (settling && !holdingSettle) present(position)
+                }
+                if (settling && !holdingSettle) {
+                    present(destination)
+                    stretch.release()
+                    settling = false
+                }
+            }
             val scope = rememberCoroutineScope()
             val animation = remember(scope, sliderStyle, enabled) {
                 DampedDragAnimation(
@@ -385,6 +409,8 @@ fun GlasmioSlider(
                     lensStyle = NativeControlLensStyle.SliderThumb,
                 )
             }
+            val usesRefraction by rememberUpdatedState(appearance.usesRefraction)
+            val shortFillClip = remember { Path() }
             Box(
                 Modifier.fillMaxWidth().height(if (isThumbless || scale.ticks.isNotEmpty()) 24.dp else 6.dp)
                     .then(if (appearance.usesRefraction && !isThumbless) {
@@ -406,10 +432,34 @@ fun GlasmioSlider(
                         val pillTopLeft = Offset(left, top)
                         val pillSize = Size(barWidth, trackHeight)
                         drawRoundRect(track, pillTopLeft, pillSize, rounding)
-                        val neutralX = left + sliderBarPosition(barWidth, scale.neutral, ltr)
-                        val valueX = left + sliderBarPosition(barWidth, drawnProgress(), ltr)
-                        clipRect(left = minOf(neutralX, valueX), right = maxOf(neutralX, valueX)) {
-                            drawRoundRect(tint, pillTopLeft, pillSize, rounding)
+                        val neutralX = left + scale.fillPosition(barWidth, inset, scale.neutral, ltr)
+                        val fillProgress = if (dragging || settling) presented
+                        else scale.restingFillProgress(displayedProgress, barWidth, inset)
+                        val valueX = left + scale.fillPosition(barWidth, inset, fillProgress, ltr)
+                        val fillWidth = abs(valueX - neutralX)
+                        val fillLeft = minOf(neutralX, valueX)
+                        if (isThumbless && scale.neutral > 0f && scale.neutral < 1f && fillWidth > 0f) {
+                            // Extend the inner cap behind the neutral line, then clip it flush.
+                            val start = if (valueX < neutralX) valueX else neutralX - trackHeight
+                            clipRect(left = fillLeft, right = maxOf(neutralX, valueX)) {
+                                drawRoundRect(tint, Offset(start, top), Size(fillWidth + trackHeight, trackHeight), rounding)
+                            }
+                        } else if (fillWidth >= trackHeight) {
+                            drawRoundRect(
+                                color = tint,
+                                topLeft = Offset(fillLeft, top),
+                                size = Size(fillWidth, trackHeight),
+                                cornerRadius = rounding,
+                            )
+                        } else if (fillWidth > 0f) {
+                            // Overlapping end caps retain the track radius down to zero progress.
+                            val radius = trackHeight / 2f
+                            val centerY = size.height / 2f
+                            shortFillClip.rewind()
+                            shortFillClip.addOval(Rect(Offset(fillLeft + radius, centerY), radius))
+                            clipPath(shortFillClip) {
+                                drawCircle(tint, radius, Offset(fillLeft + fillWidth - radius, centerY))
+                            }
                         }
                     },
             ) {
@@ -466,10 +516,7 @@ fun GlasmioSlider(
                 PlaceControlLens(lensOverlay.takeIf { appearance.usesRefraction }, active = { isLifted }) {
                     Box(
                         Modifier.align(Alignment.CenterStart)
-                            .offset {
-                                val center = stretch.thumbCenter(drawnProgress(), inset, travel, stretchExtentPx)
-                                IntOffset((center - inset).roundToInt(), 0)
-                            }
+                            .offset { IntOffset(thumbOffset, 0) }
                             .graphicsLayer {
                                 alpha = if (enabled) 1f else .45f
                                 // Group opacity allocates a layer; keep the lens shadow outside the thumb bounds.
@@ -479,7 +526,7 @@ fun GlasmioSlider(
                             .nativeControlLensGeometry(
                                 NativeControlLensStyle.SliderThumb,
                                 horizontalProgress = {
-                                    if (appearance.usesRefraction) animation.pressProgress else 0f
+                                    if (usesRefraction) animation.pressProgress else 0f
                                 },
                             )
                             .then(thumbGlassModifier),
@@ -489,18 +536,21 @@ fun GlasmioSlider(
 
             // Keep drag positions in stationary coordinates while the lens moves and expands.
             Box(
-                Modifier.fillMaxSize().pointerInput(enabled, scale, sliderStyle, ltr, animation, minimumClock, maximumClock) {
+                Modifier.fillMaxSize().pointerInput(enabled, scale, sliderStyle, ltr, animation, minimumClock, maximumClock, width, inset) {
                     if (!enabled) return@pointerInput
                     fun logical(x: Float) = if (ltr) x else size.width - x
                     fun progress(x: Float) = (x - currentInset) / currentTravel
-                    fun updateValue(selection: Float) {
+                    var feedbackTarget: Float? = null
+                    fun updateValue(selection: Float, target: Float) {
+                        val tick = scale.tickAt(target)?.position
+                        if (tick != null && tick != feedbackTarget) {
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+                        }
+                        feedbackTarget = tick
                         val next = scale.value(selection)
                         if (next == dragValue) return
                         bounce(dragValue, next)
                         dragValue = next
-                        if (scale.tickAt(selection) != null) {
-                            haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
-                        }
                         if (continuouslyUpdates) currentOnValueChange(next)
                     }
 
@@ -509,31 +559,38 @@ fun GlasmioSlider(
                         val velocity = if (scale.hasDragDetents) VelocityTracker().apply {
                             addPosition(down.uptimeMillis, Offset(logical(down.position.x), 0f))
                         } else null
-                        val thumbCenter = currentInset + currentTravel * scale.progress(currentValue)
-                        val distanceFromThumb = logical(down.position.x) - thumbCenter
-                        val drawnCenter = stretch.thumbCenter(
-                            currentDrawnProgress(), currentInset, currentTravel, stretchExtentPx,
-                        )
-                        val grabbedThumb = !isThumbless && abs(logical(down.position.x) - drawnCenter) <= currentInset
-                        val grabOffset = if (grabbedThumb || isThumbless) distanceFromThumb else 0f
+                        if (!isThumbless) {
+                            val restWidth = (2f * currentInset).roundToInt()
+                            val restHeight = 24.dp.roundToPx().coerceAtMost(size.height)
+                            val lift = if (usesRefraction) animation.pressProgress else 0f
+                            val lensWidth = sliderLensDimension(restWidth, lift).roundToInt().coerceAtLeast(1)
+                            val lensHeight = sliderLensDimension(restHeight, lift).roundToInt().coerceAtLeast(1)
+                            val left = if (ltr) thumbOffset else size.width - restWidth - thumbOffset
+                            val centerX = left + (restWidth - lensWidth) / 2 + lensWidth / 2f
+                            val centerY = ((size.height - restHeight) / 2f).roundToInt() +
+                                (restHeight - lensHeight) / 2 + lensHeight / 2f
+                            if (!sliderThumbHit(
+                                    down.position.x - centerX, down.position.y - centerY,
+                                    lensWidth / 2f, lensHeight / 2f,
+                                )
+                            ) return@awaitEachGesture
+                        }
+                        val original = currentValue
+                        feedbackTarget = scale.tickAt(scale.progress(original))?.position
+                        val start = if (settling) rawPosition else restingInput(scale.progress(original))
+                        val grabOffset = logical(down.position.x) - currentInset - currentTravel * start
+                        holdingSettle = settling
                         var finished = false
                         animation.press()
                         try {
                             awaitHorizontalControlGesture(
                                 down,
-                                startOnHorizontalMovement = grabbedThumb,
-                                onTap = if (isThumbless) null else { up ->
-                                    val target = if (grabbedThumb) currentValue
-                                    else scale.value(scale.select(progress(logical(up.position.x))))
-                                    if (target != currentValue) {
-                                        bounce(currentValue, target)
-                                        if (scale.snapsToTicks) haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
-                                        currentOnValueChange(target)
-                                    }
-                                    currentOnValueChangeFinished?.invoke()
-                                },
+                                startOnHorizontalMovement = !isThumbless,
+                                retainDragOnConsumedMove = true,
                                 onDrag = { change, position, _ ->
                                     if (!dragging) {
+                                        settling = false
+                                        holdingSettle = false
                                         dragValue = currentValue
                                         dragging = true
                                         currentOnDragStateChange?.invoke(true)
@@ -542,22 +599,20 @@ fun GlasmioSlider(
                                     velocity?.addPosition(change.uptimeMillis, Offset(x, 0f))
                                     val raw = progress(x - grabOffset)
                                     val selection = scale.drag(raw)
-                                    dragPresentation = scale.dragPresentation(raw, selection)
-                                    if (isThumbless) {
-                                        val overflow = (raw - raw.coerceIn(scale.enabledRange)) * currentTravel
-                                        trackStretch = IosSheetMotion.rubberBand(overflow, stretchExtentPx)
-                                    } else {
-                                        stretch.dragSlider(dragPresentation, scale.enabledRange, size.width.toFloat(), stretchExtentPx)
-                                    }
-                                    updateValue(if (scale.snapsToTicks) selection else dragPresentation.coerceIn(scale.enabledRange))
+                                    present(raw, selection)
+                                    val value = scale.trackedProgress(selection, presented, width.toFloat(), currentInset)
+                                    updateValue(value, selection)
                                 },
                                 onDragEnd = { up, position ->
                                     finished = true
                                     if (velocity != null) {
                                         val x = logical(position.x)
                                         velocity.addPosition(up.uptimeMillis, Offset(x, 0f))
-                                        val projected = sliderReleasePosition(x - grabOffset, velocity.calculateVelocity().x, 10.dp.toPx())
-                                        updateValue(scale.drag(progress(projected)))
+                                        val projected = sliderReleasePosition(
+                                            rawPosition * currentTravel, velocity.calculateVelocity().x, 10.dp.toPx(),
+                                        )
+                                        val target = scale.drag(projected / currentTravel)
+                                        updateValue(target, target)
                                     }
                                     if (!continuouslyUpdates && dragValue != currentValue) currentOnValueChange(dragValue)
                                     currentOnValueChangeFinished?.invoke()
@@ -565,11 +620,13 @@ fun GlasmioSlider(
                             )
                         } finally {
                             val wasDragging = dragging
-                            val finishCancelledDrag = wasDragging && !finished && continuouslyUpdates && currentEnabled
+                            if (wasDragging && !finished && continuouslyUpdates && dragValue != original) {
+                                currentOnValueChange(original)
+                            }
+                            settling = wasDragging || settling
+                            holdingSettle = false
                             dragging = false
-                            stretch.release()
                             animation.release()
-                            if (finishCancelledDrag) currentOnValueChangeFinished?.invoke()
                             if (wasDragging) currentOnDragStateChange?.invoke(false)
                         }
                     }

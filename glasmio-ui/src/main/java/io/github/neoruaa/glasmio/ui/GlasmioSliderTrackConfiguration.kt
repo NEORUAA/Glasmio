@@ -3,7 +3,9 @@ package io.github.neoruaa.glasmio.ui
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.util.lerp
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** The appearance of a [GlasmioSlider], corresponding to UISlider.Style. */
 enum class GlasmioSliderStyle { Default, Thumbless }
@@ -50,6 +52,7 @@ private fun evenlySpacedTicks(count: Int): List<GlasmioSliderTrackConfiguration.
 }
 
 private const val TickSnappingDistance = .05f
+private const val FillEdgeTransition = .02f
 
 internal class SliderScale(
     private val range: ClosedFloatingPointRange<Float>,
@@ -58,6 +61,14 @@ internal class SliderScale(
     val enabledRange = configuration?.enabledRange ?: 0f..1f
     val neutral = configuration?.neutralValue ?: 0f
     val ticks = configuration?.ticks.orEmpty().distinctBy { it.position }.sortedBy { it.position }
+
+    // Fade the thumb inset at the ends of the presentation range, after detent easing.
+    fun fillPosition(length: Float, inset: Float, progress: Float, ltr: Boolean): Float {
+        val edgeDistance = minOf(progress, 1f - progress)
+        val offset = inset * (edgeDistance / FillEdgeTransition).coerceIn(0f, 1f)
+        return offset + sliderBarPosition(length - 2f * offset, progress, ltr)
+    }
+
     private val enabledTicks = ticks.filter { it.position in enabledRange }
     private val detents = if (configuration?.allowsTickValuesOnly == true && ticks.isNotEmpty()) {
         buildList {
@@ -105,6 +116,44 @@ internal class SliderScale(
         if (snapsToTicks) return bounded
         return magneticTick(progress)?.coerceIn(enabledRange) ?: bounded
     }
+
+    fun trackedProgress(target: Float, presentation: Float, length: Float, inset: Float): Float =
+        if (snapsToTicks) target else continuousProgress(presentation, length, inset)
+
+    fun continuousProgress(presentation: Float, length: Float, inset: Float): Float {
+        val travel = length - 2f * inset
+        if (!usesFullTrackFillMapping(travel, inset)) return presentation.coerceIn(enabledRange)
+        val bounded = presentation.coerceIn(0f, 1f)
+        if (bounded >= FillEdgeTransition && bounded <= 1f - FillEdgeTransition) return bounded
+        val position = fillPosition(length, inset, bounded, ltr = true)
+        return ((position - inset) / travel).coerceIn(0f, 1f)
+    }
+
+    fun restingFillProgress(progress: Float, length: Float, inset: Float): Float {
+        val travel = length - 2f * inset
+        if (!usesFullTrackFillMapping(travel, inset) || progress <= 0f || progress >= 1f) return progress
+        val edgeProgress = minOf(progress, 1f - progress)
+        if (edgeProgress >= FillEdgeTransition) return progress
+
+        // Invert fillPosition near the edge so a stored value paints at the same coordinate.
+        val position = inset + travel * edgeProgress
+        val slope = inset / FillEdgeTransition
+        val linear = length + slope
+        val presentation = (2f * position) / (linear + sqrt(linear * linear - 8f * slope * position))
+        return if (progress < .5f) presentation else 1f - presentation
+    }
+
+    fun dragInputForPresentation(presentation: Float): Float {
+        if (snapsToTicks) return presentation
+        val tick = magneticTick(presentation) ?: return presentation
+        val fraction = (abs(presentation - tick) / TickSnappingDistance).pow(.2f)
+        val distance = TickSnappingDistance * fraction
+        return if (presentation < tick) tick - distance else tick + distance
+    }
+
+    private fun usesFullTrackFillMapping(travel: Float, inset: Float): Boolean =
+        hasDragDetents && !snapsToTicks && inset > 0f && travel > 0f &&
+            enabledRange.start == 0f && enabledRange.endInclusive == 1f
 
     fun dragPresentation(progress: Float, selection: Float): Float {
         if (!snapsToTicks) {
