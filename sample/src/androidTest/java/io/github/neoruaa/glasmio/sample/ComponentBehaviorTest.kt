@@ -3375,6 +3375,32 @@ class ComponentBehaviorTest {
         assertEquals(Color.Green, pixels[pixels.width / 2, pixels.height / 2])
     }
 
+    @Test fun colorPickerCanReopenWithoutLeavingItsPage() {
+        var visible by mutableStateOf(false)
+        content {
+            GlasmioButton(onClick = { visible = true }) { Text("Color Picker") }
+            GlasmioColorWell(Color.Red, { visible = true }, "Choose color")
+            GlasmioColorPicker(
+                visible = visible,
+                selectedColor = Color.Red,
+                onColorSelected = {},
+                onDismiss = { visible = false },
+                title = "Colors",
+            )
+        }
+
+        val button = rule.onNodeWithText("Color Picker")
+        val well = rule.onNodeWithContentDescription("Choose color")
+        val title = rule.onNodeWithText("Colors")
+        val close = rule.onNodeWithContentDescription("Close")
+        for (trigger in listOf(button, well, button)) {
+            trigger.performClick()
+            title.assertIsDisplayed()
+            close.performClick()
+            title.assertDoesNotExist()
+        }
+    }
+
     @Test fun colorPickerModeChangesKeepSheetContentInPlace() {
         content {
             GlasmioColorPicker(

@@ -559,8 +559,11 @@ fun GlasmioBottomSheet(
                 }
                 val scrollDetent = if (anchors.medium != null) GlasmioSheetValue.Medium else GlasmioSheetValue.Large
                 val restingTop = anchors.offsetOf(scrollDetent)
-                val dismissalLayoutTop = sheetState.dismissalLayoutTop
-                val controllerTop = dismissalLayoutTop ?: sheetState.presentationDetent?.let { anchors.offsetOf(it) }
+                // A new window must measure its fitted content before reusing any presentation geometry.
+                val dismissalLayoutTop = if (shown) sheetState.dismissalLayoutTop else null
+                val controllerTop = if (shown) {
+                    dismissalLayoutTop ?: sheetState.presentationDetent?.let { anchors.offsetOf(it) }
+                } else null
                 val canFullyExpand = !contentSized || fittedKeyboardExpansion != null || restingAnchors.large <= layout.fullTop
                 val fixedLayoutTop = remember(sheetState, controllerTop, restingTop) {
                     derivedStateOf {
