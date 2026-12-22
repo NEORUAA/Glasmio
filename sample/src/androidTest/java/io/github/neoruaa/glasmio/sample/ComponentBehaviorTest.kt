@@ -4162,6 +4162,27 @@ class SampleNavigationBehaviorTest {
         assertFalse(sampleUsesTabTransition(menus, home))
     }
 
+    @Test fun floatingSearchCanScrollTheLastBrowseRowAboveTheKeyboard() {
+        awaitSampleHome()
+        rule.onNodeWithContentDescription("Search").performClick()
+        awaitDisplayed(hasImeAction(ImeAction.Search))
+        rule.waitUntil(10_000) { imeVisible() }
+
+        val lastRow = hasText("Typography") and hasClickAction()
+        val list = rule.onNode(hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
+        list.performScrollToNode(lastRow)
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
+
+        var keyboardTop = 0f
+        rule.activityRule.scenario.onActivity { activity ->
+            val decor = activity.window.decorView
+            val ime = requireNotNull(decor.rootWindowInsets).getInsets(android.view.WindowInsets.Type.ime())
+            keyboardTop = (decor.height - ime.bottom).toFloat()
+        }
+        val rowBottom = rule.onNode(lastRow).assertIsDisplayed().fetchSemanticsNode().boundsInWindow.bottom
+        assertTrue("The final browse row must be fully above the IME", rowBottom <= keyboardTop + 1f)
+    }
+
     @Test fun floatingSearchFindsDescriptionsAndKeepsOriginalRoutes() {
         awaitSampleHome()
         rule.onNodeWithContentDescription("Search").performClick()

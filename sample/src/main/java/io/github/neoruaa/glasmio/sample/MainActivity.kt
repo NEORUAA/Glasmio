@@ -2182,8 +2182,21 @@ private fun DemoSettings(
 @Composable
 private fun SearchLanding(layout: SamplePageLayout, onOpen: (String) -> Unit) {
     val groups = remember { catalog.filter { it.route != "Search" }.groupBy { it.title.take(1) }.toSortedMap() }
+    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val topTabs = glasmioNavigationLayout() == GlasmioNavigationLayout.TopTabs
+    val bottomPadding = if (imeBottom > 0.dp) {
+        val toolbarSpacing = if (topTabs) 0.dp else LocalGlassDimensions.current.iconButtonSize + 16.dp
+        maxOf(layout.padding.calculateBottomPadding(), imeBottom + toolbarSpacing)
+    } else layout.padding.calculateBottomPadding()
+    val direction = LocalLayoutDirection.current
+    val browseLayout = layout.copy(padding = PaddingValues(
+        start = layout.padding.calculateStartPadding(direction),
+        top = layout.padding.calculateTopPadding(),
+        end = layout.padding.calculateEndPadding(direction),
+        bottom = bottomPadding,
+    ))
     Box(Modifier.fillMaxSize()) {
-        DemoList(layout) {
+        DemoList(browseLayout) {
             groups.forEach { (letter, entries) ->
                 item(key = letter) {
                     Column {
@@ -2203,7 +2216,7 @@ private fun SearchLanding(layout: SamplePageLayout, onOpen: (String) -> Unit) {
             { layout.listState.requestScrollToItem(it + 1) },
             Modifier.align(Alignment.CenterEnd).padding(
                 top = layout.padding.calculateTopPadding(),
-                bottom = layout.padding.calculateBottomPadding(),
+                bottom = bottomPadding,
             ),
         )
     }
