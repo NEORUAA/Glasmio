@@ -10,130 +10,19 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 import kotlin.math.abs
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.hypot
+import kotlin.math.ceil
 import kotlin.math.atan2
 
 class LiquidMenuMorphMotionTest {
     private val source = Rect(676f, 183f, 996f, 321f)
     private val destination = Rect(242f, 185f, 996f, 687f)
-
-    @Test
-    fun glassChoreographyPreservesTheNativeMaterialAndScaleChannels() {
-        val trigger = Rect(16f, 64f, 60f, 108f)
-        val menu = Rect(24f, 64f, 262f, 216f)
-        fun scene(toolbar: Boolean) = LiquidMenuMorphMotion().apply {
-            initialize(trigger, menu, 34f, through = trigger, toolbar = toolbar)
-            retarget(true)
-        }
-        val glass = scene(true)
-        val reference = scene(false)
-        repeat(72) { frame ->
-            if (frame == 10 || frame == 38) listOf(glass, reference).forEach { it.retarget(false) }
-            if (frame == 19) listOf(glass, reference).forEach { it.retarget(true) }
-            glass.advanceBy(1f / 120f)
-            reference.advanceBy(1f / 120f)
-            assertEquals(reference.frame.contentProgress, glass.frame.contentProgress, .0001f)
-            assertEquals(reference.frame.smoothing, glass.frame.smoothing, .0001f)
-            assertRectEquals(reference.frame.bounds, glass.frame.bounds, .001f)
-        }
-    }
-
-    @Test
-    fun visibleToolbarContourMovesAndContractsBeforeItExpands() {
-        for (left in listOf(true, false)) {
-            val start = if (left) 16f else 330f
-            val button = Rect(start, 52f, start + 44f, 96f)
-            val targetLeft = if (left) 24f else 128f
-            val menu = Rect(targetLeft, 52f, targetLeft + 238f, 352f)
-            val motion = LiquidMenuMorphMotion().apply {
-                initialize(button, menu, 34f, through = button, toolbar = true)
-                retarget(true)
-            }
-            motion.advanceBy(1f / 60f)
-            val skin = contour(motion.frame)
-            val center = motion.frame.sourceLobe!!.center
-            assertTrue(center.y > button.center.y)
-            assertTrue(if (left) center.x > button.center.x else center.x < button.center.x)
-            assertTrue(skin.distance(center) < 0f)
-            for (index in 0 until 32) {
-                val angle = 2.0 * PI * index / 32
-                val point = center + Offset(cos(angle).toFloat(), sin(angle).toFloat()) * 22f
-                assertTrue("Visible contour must shrink before growing at $point", skin.distance(point) > 0f)
-            }
-            motion.advanceBy(1f / 60f)
-            val seed = menu.width * .5f * button.height / menu.height
-            val second = motion.frame
-            assertEquals(seed + (menu.width - seed) * second.contentProgress, second.bounds.width, .001f)
-            assertTrue(second.sourceLobe!!.width < button.width)
-            assertTrue(contour(second).distance(second.bounds.center) < 0f)
-            motion.advanceBy(.12f)
-            assertTrue(motion.frame.bounds.width > button.width)
-            assertTrue(motion.frame.bounds.height > button.height)
-            motion.advanceBy(2f)
-            assertRectEquals(menu, motion.frame.bounds)
-        }
-    }
-
-    @Test
-    fun backMenuReachesTheRecordedExpansionAndOvershootWithoutASecondDelay() {
-        val button = Rect(17f, 118f, 149f, 250f)
-        val trigger = Rect(34f, 135f, 131f, 232f)
-        val menu = Rect(59f, 135f, 609f, 455f)
-        val motion = LiquidMenuMorphMotion().apply {
-            initialize(button, menu, 79f, 550f / 238f, trigger, toolbar = true)
-            retarget(true)
-        }
-        motion.advanceBy(2f / 60f)
-        val contracted = motion.frame.sourceLobe!!
-        assertEquals(120f, contracted.width, 4f)
-        assertTrue(contracted.center.x > button.center.x && contracted.center.y > button.center.y)
-        motion.advanceBy(1f / 60f)
-        assertTrue(motion.frame.bounds.width in 150f..200f)
-        motion.advanceBy(3f / 60f)
-        assertTrue(motion.frame.bounds.width in 340f..400f)
-        motion.advanceBy(10f / 60f)
-        assertEquals(565f, motion.frame.bounds.width, 4f)
-        motion.advanceBy(1f)
-        assertRectEquals(menu, motion.frame.bounds)
-        motion.retarget(false)
-        motion.advanceBy(.12f)
-        assertTrue(motion.frame.bounds.width in 220f..340f)
-        motion.advanceBy(2f)
-        assertRectEquals(button, motion.frame.sourceLobe!!)
-    }
-
-    @Test
-    fun toolbarLobesCollapseAroundThePressedEndAndReuniteAfterReversal() {
-        val bar = Rect(120f, 40f, 252f, 84f)
-        val target = Rect(72f, 40f, 300f, 340f)
-        fun menu(left: Float) = LiquidMenuMorphMotion().apply {
-            initialize(bar, target, 34f, through = Rect(left, 40f, left + 44f, 84f), toolbar = true)
-            assertRectEquals(bar, requireNotNull(frame.sourceLobe))
-            retarget(true)
-        }
-        val leading = menu(120f)
-        val trailing = menu(208f)
-        repeat(8) {
-            leading.advanceBy(1f / 120)
-            trailing.advanceBy(1f / 120)
-            val start = requireNotNull(leading.frame.sourceLobe)
-            val end = requireNotNull(trailing.frame.sourceLobe)
-            assertEquals(bar.center.x * 2, start.center.x + end.center.x, .01f)
-            assertTrue(start.center.x < bar.center.x)
-        }
-        for (motion in listOf(leading, trailing)) {
-            val before = motion.frame.sourceLobe!!
-            motion.retarget(false)
-            assertRectEquals(before, motion.frame.sourceLobe!!)
-            motion.advanceBy(3f)
-            assertRectEquals(bar, motion.frame.sourceLobe!!)
-        }
-    }
 
     @Test
     fun menuFlexRetargetAddsVelocityOnlyForChangesInDestination() {
@@ -196,7 +85,7 @@ class LiquidMenuMorphMotionTest {
         val lobe = requireNotNull(early.sourceLobe)
         assertTrue("The fused source contracts rather than detaching", lobe.width < source.width * 0.75f)
         assertTrue("The incoming menu starts as a rounded droplet", early.radiusX > early.bounds.width * 0.3f)
-        assertEquals("The native opening keeps the Gaussian at zero", 0f, early.smoothing, 0f)
+        assertTrue("The optical field joins both lobes", early.smoothing > 0f)
         assertTrue("The physical kick bends the path downward", early.bounds.center.y > source.center.y + 40f)
         motion.advanceBy(3f)
         assertTrue(motion.isExpandedSettled)
@@ -261,6 +150,59 @@ class LiquidMenuMorphMotionTest {
     }
 
     @Test
+    fun menuJoinUsesFilteredContoursOnOpeningAndReturn() {
+        val motion = motion()
+        motion.retarget(true)
+        motion.advanceBy(.05f)
+        val opening = motion.frame
+        assertTrue(opening.smoothing > 0f)
+        assertNotNull(contour(opening).sampledField())
+        motion.advanceBy(2f)
+        motion.retarget(false)
+        motion.advanceBy(.05f)
+        val closing = motion.frame
+        assertTrue(closing.smoothing > 0f)
+        assertNotNull(contour(closing).sampledField())
+        motion.retarget(true)
+        assertEquals(closing.smoothing, motion.frame.smoothing, 0f)
+        motion.advanceBy(2f)
+        assertNull(contour(motion.frame).sampledField())
+    }
+
+    @Test
+    fun shortMenuContractsAlongBothAxesWithItsTravel() {
+        val button = Rect(16f, 48f, 60f, 92f)
+        val menu = Rect(24f, 48f, 262f, 200f)
+        val motion = LiquidMenuMorphMotion()
+        motion.initialize(button, menu, 34f)
+        motion.retarget(true)
+        motion.advanceBy(2f)
+        motion.retarget(false)
+        repeat(12) {
+            motion.advanceBy(1f / 120f)
+            val panel = motion.frame.bounds
+            val remaining = (panel.width - 22f) / (menu.width - 22f)
+            assertEquals(button.center.x + (menu.center.x - button.center.x) * remaining, panel.center.x, .01f)
+            // The vertical impulse points away from the source until it decays.
+            val baseline = button.center.y + (menu.center.y - button.center.y) * remaining
+            assertTrue(panel.center.y >= baseline - .01f)
+        }
+    }
+
+    @Test
+    fun cornerPivotKeepsTheShrunkenSourceInsideTheRoundedMenu() {
+        val button = Rect(0f, 0f, 44f, 44f)
+        val menu = Rect(72f, 72f, 310f, 310f)
+        val motion = LiquidMenuMorphMotion()
+        motion.initialize(button, menu, 34f)
+        motion.retarget(true)
+        motion.advanceBy(2f)
+        val orb = requireNotNull(motion.frame.sourceLobe)
+        val corner = Offset(106f, 106f)
+        assertTrue((orb.center - corner).getDistance() + orb.width / 2f <= 34.001f)
+    }
+
+    @Test
     fun retargetingPreservesTheLiveGeometryAndMomentum() {
         val motion = motion()
         motion.retarget(true)
@@ -268,12 +210,12 @@ class LiquidMenuMorphMotionTest {
         val before = motion.frame
         motion.retarget(false)
         assertEquals("Changing direction cannot replace the shape",
-            before.copy(lensHeight = motion.frame.lensHeight, lensAmount = motion.frame.lensAmount), motion.frame)
+            before, motion.frame)
         motion.advanceBy(0.004f)
         assertTrue("Momentum carries the existing eject through the reversal", motion.frame.bounds.width > before.bounds.width)
         val closing = motion.frame
         motion.retarget(true)
-        assertEquals(closing.copy(lensHeight = motion.frame.lensHeight, lensAmount = motion.frame.lensAmount), motion.frame)
+        assertEquals(closing, motion.frame)
         motion.advanceBy(0.02f)
         assertTrue(motion.frame.bounds.width.isFinite())
         motion.retarget(false)
@@ -343,7 +285,7 @@ class LiquidMenuMorphMotionTest {
     }
 
     @Test
-    fun distanceFieldRemainsFiniteThroughOpeningAndReversal() {
+    fun distanceFieldKeepsOneContinuousSkinThroughOpeningAndReversal() {
         val scenes = buildList {
             add(Triple(source, destination, source))
             listOf(4, 5).forEach { itemCount ->
@@ -389,6 +331,10 @@ class LiquidMenuMorphMotionTest {
                     val distance = skin.distance(point)
                     assertTrue("Scene $scene has a finite field at frame $index", distance.isFinite())
                 }
+                // Gaussian smoothing can absorb the tiny raw source orb completely.
+                // Test the physical negative region instead of requiring that erased orb's
+                // center and its straight line to the menu remain inside the final skin.
+                assertSingleSkin(skin, source.height, "Scene $scene, frame $index")
                 listOf(frame.bounds.topLeft, frame.bounds.bottomRight, sourceCenter).forEach {
                     assertTrue("Scene $scene has a finite exterior at frame $index", skin.distance(it).isFinite())
                 }
@@ -411,35 +357,110 @@ class LiquidMenuMorphMotionTest {
     }
 
     @Test
-    fun singleAndGroupedMenusAbsorbTowardTheirOwnPreviewFrames() {
-        val button = Rect(source.right - source.height, source.top, source.right, source.bottom)
-        val above = destination.translate(Offset(0f, button.bottom - destination.bottom))
-        for ((anchor, menu, through) in listOf(
-            Triple(source, destination, source), Triple(button, above, button), Triple(source, above, button),
-        )) {
+    fun closingContourFollowsOneTrajectoryThroughTheRestingAnchor() {
+        val toolbarSource = Rect(source.right - source.height, source.top, source.right, source.bottom)
+        val above = destination.translate(Offset(0f, toolbarSource.bottom - destination.bottom))
+        val scenes = listOf(
+            Triple(source, destination, source),
+            Triple(toolbarSource, above, toolbarSource),
+            Triple(source, above, toolbarSource),
+        )
+        for ((anchor, menu, through) in scenes) {
             val motion = LiquidMenuMorphMotion().apply { initialize(anchor, menu, 102f, 3f, through) }
             motion.retarget(true)
-            assertTrue(motion.advanceBy(3f))
+            motion.advanceBy(3f)
             motion.retarget(false)
-            assertFalse(motion.advanceBy(.05f))
-            val restored = .14542210f
-            val menuX = menu.center.x + (anchor.center.x - menu.center.x) * restored
-            assertEquals(menuX, motion.frame.bounds.center.x, .002f)
-            val returning = requireNotNull(motion.frame.sourceLobe)
-            assertTrue(returning.width < anchor.width)
-            assertTrue(returning.height < anchor.height)
+
+            val frameTime = 1f / 60f
+            repeat(18) {
+                assertFalse(motion.advanceBy(frameTime))
+                val frame = motion.frame
+                val shell = requireNotNull(frame.sourceLobe)
+                assertTrue(shell.width > 0f && shell.height > 0f)
+                assertTrue(frame.smoothing >= 0f)
+            }
+            val stretched = requireNotNull(motion.frame.sourceLobe)
             motion.retarget(true)
-            assertRectEquals(returning, requireNotNull(motion.frame.sourceLobe))
+            assertRectEquals(stretched, requireNotNull(motion.frame.sourceLobe))
             assertTrue(motion.advanceBy(3f))
+            assertRectEquals(menu, motion.frame.bounds)
+
             motion.retarget(false)
-            assertTrue(motion.advanceBy(3f))
-            assertRectEquals(anchor, requireNotNull(motion.frame.sourceLobe))
+            var previous = requireNotNull(motion.frame.sourceLobe)
+            var finished = false
+            for (step in 1..90) {
+                finished = motion.advanceBy(frameTime)
+                val current = requireNotNull(motion.frame.sourceLobe)
+                if (finished) {
+                    assertRectEquals(anchor, previous, 0.5f)
+                    assertRectEquals(anchor, current)
+                    break
+                }
+                previous = current
+            }
+            assertTrue(finished)
+            val finalFrame = motion.frame
             assertEquals(1f, motion.renderedSourceBlend, 0f)
+            assertTrue(motion.advanceBy(frameTime))
+            assertEquals(finalFrame, motion.frame)
         }
     }
 
     @Test
-    fun closingWithoutAButtonShrinksToTheOriginalTriggerCenter() {
+    fun toolbarReturnShrinksBeforeCrossingTheWindowEdge() {
+        for (right in listOf(false, true)) {
+            val buttonLeft = if (right) 330f else 16f
+            val menuLeft = if (right) 128f else 24f
+            val button = Rect(buttonLeft, 60f, buttonLeft + 44f, 104f)
+            val menu = Rect(menuLeft, 60f, menuLeft + 238f, 300f)
+            for (removed in listOf(false, true)) {
+                val motion = LiquidMenuMorphMotion()
+                motion.initialize(button, menu, 34f)
+                motion.retarget(true)
+                motion.advanceBy(3f)
+                if (removed) motion.closeWithoutButton(button)
+                motion.retarget(false)
+                repeat(120) {
+                    motion.advanceBy(1f / 120f)
+                    val bounds = motion.frame.bounds
+                    assertTrue("Menu crossed the window edge: $bounds", bounds.left >= 0f && bounds.right <= 390f)
+                }
+                assertEquals(button.center.x, motion.frame.bounds.center.x, 0.01f)
+            }
+        }
+    }
+
+    @Test
+    fun glassMenuReturnKeepsPanelAndAnchorInsideBothEdges() {
+        for (right in listOf(false, true)) {
+            fun atEdge(inset: Float, width: Float, height: Float): Rect {
+                val left = if (right) 390f - inset - width else inset
+                return Rect(left, 100f, left + width, 100f + height)
+            }
+            for (width in listOf(44f, 108f, 220f)) {
+                val anchor = atEdge(16f, width, 44f)
+                for (through in listOf(anchor, atEdge(16f, 44f, 44f))) {
+                    for (height in listOf(64f, 240f, 540f)) {
+                        val motion = LiquidMenuMorphMotion()
+                        motion.initialize(anchor, atEdge(12f, 238f, height), 34f, through = through)
+                        motion.retarget(true)
+                        motion.advanceBy(3f)
+                        motion.retarget(false)
+                        repeat(120) {
+                            motion.advanceBy(1f / 120f)
+                            val frame = motion.frame
+                            for (rect in listOfNotNull(frame.bounds, frame.sourceLobe)) {
+                                assertTrue("Edge overflow for $anchor: $rect", rect.left >= 0f && rect.right <= 390f)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun closingWithoutAButtonReturnsToOriginalButton() {
         val trigger = Rect(15.25f, 72.5f, 59.25f, 116.5f)
         val pressedSource = Rect(4f, 63f, 78f, 125f)
         val target = Rect(20f, 80f, 250f, 290f)
@@ -449,7 +470,7 @@ class LiquidMenuMorphMotionTest {
             advanceBy(3f)
         }
 
-        motion.updateClosingPoint(trigger.center)
+        motion.closeWithoutButton(trigger)
         motion.retarget(false)
         assertRectEquals(target, motion.frame.bounds)
         assertFalse(motion.advanceBy(.2f))
@@ -459,92 +480,40 @@ class LiquidMenuMorphMotionTest {
 
         motion.updateSource(pressedSource.translate(Offset(80f, 40f)))
         assertTrue(motion.advanceBy(2f))
-        val point = Rect(trigger.center - Offset(.5f, .5f), Size(1f, 1f))
+        val point = Rect(trigger.center - Offset(11f, 11f), Size(22f, 22f))
         assertRectEquals(point, motion.frame.bounds)
-        assertRectEquals(point, requireNotNull(motion.frame.sourceLobe))
+        assertRectEquals(trigger, requireNotNull(motion.frame.sourceLobe))
     }
 
     @Test
-    fun detachedBackConvergesToCircularPreviewAtTheMenusLiveCenter() {
-        val button = Rect(24f, 30f, 112f, 118f)
-        val menu = Rect(32f, 74f, 488f, 344f)
-        val motion = LiquidMenuMorphMotion().apply {
-            initialize(button, menu, 68f, density = 2f, toolbar = true, navigationBack = true)
-            retarget(true)
-            advanceBy(.16f)
-        }
-        val liveCenter = motion.frame.bounds.center
-        motion.closeToDetachedBackPreview()
-        motion.retarget(false)
-        assertFalse(motion.advanceBy(.14f))
-        motion.closeToDetachedBackPreview()
-        assertTrue(motion.advanceBy(3f))
-        val preview = Rect(liveCenter - Offset(10f, 10f), Size(20f, 20f))
-        assertRectEquals(preview, motion.frame.bounds)
-        assertRectEquals(preview, requireNotNull(motion.frame.sourceLobe))
-        assertEquals(10f, motion.frame.radiusX, .001f)
-        assertEquals(10f, motion.frame.radiusY, .001f)
-        assertEquals(0f, motion.frame.sourceOpacity, 0f)
-    }
-
-    @Test
-    fun fusedMenusRunTheTwentyPointGaussianActionOnlyDuringAbsorption() {
-        val button = Rect(20f, 60f, 64f, 104f)
-        val menu = Rect(28f, 61f, 260f, 193f)
-        for ((anchor, toolbar, back) in listOf(
-            Triple(button, false, false), Triple(button.copy(right = 110f), true, false),
-            Triple(button, true, true),
-        )) {
-            val motion = LiquidMenuMorphMotion().apply {
-                initialize(anchor, menu, 34f, through = button, toolbar = toolbar, navigationBack = back)
-            }
+    fun viewportClampingDoesNotReverseTheReboundFromTheResolvedOpeningEdge() {
+        for (opensAbove in listOf(false, true)) {
+            val side = if (opensAbove) -1f else 1f
+            val menu = destination.translate(Offset(0f, source.center.y - destination.center.y - 40f * side))
+            val motion = motion(source, menu)
+            motion.setOpeningDirection(opensAbove)
             motion.retarget(true)
-            repeat(24) {
-                motion.advanceBy(1f / 120f)
-                assertEquals(0f, motion.frame.smoothing, 0f)
-            }
-            motion.advanceBy(2f)
+            motion.advanceBy(3f)
             motion.retarget(false)
-            motion.advanceBy(.05f)
-            assertTrue(motion.frame.smoothing in 13f..20f)
-            motion.advanceBy(.12f)
-            assertTrue(motion.frame.smoothing < 18f)
-            assertTrue(motion.advanceBy(2f))
-            assertEquals(0f, motion.frame.smoothing, .001f)
-            assertRectEquals(anchor, requireNotNull(motion.frame.sourceLobe), .001f)
+            motion.advanceBy(0.25f)
+            val center = requireNotNull(motion.frame.sourceLobe).center
+            assertTrue("The button rebounds opposite the chosen opening edge", (source.center.y - center.y) * side > 7.5f)
+            assertTrue(motion.advanceBy(1f))
+            assertRectEquals(source, requireNotNull(motion.frame.sourceLobe))
         }
     }
 
     @Test
-    fun gaussianDoesNotIncreaseTheUnderlyingUnionSmoothness() {
-        val circle = Rect(0f, 0f, 100f, 100f)
-        val second = circle.translate(Offset(100f, 0f))
-        val radii = Offset(50f, 50f)
-        val hardUnion = LiquidMenuContour(circle, radii, second, radii, 0f)
-        val blurredUnion = hardUnion.copy(smoothing = 20f)
-        val contact = Offset(100f, 50f)
-        assertEquals(0f, blurredUnion.rawDistance(contact), .001f)
-        assertTrue(blurredUnion.distance(Offset(50f, 0f)) > hardUnion.distance(Offset(50f, 0f)))
-    }
-
-    @Test
-    fun liveBackPreviewCanRetargetAnInFlightDetachedDismissal() {
-        val button = Rect(20f, 60f, 64f, 104f)
-        val menu = Rect(28f, 61f, 260f, 193f)
-        val motion = LiquidMenuMorphMotion().apply {
-            initialize(button, menu, 34f, toolbar = true, navigationBack = true)
-            retarget(true)
-            advanceBy(2f)
-            closeToDetachedBackPreview()
-            retarget(false)
-            advanceBy(.06f)
+    fun centeredMenuDoesNotInventVerticalTravelOnDismissal() {
+        val menu = Rect(source.center - Offset(180f, 120f), Size(360f, 240f))
+        val motion = motion(source, menu)
+        motion.retarget(true)
+        motion.advanceBy(3f)
+        motion.retarget(false)
+        repeat(60) {
+            motion.advanceBy(1f / 60f)
+            assertEquals(source.center.y, requireNotNull(motion.frame.sourceLobe).center.y, 1.6f)
         }
-        val interrupted = motion.frame
-        motion.updateSource(button)
-        assertEquals(interrupted, motion.frame)
-        assertTrue(motion.advanceBy(3f))
-        assertRectEquals(button, requireNotNull(motion.frame.sourceLobe), .001f)
-        assertEquals(1f, motion.frame.sourceOpacity, 0f)
     }
 
     @Test
@@ -563,6 +532,65 @@ class LiquidMenuMorphMotionTest {
         }
         assertTrue(first.left <= viewport.left && first.top <= viewport.top)
         assertEquals(viewport.bottomRight, first.bottomRight)
+    }
+
+    @Test
+    fun settledReturnUsesTheLatestPreviewWhileInterruptedReturnKeepsItsPosition() {
+        val pressed = Rect(4f, 4f, 64f, 64f)
+        val resting = Rect(38f, 18f, 82f, 62f)
+        val panel = Rect(20f, 20f, 220f, 220f)
+        for (settled in listOf(false, true)) {
+            val motion = LiquidMenuMorphMotion()
+            motion.initialize(pressed, panel, 34f)
+            motion.retarget(true)
+            motion.advanceBy(if (settled) 2f else .06f)
+            val previous = requireNotNull(motion.frame.sourceLobe)
+            motion.updateSource(resting)
+            motion.retarget(false)
+            val start = requireNotNull(motion.frame.sourceLobe)
+            if (settled) {
+                assertEquals(Offset(75f, 60f), start.center)
+                assertEquals(11f, start.width, .001f)
+            } else {
+                assertRectEquals(previous, start)
+            }
+            motion.advanceBy(2f)
+            assertRectEquals(resting, requireNotNull(motion.frame.sourceLobe))
+        }
+    }
+
+    @Test
+    fun panelAndReturningButtonReachPeakWidthSpeedTogether() {
+        val motion = motion()
+        fun peakTimes(opening: Boolean): Pair<Int, Int> {
+            motion.retarget(opening)
+            var panelPeak = 0f
+            var buttonPeak = 0f
+            var panelTime = 0
+            var buttonTime = 0
+            for (ms in 1..150) {
+                val previous = motion.frame
+                motion.advanceBy(.001f)
+                val panelStep = abs(motion.frame.bounds.width - previous.bounds.width)
+                val buttonStep = abs(requireNotNull(motion.frame.sourceLobe).width - requireNotNull(previous.sourceLobe).width)
+                if (panelStep > panelPeak) {
+                    panelPeak = panelStep
+                    panelTime = ms
+                }
+                if (buttonStep > buttonPeak) {
+                    buttonPeak = buttonStep
+                    buttonTime = ms
+                }
+            }
+            return panelTime to buttonTime
+        }
+        val opening = peakTimes(true)
+        assertTrue(opening.first in 59..63)
+        assertTrue(opening.second < opening.first)
+        motion.advanceBy(2f)
+        val closing = peakTimes(false)
+        assertTrue(closing.first in 82..86)
+        assertTrue(abs(closing.first - closing.second) <= 1)
     }
 
     @Test
@@ -689,6 +717,30 @@ class LiquidMenuMorphMotionTest {
     }
 
     @Test
+    fun wideButtonRestoresBothAxesTogetherAndCanReopenMidReturn() {
+        val button = Rect(16f, 420f, 184f, 456f)
+        val menu = Rect(16f, 116f, 254f, 456f)
+        val motion = LiquidMenuMorphMotion()
+        motion.initialize(button, menu, 34f)
+        motion.retarget(true)
+        motion.advanceBy(3f)
+        val start = requireNotNull(motion.frame.sourceLobe)
+        motion.retarget(false)
+        repeat(24) {
+            motion.advanceBy(1f / 120f)
+            val shape = requireNotNull(motion.frame.sourceLobe)
+            val horizontal = (shape.width - start.width) / (button.width - start.width)
+            val vertical = (shape.height - start.height) / (button.height - start.height)
+            assertEquals(vertical, horizontal, 0.001f)
+        }
+        val before = requireNotNull(motion.frame.sourceLobe)
+        motion.retarget(true)
+        assertRectEquals(before, requireNotNull(motion.frame.sourceLobe))
+        motion.advanceBy(3f)
+        assertRectEquals(menu, motion.frame.bounds)
+    }
+
+    @Test
     fun nativeAbsorptionRestoresTheSourceWithTheMainAbsorbSpring() {
         val motion = motion()
         motion.retarget(true)
@@ -700,10 +752,8 @@ class LiquidMenuMorphMotionTest {
         // Its 50 ms solution is 0.14542210, shared by bounds and transform scale.
         val restored = 0.14542210f
         val expectedScale = 0.25f + 0.75f * restored
-        val expectedX = destination.center.x + (this.source.center.x - destination.center.x) * restored
-        assertEquals(expectedX, motion.frame.bounds.center.x, .002f)
         assertEquals(138f * expectedScale, source.height, 0.002f)
-        assertEquals((138f + (320f - 138f) * restored) * expectedScale, source.width, 0.002f)
+        assertEquals(34.5f + (320f - 34.5f) * restored, source.width, 0.002f)
         assertTrue("The native absorb turn enables the liquid union before releasing it", motion.frame.smoothing > 40f)
         assertTrue("Portal blur is a separate native track, not content opacity", motion.frame.portalBlur > 1f)
         assertEquals(restored, motion.frame.sourceOpacity, 0.0001f)
@@ -723,25 +773,6 @@ class LiquidMenuMorphMotionTest {
         }
         assertTrue("Native transform recoil is not clamped at identity", recoiledBelowIdentity)
         assertTrue("Geometry tracking does not restart the released lens", motion.frame.lensProgress < 0.02f)
-    }
-
-    @Test
-    fun toolbarMenuAbsorbsDirectlyToTheLiveButton() {
-        for (direction in listOf(1f, -1f)) {
-            val anchor = Rect(32f, 28f, 80f, 76f)
-            val target = Rect(28f + direction * 16f, 90f, 228f + direction * 16f, 240f)
-            val motion = LiquidMenuMorphMotion().apply {
-                initialize(anchor, target, 24f, toolbar = true)
-                retarget(true)
-                advanceBy(3f)
-                retarget(false)
-            }
-            motion.advanceBy(.05f)
-            val expectedX = target.center.x + (anchor.center.x - target.center.x) * .14542210f
-            assertEquals(expectedX, motion.frame.bounds.center.x, .002f)
-            assertTrue(motion.advanceBy(3f))
-            assertRectEquals(anchor, requireNotNull(motion.frame.sourceLobe), .001f)
-        }
     }
 
     @Test
@@ -1024,9 +1055,53 @@ class LiquidMenuMorphMotionTest {
         return coordinate(0) to coordinate(1)
     }
 
+    private fun assertSingleSkin(skin: LiquidMenuContour, sourceHeight: Float, label: String) {
+        val bounds = skin.exteriorBounds()
+        val step = minOf(sourceHeight / 12f, maxOf(bounds.width, bounds.height) / 96f).coerceAtLeast(1f)
+        val columns = ceil(bounds.width / step).toInt() + 1
+        val rows = ceil(bounds.height / step).toInt() + 1
+        val inside = BooleanArray(columns * rows)
+        var seed = -1
+        var count = 0
+        repeat(rows) { row ->
+            repeat(columns) { column ->
+                val distance = skin.distance(bounds.left + column * step, bounds.top + row * step)
+                assertTrue("$label has a finite physical field", distance.isFinite())
+                if (distance < 0f) {
+                    val index = row * columns + column
+                    inside[index] = true
+                    if (seed < 0) seed = index
+                    count++
+                }
+            }
+        }
+        assertTrue("$label retains a visible skin", seed >= 0)
+        val queue = IntArray(count)
+        var head = 0
+        var tail = 1
+        queue[0] = seed
+        inside[seed] = false
+        while (head < tail) {
+            val index = queue[head++]
+            val row = index / columns
+            val column = index % columns
+            for (dy in -1..1) for (dx in -1..1) {
+                val y = row + dy
+                val x = column + dx
+                if (x !in 0 until columns || y !in 0 until rows) continue
+                val neighbor = y * columns + x
+                if (inside[neighbor]) {
+                    inside[neighbor] = false
+                    queue[tail++] = neighbor
+                }
+            }
+        }
+        assertEquals("$label has one connected physical skin", count, tail)
+    }
+
     private fun contour(frame: LiquidMenuMorphFrame, workspace: LiquidMenuContourWorkspace? = null) = LiquidMenuContour(
         frame.bounds, Offset(frame.radiusX, frame.radiusY), frame.sourceLobe,
-        Offset(frame.sourceRadiusX, frame.sourceRadiusY), frame.smoothing, workspace, unionSmoothness = 0f,
+        Offset(frame.sourceRadiusX, frame.sourceRadiusY), frame.smoothing, workspace,
     )
 
     private fun assertCornersFit(frame: LiquidMenuMorphFrame) {

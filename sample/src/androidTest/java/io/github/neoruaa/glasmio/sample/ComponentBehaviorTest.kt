@@ -2572,7 +2572,9 @@ class ComponentBehaviorTest {
         var open by mutableStateOf(false)
         var selected = 0
         val items = listOf(
-            GlasmioCascadingMenuItem("Sort By", children = listOf(GlasmioCascadingMenuItem("Name"))),
+            GlasmioCascadingMenuItem("Sort By", children = listOf(
+                GlasmioCascadingMenuItem("Name", children = listOf(GlasmioCascadingMenuItem("Ascending"))),
+            )),
             GlasmioCascadingMenuItem("Favorite", onClick = { selected++ }),
         )
         content {
@@ -2620,6 +2622,15 @@ class ComponentBehaviorTest {
             button.performTouchInput { up() }
         }
         rule.waitUntil(5_000) { !open }
+        rule.runOnIdle { assertEquals(1, selected) }
+
+        button.performClick()
+        heading.performClick()
+        child.performClick()
+        rule.onNodeWithText("Ascending").assertIsDisplayed()
+        rule.onNode(androidx.compose.ui.test.isPopup()).performTouchInput { click(Offset(2f, 2f)) }
+        rule.waitUntil(5_000) { !open }
+        heading.assertDoesNotExist()
         rule.runOnIdle { assertEquals(1, selected) }
     }
 

@@ -46,7 +46,7 @@ fun <T : Any> GlasmioNavigationBackMenu(
     val currentStack by rememberUpdatedState(backStack)
     val updateStack by rememberUpdatedState(onBackStackChange)
     val activeEntry = backStack.lastOrNull()
-    val anchor = rememberGlasmioMenuAnchorState().also { it.markNavigationBackPreview() }
+    val anchor = rememberGlasmioMenuAnchorState()
     var menu by remember { mutableStateOf<Pair<T, List<T>>?>(null) }
     var expanded by remember { mutableStateOf(false) }
 
@@ -102,7 +102,7 @@ fun <T : Any> GlasmioNavigationBackMenu(
                             val parentIndex = stack.indexOf(parent)
                             if (expanded && stack.lastOrNull() == entry && parentIndex in 0 until stack.lastIndex) {
                                 // Keep the menu session mounted as the destination takes over the header.
-                                if (parentIndex == 0) anchor.markNavigationBackSourceRemoved()
+                                if (parentIndex == 0) anchor.closeToOriginalCenter()
                                 close()
                                 updateStack(stack.take(parentIndex + 1))
                             }

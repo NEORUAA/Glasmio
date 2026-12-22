@@ -1396,7 +1396,7 @@ private fun nativeMorphShadowField(shape: Shape): NativeGlassFilterField? {
         shader.setFloatUniform("secondaryCenter", secondary.center.x, secondary.center.y)
         shader.setFloatUniform("secondaryHalfSize", secondary.width * .5f, secondary.height * .5f)
         shader.setFloatUniform("secondaryRadii", contour.outgoingRadii.x, contour.outgoingRadii.y)
-        shader.setFloatUniform("smoothing", contour.unionSmoothness)
+        shader.setFloatUniform("smoothing", contour.smoothing)
         // Exterior shadows need an unbounded distance field beyond the skin's sampled band.
         bindLiquidMenuField(shader, null)
     }
