@@ -3897,12 +3897,22 @@ class SampleNavigationBehaviorTest {
             rule.runOnIdle {
                 assertEquals(.37f, DemoPreferences.load(context, systemDark = false).glassDiffusion, .001f)
             }
-            rule.onNode(slider).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(.51f)) }
+            rule.onNode(slider).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(DefaultGlassDiffusion)) }
             rule.runOnIdle {
                 assertEquals(DefaultGlassDiffusion, DemoPreferences.load(context, systemDark = false).glassDiffusion, .001f)
             }
             val control = rule.onNode(slider)
             val initialTop = control.fetchSemanticsNode().boundsInRoot.top
+            control.performTouchInput {
+                down(center)
+                moveTo(Offset(width * .7f, centerY))
+                moveTo(Offset(width * .3f, centerY))
+                cancel()
+            }
+            rule.runOnIdle {
+                assertEquals(DefaultGlassDiffusion, DemoPreferences.load(context, systemDark = false).glassDiffusion, .001f)
+            }
+            assertEquals(DefaultGlassDiffusion, control.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, .001f)
             control.performTouchInput {
                 down(center)
                 moveTo(Offset(width * .67f, centerY))
@@ -3929,9 +3939,13 @@ class SampleNavigationBehaviorTest {
                 assertTrue(DemoPreferences.load(context, systemDark = false).glassDiffusion > .8f)
             }
             assertEquals(initialTop, control.fetchSemanticsNode().boundsInRoot.top, 1f)
-            rule.onNodeWithContentDescription("Tinted").performClick()
+            val saved = rule.runOnIdle { DemoPreferences.load(context, systemDark = false).glassDiffusion }
+            control.performTouchInput {
+                click(Offset(26.dp.toPx(), centerY))
+                click(Offset(width - 26.dp.toPx(), centerY))
+            }
             rule.runOnIdle {
-                assertEquals(1f, DemoPreferences.load(context, systemDark = false).glassDiffusion, .001f)
+                assertEquals(saved, DemoPreferences.load(context, systemDark = false).glassDiffusion, .001f)
             }
         } finally {
             initial.save(context)
