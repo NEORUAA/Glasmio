@@ -191,6 +191,8 @@ class ControlGestureOwnershipTest {
     )
 
     @Test fun sliderDistinguishesDragTapAndPageSwipe() {
+        // Start the shared quarter-width drag on the thumb, not the bare track.
+        value = .25f
         show { GlasmioSlider(value, ::changeValue, it.width(280.dp), onValueChangeFinished = { commits++ }) }
         exerciseControl(
             tapCommits = false,
