@@ -97,6 +97,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import io.github.neoruaa.glasmio.glass.LocalControlLensBackdrop
 import io.github.neoruaa.glasmio.glass.render.Backdrop
@@ -454,6 +455,21 @@ fun GlasmioBottomSheet(
         }
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SyncOverlayWindowDynamicRange(hostView = hostView, dialogWindow = window)
+        // Let a fresh gesture reach the host while the dismissal spring settles.
+        val finishingDismissal by remember(sheetState) {
+            derivedStateOf {
+                shown && sheetState.targetValue == GlasmioSheetValue.Hidden &&
+                    !sheetState.isDragging && sheetState.presentationProgress <= 0.05f
+            }
+        }
+        if (finishingDismissal && window != null) {
+            DisposableEffect(window) {
+                val flags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                val added = flags and window.attributes.flags.inv()
+                window.addFlags(added)
+                onDispose { window.clearFlags(added) }
+            }
+        }
         DisposableEffect(window, colors.isDark) {
             window?.apply {
                 setWindowAnimations(0)

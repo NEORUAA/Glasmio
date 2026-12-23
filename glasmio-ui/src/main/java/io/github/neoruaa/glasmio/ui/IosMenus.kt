@@ -1116,14 +1116,10 @@ fun GlasmioMenu(
             }
             val currentOnExpandedChange by rememberUpdatedState(onExpandedChange)
             val dismissPopup = remember { { currentOnExpandedChange(false) } }
-            val popupProperties = remember(expanded) {
-                PopupProperties(
-                    focusable = expanded,
-                    dismissOnBackPress = expanded,
-                    dismissOnClickOutside = expanded,
-                    clippingEnabled = false,
-                )
-            }
+            // A non-focusable full-screen popup still intercepts new touch streams.
+            val popupProperties = if (expanded) remember {
+                PopupProperties(focusable = true, clippingEnabled = false)
+            } else PassivePopupProperties
             StableMenuPopup(
                 popupPositionProvider = popupPositionProvider,
                 onDismissRequest = dismissPopup,

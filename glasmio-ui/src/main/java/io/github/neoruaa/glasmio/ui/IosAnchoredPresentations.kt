@@ -117,7 +117,7 @@ internal val PopoverPointerDepth = 9.dp
 internal val PopoverPointerInset = 16.dp
 private val PopoverVerticalPadding = 14.dp
 private val PopoverShadowSpace = 28.dp
-private val PassivePopupProperties = PopupProperties(
+internal val PassivePopupProperties = PopupProperties(
     flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
         WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
     dismissOnBackPress = false,
