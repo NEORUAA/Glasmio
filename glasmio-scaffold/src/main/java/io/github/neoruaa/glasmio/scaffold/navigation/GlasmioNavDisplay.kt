@@ -386,13 +386,21 @@ fun <T : Any> GlasmioNavDisplay(
     val currentOnBack by androidx.compose.runtime.rememberUpdatedState(onBack)
     val currentScene by androidx.compose.runtime.rememberUpdatedState(scene)
     var predictivePresentation by remember { mutableStateOf(false) }
+    val previousSceneKey = previousScene?.let(::AnimatedSceneKey)
+    val currentPreviousSceneKey by androidx.compose.runtime.rememberUpdatedState(previousSceneKey)
     val entryClock = remember { object { var durationNanos = 350_000_000L } }
-    fun currentPopProgress(): Float = when {
-        transitionState.currentState == previousScene && transitionState.targetState == currentScene ->
-            1f - iosNavigationPosition(transitionState.fraction, entryClock.durationNanos)
-        predictivePresentation && transitionState.currentState == currentScene -> transitionState.fraction
-        else -> 0f
-    }.coerceIn(0f, 1f)
+    fun currentPopProgress(): Float {
+        val currentKey = AnimatedSceneKey(currentScene)
+        val prevKey = currentPreviousSceneKey
+        return when {
+            prevKey != null && AnimatedSceneKey(transitionState.currentState) == prevKey &&
+                AnimatedSceneKey(transitionState.targetState) == currentKey ->
+                1f - iosNavigationPosition(transitionState.fraction, entryClock.durationNanos)
+            predictivePresentation && AnimatedSceneKey(transitionState.currentState) == currentKey ->
+                transitionState.fraction
+            else -> 0f
+        }.coerceIn(0f, 1f)
+    }
     val canSwipeBack = swipeBackEnabled && hasPreviousScene && onBack != null
     val currentCanSwipeBack by androidx.compose.runtime.rememberUpdatedState(canSwipeBack)
     val swipeModifier = Modifier.onGloballyPositioned { displayCoordinates[0] = it }.iosSwipeBack(
@@ -436,7 +444,10 @@ fun <T : Any> GlasmioNavDisplay(
         entryClock.durationNanos = transition.totalDurationNanos
     }
     if (inPredictiveBack) {
-        if (!predictivePresentation) interruptedPushPresentation = transition.currentState == previousScene
+        if (!predictivePresentation) {
+            interruptedPushPresentation = previousSceneKey != null &&
+                AnimatedSceneKey(transition.currentState) == previousSceneKey
+        }
         predictivePresentation = true
         localPredictive = swipe.tracking && navigationEventState.transitionState !is InProgress
         lastSwipeEdge = swipeEdge
@@ -449,7 +460,9 @@ fun <T : Any> GlasmioNavDisplay(
     // Preserve existing z-index for scenes already tracked in the current transition.
     // This prevents z-index from flipping during settle animations (e.g. after committing
     // a predictive back that interrupted a forward push).
-    val isInterruptingEntry = inPredictiveBack && transition.currentState == previousScene
+    val isInterruptingEntry = inPredictiveBack &&
+        previousSceneKey != null &&
+        AnimatedSceneKey(transition.currentState) == previousSceneKey
     val targetZIndex =
         when {
             initialKey == targetKey -> initialZIndex
@@ -479,9 +492,11 @@ fun <T : Any> GlasmioNavDisplay(
             iosNavigationPosition(transitionState.fraction, transition.totalDurationNanos)
         }
 
-    if (inPredictiveBack && previousScene != null) {
-        LaunchedEffect(previousScene) {
-            motion.begin(scene.entries.last().contentKey, previousScene.entries.last().contentKey,
+    if (inPredictiveBack && previousScene != null && previousSceneKey != null) {
+        LaunchedEffect(previousSceneKey) {
+            val targetPrevious = previousScene
+            val activeScene = scene
+            motion.begin(activeScene.entries.last().contentKey, targetPrevious.entries.last().contentKey,
                 GlasmioNavigationOperation.Pop, GlasmioNavigationPhase.Tracking)
             val initialProgress = if (swipe.tracking) swipe.startProgress else currentPopProgress()
             val following = LiquidMenuSpring(valueTolerance = 0.0001f, velocityTolerance = 0.001f).apply {
@@ -494,10 +509,12 @@ fun <T : Any> GlasmioNavDisplay(
                 } ?: if (swipe.tracking) swipe.progress to swipe.lastEventTimeMillis else null
             // Register the destination even at zero progress; an immediate Back commit
             // must still settle toward the previous scene rather than snap to it.
-            if (transition.currentState == previousScene) {
-                transitionState.seekTo(iosNavigationFraction(1f - initialProgress, entryClock.durationNanos), scene)
+            if (AnimatedSceneKey(transition.currentState) == previousSceneKey) {
+                val target = if (AnimatedSceneKey(transitionState.targetState) == sceneKey) transitionState.targetState else activeScene
+                transitionState.seekTo(iosNavigationFraction(1f - initialProgress, entryClock.durationNanos), target)
             } else {
-                transitionState.seekTo(following.value.coerceIn(0f, 1f), previousScene)
+                val target = if (sameSceneIdentity(transitionState.targetState, targetPrevious)) transitionState.targetState else targetPrevious
+                transitionState.seekTo(following.value.coerceIn(0f, 1f), target)
             }
             var previousFrame = withFrameNanos { it }
             var previousSample: Pair<Float, Long>? = null
@@ -521,17 +538,21 @@ fun <T : Any> GlasmioNavDisplay(
                 following.advance(((frame - previousFrame) / 1e9).toFloat())
                 previousFrame = frame
                 val progress = following.value.coerceIn(0f, 1f)
-                if (transition.currentState == previousScene) {
-                    transitionState.seekTo(iosNavigationFraction(1f - progress, entryClock.durationNanos), scene)
+                if (AnimatedSceneKey(transition.currentState) == previousSceneKey) {
+                    val target = if (AnimatedSceneKey(transitionState.targetState) == sceneKey) transitionState.targetState else activeScene
+                    transitionState.seekTo(iosNavigationFraction(1f - progress, entryClock.durationNanos), target)
                 } else {
-                    transitionState.seekTo(progress, previousScene)
+                    val target = if (sameSceneIdentity(transitionState.targetState, targetPrevious)) transitionState.targetState else targetPrevious
+                    transitionState.seekTo(progress, target)
                 }
                 sample = latestSample()
             }
         }
     } else {
-        LaunchedEffect(scene) {
-            val key = scene.entries.last().contentKey
+        LaunchedEffect(sceneKey) {
+            val targetScene = scene
+            val targetKey = sceneKey
+            val key = targetScene.entries.last().contentKey
             val gestureFrame = motion.frame.value
             val resolvesGesture = key == gestureFrame.fromEntryKey || key == gestureFrame.toEntryKey
             if (predictivePresentation && !resolvesGesture) {
@@ -550,17 +571,23 @@ fun <T : Any> GlasmioNavDisplay(
             val targetTransitionKey = AnimatedSceneKey(transitionState.targetState)
             val reversePush = reversesPush(currentTransitionKey, targetTransitionKey)
             val commitsPop = isPop && (!predictivePresentation || gestureFrame.toEntryKey == key)
-            val ownsClosingScene = commitsPop && (currentTransitionKey != sceneKey || targetTransitionKey != sceneKey)
+            val ownsClosingScene = commitsPop && (currentTransitionKey != targetKey || targetTransitionKey != targetKey)
             if (ownsClosingScene) {
-                closingScene = scene
+                closingScene = targetScene
             }
             try {
-                if (predictivePresentation || reversePush) {
+                val canSettleActive = (predictivePresentation || reversePush) &&
+                    (targetTransitionKey == targetKey || currentTransitionKey == targetKey)
+                if (!canSettleActive && predictivePresentation) {
+                    predictivePresentation = false
+                    interruptedPushPresentation = false
+                }
+                if (canSettleActive) {
                     // Settle on the active transform so the page keeps its position at the handoff.
                     val entryDuration = entryClock.durationNanos
                     val usesEntryTransform =
                         (reversePush || interruptedPushPresentation) && usesDefaultEntryMotion && entryDuration > 0L
-                    val finalFraction = if (targetTransitionKey == sceneKey) 1f else 0f
+                    val finalFraction = if (targetTransitionKey == targetKey) 1f else 0f
                     val velocity = if (localPredictive) swipe.releaseVelocity else motion.frame.value.gestureVelocity
                     val releaseVelocity = when {
                         !predictivePresentation -> 0f
@@ -587,6 +614,10 @@ fun <T : Any> GlasmioNavDisplay(
                             val frameTimeNanos = withFrameNanos { it }
                             val playTimeNanos = (frameTimeNanos - startTimeNanos).coerceAtLeast(0L)
                             val position = settling.getValueFromNanos(playTimeNanos)
+                            if (shouldStopCommittedSettle(commitsPop, finalFraction, position)) {
+                                transitionState.seekTo(finalFraction)
+                                break
+                            }
                             val fraction = if (usesEntryTransform) {
                                 iosNavigationFraction(position, entryDuration)
                             } else position.coerceIn(0f, 1f)
@@ -594,17 +625,30 @@ fun <T : Any> GlasmioNavDisplay(
                             if (settling.isFinishedFromNanos(playTimeNanos)) break
                         }
                     }
-                    transitionState.snapTo(scene)
-                } else if (transitionState.currentState != scene || transitionState.targetState != scene) {
-                    transitionState.animateTo(scene)
+                    transitionState.snapTo(
+                        resolveSnapTarget(
+                            targetScene = targetScene,
+                            currentState = transitionState.currentState,
+                            targetState = transitionState.targetState,
+                            finalFraction = finalFraction,
+                        ),
+                    )
+                } else if (
+                    AnimatedSceneKey(transitionState.currentState) != targetKey ||
+                    AnimatedSceneKey(transitionState.targetState) != targetKey
+                ) {
+                    transitionState.animateTo(targetScene)
                 }
-                if (transitionState.currentState == scene && transitionState.targetState == scene) {
+                if (
+                    AnimatedSceneKey(transitionState.currentState) == targetKey &&
+                    AnimatedSceneKey(transitionState.targetState) == targetKey
+                ) {
                     motion.finish(key)
                     predictivePresentation = false
                     interruptedPushPresentation = false
                 }
             } finally {
-                if (ownsClosingScene && closingScene === scene) closingScene = null
+                if (ownsClosingScene && closingScene === targetScene) closingScene = null
             }
         }
     }
@@ -642,12 +686,7 @@ fun <T : Any> GlasmioNavDisplay(
             val existing = retainedScenes[key]?.scene
             // Preserve an already-mounted retained tab Scene when rememberDecoratedNavEntries
             // only re-wrapped the same entry key; replacing the Scene forces a full tab recompose.
-            val sameIdentity = existing != null &&
-                existing.key == candidate.key &&
-                existing.entries.size == candidate.entries.size &&
-                existing.entries.indices.all { i ->
-                    existing.entries[i].contentKey == candidate.entries[i].contentKey
-                }
+            val sameIdentity = existing != null && sameSceneIdentity(existing, candidate)
             if (!sameIdentity) {
                 retainedScenes[key] = RetainedTabHolder(candidate)
             }
@@ -677,7 +716,7 @@ fun <T : Any> GlasmioNavDisplay(
             Box(Modifier.fillMaxSize()) {
                 val currentEntryKey = transition.currentState.entries.last().contentKey
                 val targetEntryKey = transition.targetState.entries.last().contentKey
-                val isSettled = transition.currentState == transition.targetState
+                val isSettled = AnimatedSceneKey(transition.currentState) == AnimatedSceneKey(transition.targetState)
                 val isTabTransition = (currentEntryKey in retainedTabKeys && targetEntryKey in retainedTabKeys) ||
                     motion.resolveOperation(currentEntryKey, targetEntryKey, isPop) == GlasmioNavigationOperation.Tab
                 retainedScenes.forEach { (tabKey, tabScene) ->
@@ -706,26 +745,31 @@ fun <T : Any> GlasmioNavDisplay(
                                     .zIndex(if (tabKey == targetEntryKey) 1f else 0f)
                                     .then(if (active) CancelTabGesturesOnDetach else UnplacedTab)
                                     .graphicsLayer {
-                                        if (!active) {
-                                            alpha = 0f
-                                            translationX = 0f
-                                        } else if (isTabTransition && !isSettled) {
-                                            // Outgoing tab stays opaque underneath to avoid a second full-screen
-                                            // FP16 offscreen layer; incoming tab fades cleanly 0 -> 1 on top.
-                                            alpha = if (tabKey == targetEntryKey && currentEntryKey in retainedTabKeys)
-                                                tabAlphaState.value else 1f
-                                            translationX = 0f
-                                        } else if (!isTabTransition && !isSettled) {
-                                            val physical = presentedProgress()
-                                            val sign = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) 1f else -1f
-                                            val offset = iosNavigationParallaxOffset(size.width.roundToInt(), density.density).toFloat()
-                                            translationX = if (tabKey == currentEntryKey) -offset * physical * sign
-                                                else -offset * (1f - physical) * sign
-                                            alpha = 1f
-                                        } else {
-                                            alpha = 1f
-                                            translationX = 0f
-                                        }
+                                        val liveCurrent = transition.currentState.entries.last().contentKey
+                                        val liveTarget = transition.targetState.entries.last().contentKey
+                                        val liveSettled = liveCurrent == liveTarget
+                                        val liveIsTabTransition = !liveSettled && (
+                                            (liveCurrent in retainedTabKeys && liveTarget in retainedTabKeys) ||
+                                                motion.resolveOperation(liveCurrent, liveTarget, isPopRef.isPop) == GlasmioNavigationOperation.Tab
+                                            )
+                                        val needsTabAlpha = liveIsTabTransition && tabKey == liveTarget && liveCurrent in retainedTabKeys
+                                        val needsParallax = !liveSettled && !liveIsTabTransition && (tabKey == liveTarget || tabKey == liveCurrent)
+                                        val visual = resolveRetainedTabVisualState(
+                                            tabKey = tabKey,
+                                            liveCurrentKey = liveCurrent,
+                                            liveTargetKey = liveTarget,
+                                            retainedTabKeys = retainedTabKeys,
+                                            isTabTransition = liveIsTabTransition,
+                                            tabAlpha = if (needsTabAlpha) tabAlphaState.value else 1f,
+                                            presentedProgress = if (needsParallax) presentedProgress() else 0f,
+                                            parallaxOffsetPx = if (needsParallax) {
+                                                iosNavigationParallaxOffset(size.width.roundToInt(), density.density).toFloat()
+                                            } else 0f,
+                                            layoutSign = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) 1f else -1f,
+                                            dimAmount = 0f,
+                                        )
+                                        alpha = visual.alpha
+                                        translationX = visual.translationX
                                     }
                                     // Once a new route is already queued behind a closing pop, swallow
                                     // further taps on the stale tab so impatient taps cannot stack phantom routes.
@@ -753,9 +797,27 @@ fun <T : Any> GlasmioNavDisplay(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .graphicsLayer {
-                                                val physical = presentedProgress()
-                                                alpha = (if (tabKey == currentEntryKey) physical else 1f - physical) *
-                                                    transitionEffects.dimAmount
+                                                val liveCurrent = transition.currentState.entries.last().contentKey
+                                                val liveTarget = transition.targetState.entries.last().contentKey
+                                                val liveSettled = liveCurrent == liveTarget
+                                                val liveIsTabTransition = !liveSettled && (
+                                                    (liveCurrent in retainedTabKeys && liveTarget in retainedTabKeys) ||
+                                                        motion.resolveOperation(liveCurrent, liveTarget, isPopRef.isPop) == GlasmioNavigationOperation.Tab
+                                                    )
+                                                val needsDim = !liveSettled && !liveIsTabTransition && (tabKey == liveTarget || tabKey == liveCurrent)
+                                                val visual = resolveRetainedTabVisualState(
+                                                    tabKey = tabKey,
+                                                    liveCurrentKey = liveCurrent,
+                                                    liveTargetKey = liveTarget,
+                                                    retainedTabKeys = retainedTabKeys,
+                                                    isTabTransition = liveIsTabTransition,
+                                                    tabAlpha = 1f,
+                                                    presentedProgress = if (needsDim) presentedProgress() else 0f,
+                                                    parallaxOffsetPx = 0f,
+                                                    layoutSign = 1f,
+                                                    dimAmount = transitionEffects.dimAmount,
+                                                )
+                                                alpha = visual.dimAlpha
                                             }
                                             .background(Color.Black),
                                     )
@@ -788,7 +850,7 @@ fun <T : Any> GlasmioNavDisplay(
             // If there is a transition in progress, set the maximum state of the scene (and every
             // entry within the scene) to STARTED - only allow the RESUMED state when the
             // AnimatedContent has settled into its final state
-            val isSettled = transition.currentState == transition.targetState
+            val isSettled = AnimatedSceneKey(transition.currentState) == AnimatedSceneKey(transition.targetState)
             val sceneLifecycleOwner =
                 rememberLifecycleOwner(
                     maxLifecycle =
@@ -858,17 +920,18 @@ fun <T : Any> GlasmioNavDisplay(
                     targetScene.content()
 
                     if (transitionEffects.dimAmount > 0f && myZIndex < topZIndex) {
-                        val isCurrentScene = targetScene == transition.currentState
                         Box(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
-                                        val settled =
-                                            transition.currentState == transition.targetState
-                                        val physical = presentedProgress()
+                                        val liveCurrentKey = AnimatedSceneKey(transition.currentState)
+                                        val liveTargetKey = AnimatedSceneKey(transition.targetState)
+                                        val settled = liveCurrentKey == liveTargetKey
                                         alpha = if (!settled) {
-                                            (if (isCurrentScene) physical else 1f - physical) * transitionEffects.dimAmount
+                                            val physical = presentedProgress()
+                                            (if (animatedSceneKey == liveCurrentKey) physical else 1f - physical) *
+                                                transitionEffects.dimAmount
                                         } else {
                                             0f
                                         }
@@ -883,8 +946,14 @@ fun <T : Any> GlasmioNavDisplay(
 
     // Clean-up scene book-keeping once the transition is finished
     LaunchedEffect(transition) {
-        snapshotFlow { transition.isRunning }
-            .filter { !it }
+        snapshotFlow {
+            shouldCleanupTransitionBookkeeping(
+                isRunning = transition.isRunning,
+                currentKey = AnimatedSceneKey(transition.currentState),
+                targetKey = AnimatedSceneKey(transition.targetState),
+            )
+        }
+            .filter { it }
             .collect {
                 val targetKey = AnimatedSceneKey(transition.targetState)
                 // Creating a copy to avoid ConcurrentModificationException
@@ -955,4 +1024,94 @@ private fun <T : Any> Scene<T>.predictivePopSpec():
 
 internal data class AnimatedSceneKey(val clazz: KClass<*>, val key: Any) {
     constructor(scene: Scene<*>) : this(scene::class, scene.key)
+}
+
+internal fun <T : Any> sameSceneIdentity(a: Scene<T>, b: Scene<T>): Boolean =
+    AnimatedSceneKey(a) == AnimatedSceneKey(b) &&
+        a.entries.size == b.entries.size &&
+        a.entries.indices.all { i -> a.entries[i].contentKey == b.entries[i].contentKey }
+
+internal fun <T : Any> resolveSnapTarget(
+    targetScene: Scene<T>,
+    currentState: Scene<T>,
+    targetState: Scene<T>,
+    finalFraction: Float,
+): Scene<T> = when {
+    finalFraction == 1f && sameSceneIdentity(targetState, targetScene) -> targetState
+    finalFraction == 0f && sameSceneIdentity(currentState, targetScene) -> currentState
+    else -> targetScene
+}
+
+internal fun shouldStopCommittedSettle(
+    commitsPop: Boolean,
+    finalFraction: Float,
+    position: Float,
+): Boolean = commitsPop && (
+    (finalFraction == 1f && position >= 1f) ||
+        (finalFraction == 0f && position <= 0f)
+    )
+
+internal fun shouldCleanupTransitionBookkeeping(
+    isRunning: Boolean,
+    currentKey: AnimatedSceneKey,
+    targetKey: AnimatedSceneKey,
+): Boolean = !isRunning && currentKey == targetKey
+
+internal data class RetainedTabVisualState(
+    val active: Boolean,
+    val alpha: Float,
+    val translationX: Float,
+    val dimAlpha: Float,
+)
+
+internal fun resolveRetainedTabVisualState(
+    tabKey: Any,
+    liveCurrentKey: Any,
+    liveTargetKey: Any,
+    retainedTabKeys: Set<Any>,
+    isTabTransition: Boolean,
+    tabAlpha: Float,
+    presentedProgress: Float,
+    parallaxOffsetPx: Float,
+    layoutSign: Float,
+    dimAmount: Float,
+): RetainedTabVisualState {
+    val liveSettled = liveCurrentKey == liveTargetKey
+    val liveActive = tabKey == liveTargetKey || (!liveSettled && tabKey == liveCurrentKey)
+    return when {
+        !liveActive -> RetainedTabVisualState(
+            active = false,
+            alpha = 0f,
+            translationX = 0f,
+            dimAlpha = 0f,
+        )
+        liveSettled -> RetainedTabVisualState(
+            active = true,
+            alpha = 1f,
+            translationX = 0f,
+            dimAlpha = 0f,
+        )
+        isTabTransition -> RetainedTabVisualState(
+            active = true,
+            // Outgoing tab stays opaque underneath to avoid a second full-screen
+            // FP16 offscreen layer; incoming tab fades cleanly 0 -> 1 on top.
+            alpha = if (tabKey == liveTargetKey && liveCurrentKey in retainedTabKeys) tabAlpha else 1f,
+            translationX = 0f,
+            dimAlpha = 0f,
+        )
+        else -> {
+            val tx = if (tabKey == liveCurrentKey) {
+                -parallaxOffsetPx * presentedProgress * layoutSign
+            } else {
+                -parallaxOffsetPx * (1f - presentedProgress) * layoutSign
+            }
+            val dim = (if (tabKey == liveCurrentKey) presentedProgress else 1f - presentedProgress) * dimAmount
+            RetainedTabVisualState(
+                active = true,
+                alpha = 1f,
+                translationX = tx,
+                dimAlpha = dim,
+            )
+        }
+    }
 }
