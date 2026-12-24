@@ -372,7 +372,11 @@ fun GlasmioEditableText(
                     BoxWithConstraints(Modifier.heightIn(max = maximumHeight), propagateMinConstraints = true) {
                         val minimumWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else constraints.minWidth
                         val minimumHeight = constraints.minHeight
-                        val scrolling = if (singleLine) Modifier.horizontalScroll(scroll) else Modifier.verticalScroll(scroll)
+                        val scrolling = when {
+                            singleLine && constraints.hasBoundedWidth -> Modifier.horizontalScroll(scroll)
+                            !singleLine && constraints.hasBoundedHeight -> Modifier.verticalScroll(scroll)
+                            else -> Modifier
+                        }
                         Box(Modifier.onGloballyPositioned(editor::updateViewportCoordinates)
                             .then(scrolling), propagateMinConstraints = true) {
                             Box(
