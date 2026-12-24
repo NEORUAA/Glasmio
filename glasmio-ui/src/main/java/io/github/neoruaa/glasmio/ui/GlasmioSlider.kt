@@ -256,10 +256,26 @@ fun GlasmioSlider(
     val hasMaximum = maximumValueContent != null || maximumValueImage != null
     val minimumClock = if (hasMinimum) remember(enabled, valueRange) { Animatable(.7f) } else null
     val maximumClock = if (hasMaximum) remember(enabled, valueRange) { Animatable(.7f) } else null
+    val scope = rememberCoroutineScope()
+    val animation = remember(scope, sliderStyle, enabled) {
+        DampedDragAnimation(
+            animationScope = scope,
+            initialValue = 0f,
+            valueRange = 0f..1f,
+            visibilityThreshold = .001f,
+            initialScale = 1f,
+            pressedScale = 1.5f,
+            onDragStarted = {},
+            onDragStopped = {},
+            onDrag = { _, _ -> },
+            lensStyle = NativeControlLensStyle.SliderThumb,
+        )
+    }
+    val isLifted by remember(animation) { derivedStateOf { animation.pressProgress > 0f } }
     val captureSymbols = appearance.usesRefraction && !isThumbless
     val minimumBackdrop = if (captureSymbols && hasMinimum) rememberLayerBackdrop() else null
     val maximumBackdrop = if (captureSymbols && hasMaximum) rememberLayerBackdrop() else null
-    val symbolScope = rememberCoroutineScope()
+    val symbolScope = scope
     fun bounce(previous: Float, next: Float) {
         val clock = when (sliderEndpoint(previous, next, valueRange)) {
             SliderEndpoint.Minimum -> minimumClock
@@ -331,7 +347,7 @@ fun GlasmioSlider(
             val offset = if (!isThumbless) Modifier.offset {
                 IntOffset(stretch.trackEdgeOffset(trailing = false, extent = SliderStretchExtent.dp.toPx()).roundToInt(), 0)
             } else Modifier
-            SliderSymbol(minimumClock, minimumBackdrop, offset) {
+            SliderSymbol(minimumClock, minimumBackdrop.takeIf { isLifted }, offset) {
                 if (minimumValueContent != null) minimumValueContent()
                 else Image(requireNotNull(minimumValueImage), null, Modifier.size(20.dp))
             }
@@ -394,26 +410,11 @@ fun GlasmioSlider(
                     settling = false
                 }
             }
-            val scope = rememberCoroutineScope()
-            val animation = remember(scope, sliderStyle, enabled) {
-                DampedDragAnimation(
-                    animationScope = scope,
-                    initialValue = 0f,
-                    valueRange = 0f..1f,
-                    visibilityThreshold = .001f,
-                    initialScale = 1f,
-                    pressedScale = 1.5f,
-                    onDragStarted = {},
-                    onDragStopped = {},
-                    onDrag = { _, _ -> },
-                    lensStyle = NativeControlLensStyle.SliderThumb,
-                )
-            }
             val usesRefraction by rememberUpdatedState(appearance.usesRefraction)
             val shortFillClip = remember { Path() }
             Box(
                 Modifier.fillMaxWidth().height(if (isThumbless || scale.ticks.isNotEmpty()) 24.dp else 6.dp)
-                    .then(if (appearance.usesRefraction && !isThumbless) {
+                    .then(if (appearance.usesRefraction && !isThumbless && isLifted) {
                         Modifier.layerBackdrop(trackBackdrop, reuseContent = true)
                     } else Modifier)
                     .then(if (isThumbless) Modifier else Modifier.elasticTrack(stretch, ltr, 6f, SliderStretchExtent))
@@ -483,36 +484,41 @@ fun GlasmioSlider(
                 val thumbBackdrop = if (minimumBackdrop != null || maximumBackdrop != null) {
                     rememberCombinedBackdrop(localBackdrop, minimumBackdrop ?: emptyBackdrop(), maximumBackdrop ?: emptyBackdrop())
                 } else localBackdrop
-                val thumbGlassModifier = remember(thumbBackdrop, animation, appearance, colors.isDark, tint, thumbTintColor) {
-                    Modifier.drawPlainBackdrop(
-                        backdrop = if (appearance.usesRefraction) thumbBackdrop else emptyBackdrop(),
-                        shape = { Capsule() },
-                        effects = {
-                            if (appearance.usesRefraction) {
+                val thumbModifier = if (appearance.usesRefraction) {
+                    val activeBackdrop = if (isLifted) thumbBackdrop else emptyBackdrop()
+                    remember(activeBackdrop, animation, colors.isDark, tint, thumbTintColor) {
+                        Modifier.drawPlainBackdrop(
+                            backdrop = activeBackdrop,
+                            shape = { Capsule() },
+                            effects = {
                                 nativeControlLens(
                                     style = NativeControlLensStyle.SliderThumb,
                                     liftProgress = animation.pressProgress,
                                     isDark = colors.isDark,
                                     tint = tint,
                                 )
-                            }
-                        },
-                        onDrawSurface = {
-                            if (!appearance.usesRefraction || thumbTintColor.isSpecified) {
-                                val fillAlpha = if (appearance.usesRefraction) 1f - animation.pressProgress.coerceIn(0f, 1f) else 1f
-                                drawRect(thumbTint, alpha = fillAlpha)
-                                if (!appearance.usesRefraction) {
-                                    drawRoundRect(
-                                        color = Color.Black.copy(alpha = .12f),
-                                        cornerRadius = CornerRadius(size.height / 2f),
-                                        style = Stroke(width = 1.dp.toPx()),
-                                    )
+                            },
+                            onDrawSurface = if (thumbTintColor.isSpecified) {
+                                {
+                                    val fillAlpha = 1f - animation.pressProgress.coerceIn(0f, 1f)
+                                    drawRect(thumbTint, alpha = fillAlpha)
                                 }
-                            }
-                        },
-                    )
+                            } else null,
+                        )
+                    }
+                } else {
+                    remember(thumbTint) {
+                        Modifier.drawBehind {
+                            val corner = CornerRadius(size.height / 2f)
+                            drawRoundRect(color = thumbTint, cornerRadius = corner)
+                            drawRoundRect(
+                                color = Color.Black.copy(alpha = .12f),
+                                cornerRadius = corner,
+                                style = Stroke(width = 1.dp.toPx()),
+                            )
+                        }
+                    }
                 }
-                val isLifted by remember(animation) { derivedStateOf { animation.pressProgress > 0f } }
                 PlaceControlLens(lensOverlay.takeIf { appearance.usesRefraction }, active = { isLifted }) {
                     Box(
                         Modifier.align(Alignment.CenterStart)
@@ -529,7 +535,7 @@ fun GlasmioSlider(
                                     if (usesRefraction) animation.pressProgress else 0f
                                 },
                             )
-                            .then(thumbGlassModifier),
+                            .then(thumbModifier),
                     )
                 }
             }
@@ -637,7 +643,7 @@ fun GlasmioSlider(
             val offset = if (!isThumbless) Modifier.offset {
                 IntOffset(stretch.trackEdgeOffset(trailing = true, extent = SliderStretchExtent.dp.toPx()).roundToInt(), 0)
             } else Modifier
-            SliderSymbol(maximumClock, maximumBackdrop, offset) {
+            SliderSymbol(maximumClock, maximumBackdrop.takeIf { isLifted }, offset) {
                 if (maximumValueContent != null) maximumValueContent()
                 else Image(requireNotNull(maximumValueImage), null, Modifier.size(20.dp))
             }

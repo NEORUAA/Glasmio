@@ -464,12 +464,14 @@ private fun <T> AdaptiveSegmentedRenderer(
                 val trackBackground = Modifier.fillMaxSize()
                     .background(trackColor, ConvexCapsule)
                 Box(trackBackground)
-                Box(
-                    Modifier.fillMaxSize().clearAndSetSemantics { }.alpha(0f).layerBackdrop(source),
-                ) {
-                    Box(trackBackground)
-                    AdaptiveContents(items, selectedIndex, adaptiveIndex, geometry, expansion.value,
-                        itemContent, thumbContent, Modifier.fillMaxSize().clip(ConvexCapsule))
+                if (GlasmioTheme.appearance.usesBackdrop && showChildThumb) {
+                    Box(
+                        Modifier.fillMaxSize().clearAndSetSemantics { }.alpha(0f).layerBackdrop(source),
+                    ) {
+                        Box(trackBackground)
+                        AdaptiveContents(items, selectedIndex, adaptiveIndex, geometry, expansion.value,
+                            itemContent, thumbContent, Modifier.fillMaxSize().clip(ConvexCapsule))
+                    }
                 }
                 // Ordinary cells share a matched background pill. The adaptive glass thumb is separate.
                 if (lastOrdinaryIndex >= 0 && items.getOrNull(lastOrdinaryIndex)?.first !in hiddenItems && ordinaryOpacity.value > .0001f) {
