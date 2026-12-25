@@ -3600,9 +3600,10 @@ half4 main(half4 src, half4 dst) {
         }
         adaptive.assertIsSelected()
         assertEquals(.4f, adaptive.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, .0001f)
+        // The lens center travels two cells, starting half a cell inside the adaptive group.
         group.performTouchInput {
             down(Offset(width * 1.6f / 5f, 28.dp.toPx()))
-            moveTo(Offset(width * 2.29f / 5f, 28.dp.toPx()))
+            moveTo(Offset(width * (1.5f + 2f * .43f) / 5f, 28.dp.toPx()))
         }
         compose.runOnIdle {
             assertEquals(.43f, strengthRequests.last(), .0001f)
@@ -3616,7 +3617,7 @@ half4 main(half4 src, half4 dst) {
         assertEquals(.4f, adaptive.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, .0001f)
         compose.runOnIdle { actual.value = .43f; direction.value = LayoutDirection.Rtl }
         group.performTouchInput {
-            swipe(Offset(width * 3.4f / 5f, 28.dp.toPx()), Offset(width * 2.2f / 5f, 28.dp.toPx()))
+            swipe(Offset(width * 3.4f / 5f, 28.dp.toPx()), Offset(width * (3.5f - 2f * .6f) / 5f, 28.dp.toPx()))
         }
         compose.runOnIdle {
             assertEquals(.6f, strengthRequests.last(), .0001f)
