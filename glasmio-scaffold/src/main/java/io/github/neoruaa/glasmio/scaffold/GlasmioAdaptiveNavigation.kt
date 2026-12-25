@@ -270,6 +270,10 @@ fun GlasmioAdaptiveNavigationScaffold(
     val usesTabMorph = layout == GlasmioNavigationLayout.TopTabs &&
         sidebarTransition == GlasmioSidebarTransition.Automatic && coordinator.tabHosts > 0
     coordinator.usesTabMorph = usesTabMorph
+    val morphing = usesTabMorph && native.running
+    val expanded = if (usesTabMorph) native.expanded else open
+    coordinator.presentingMorph = morphing
+    coordinator.presentingSidebar = expanded
     val progress = remember { Animatable(if (open) 1f else 0f) }
     LaunchedEffect(open, layout, sidebarEnabled, usesTabMorph) {
         if (usesTabMorph || layout == GlasmioNavigationLayout.BottomBar || !sidebarEnabled) progress.snapTo(0f)
@@ -346,7 +350,7 @@ fun GlasmioAdaptiveNavigationScaffold(
         isLeftEdge = direction == LayoutDirection.Ltr,
     ) else backdrop
     val visibleTabBounds = remember(state, coordinator) { derivedStateOf {
-        if (coordinator.usesTabMorph && (native.expanded || native.running)) null else state.tabBarBounds.value
+        if (coordinator.usesTabMorph && (coordinator.presentingSidebar || coordinator.presentingMorph)) null else state.tabBarBounds.value
     } }
     var sidebarLayer by remember { mutableStateOf<GraphicsLayer?>(null) }
     var sidebarLayerSize by remember { mutableStateOf(IntSize.Zero) }
@@ -373,7 +377,7 @@ fun GlasmioAdaptiveNavigationScaffold(
         LocalGlasmioAlignMenusToToolbarEdge provides horizontalBottomBar,
         LocalGlasmioTabBarBounds provides visibleTabBounds,
         LocalGlasmioSidebarInsets provides consumed,
-        LocalGlasmioSidebarExpanded provides (if (usesTabMorph) native.expanded else open),
+        LocalGlasmioSidebarExpanded provides expanded,
         LocalAdaptiveSidebarCoordinator provides coordinator,
     ) {
         Layout(modifier = modifier.clipToBounds().testTag("GlasmioAdaptiveNavigation")
@@ -390,7 +394,7 @@ fun GlasmioAdaptiveNavigationScaffold(
                 .then(if (open) Modifier.clickable(interactionSource = null, indication = null) {
                     state.sidebarExpanded = false
                 } else Modifier.clearAndSetSemantics {}))
-            val blocked = usesTabMorph && (native.running || native.expanded != open)
+            val blocked = morphing || expanded != open
             Box(Modifier.fillMaxSize().testTag("GlasmioSidebar")
                 .pointerInput(blocked) {
                     if (blocked) awaitPointerEventScope {
@@ -399,22 +403,22 @@ fun GlasmioAdaptiveNavigationScaffold(
                 }
                 .focusProperties { onEnter = { if (blocked) cancelFocusChange() } }
                 .onFocusChanged { sidebarHasFocus = it.hasFocus }.focusGroup()
-                .then(if ((if (usesTabMorph) native.expanded else open) && !blocked) Modifier else Modifier.clearAndSetSemantics {})) {
+                .then(if (expanded && !blocked) Modifier else Modifier.clearAndSetSemantics {})) {
                 GlasmioSidebar(
                     backdrop = sidebarBackdrop,
-                    backgroundAlpha = { if (usesTabMorph && native.running) 0f else 1f },
-                    pressResetKey = if (usesTabMorph) native.running to native.expanded else open,
-                    onContentPreview = if (usesTabMorph && native.running) ({ layer, size ->
+                    backgroundAlpha = { if (morphing) 0f else 1f },
+                    pressResetKey = if (usesTabMorph) morphing to expanded else open,
+                    onContentPreview = if (morphing) ({ layer, size ->
                         sidebarLayer = layer
                         sidebarLayerSize = size
                     }) else null,
-                    drawContentInPlace = !usesTabMorph || !native.running,
+                    drawContentInPlace = !morphing,
                 ) {
                     sidebar()
                 }
             }
             Box(Modifier.fillMaxSize().clearAndSetSemantics {}) {
-                if (usesTabMorph && native.running) {
+                if (morphing) {
                     GlasmioSidebarMorphSurface(backdrop, { native.bounds }, { native.cornerRadius }, { native.materialProgress },
                         sidebarBackdrop = morphSidebarBackdrop,
                         tabsColors = coordinator.tabsColors ?: LocalGlassColors.current,
@@ -452,7 +456,7 @@ fun GlasmioAdaptiveNavigationScaffold(
                     scrim.placeRelative(0, 0)
                 }
                 if (usesTabMorph) {
-                    if (native.expanded || native.running) {
+                    if (expanded || morphing) {
                         primary.placeRelative(0, 0)
                     }
                 } else {

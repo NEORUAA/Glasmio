@@ -33,6 +33,10 @@ internal class AdaptiveSidebarCoordinator(initialExpanded: Boolean) {
     val motion = TabSidebarMotion(initialExpanded)
     var tabHosts by mutableIntStateOf(0)
     var usesTabMorph by mutableStateOf(false)
+    // Retargeting runs after composition. Publish endpoint visibility with the
+    // composition that installs the corresponding preview and placement rules.
+    var presentingMorph by mutableStateOf(false)
+    var presentingSidebar by mutableStateOf(initialExpanded)
     var hostOrigin by mutableStateOf(Offset.Zero)
     var measuredTabsBounds by mutableStateOf<Rect?>(null)
     var tabsLayer by mutableStateOf<GraphicsLayer?>(null)
@@ -40,10 +44,10 @@ internal class AdaptiveSidebarCoordinator(initialExpanded: Boolean) {
     var tabsColors by mutableStateOf<GlassColors?>(null)
     var tabsAppearance by mutableStateOf<GlassAppearance?>(null)
     val tabPresentation = object : GlasmioTabBarPresentation {
-        override val backgroundVisible = { !usesTabMorph || !motion.running && !motion.expanded }
-        override val contentAlpha = { if (usesTabMorph && motion.expanded) 0f else 1f }
-        override val interactive: Boolean get() = !usesTabMorph || !motion.running && !motion.expanded
-        override val capturesPreview: Boolean get() = usesTabMorph && motion.running
+        override val backgroundVisible = { !usesTabMorph || !presentingMorph && !presentingSidebar }
+        override val contentAlpha = { if (usesTabMorph && presentingSidebar) 0f else 1f }
+        override val interactive: Boolean get() = !usesTabMorph || !presentingMorph && !presentingSidebar
+        override val capturesPreview: Boolean get() = usesTabMorph && presentingMorph
         override val drawsContentInPlace: Boolean get() = !capturesPreview
         override fun onSurfaceBounds(windowBounds: Rect) {
             publishTabsBounds(windowBounds)
