@@ -335,9 +335,11 @@ preview. The thumb uses the native value spring. Incoming reports remain unchang
 
 The grouped `GlasmioSegmentedControl` overload expands its confirmed `adaptiveItem` to three
 ordinary cell widths within the same capsule. Main-item and adaptive-value callbacks remain
-separate. A drag must start in the expanded adaptive group; entering a 20 dp outer edge zone
-requests the neighboring main mode once and ends strength updates for that gesture. Collapsed
-ordinary cells are tap targets. `hiddenItems`
+separate. A drag starting in the expanded group can move the lens beyond an end detent
+toward a visible neighbor. The value stays within 0–1. When the lens center travels half a
+cell beyond the detent, the control requests the adjacent visible mode once and ends
+strength updates for that gesture. Standalone sliders and sides without a neighbor stop at
+the detent. Collapsed ordinary cells are tap targets. `hiddenItems`
 controls capabilities independently of expansion. Its `showLabels` captions follow the animated
 cell widths; a nonblank `captionOverride` replaces the caption row at the same 5 dp gap.
 

@@ -171,6 +171,17 @@ class SliderScaleTest {
         assertTrue(adaptiveDragPosition(300f, 13f, 0f, 100f) > 1f)
     }
 
+    @Test fun adaptiveLensCrossesDetentsOnlyTowardVisibleParentModes() {
+        val visible = listOf(0, 2, 4)
+        assertEquals(AdaptiveDrag(1f, 1.16f, null), adaptiveDrag(1.16f, false, 2, visible))
+        assertEquals(AdaptiveDrag(0f, -.16f, null), adaptiveDrag(-.16f, true, 2, visible))
+        assertEquals(AdaptiveDrag(1f, 1.25f, 4), adaptiveDrag(1.25f, false, 2, visible))
+        assertEquals(AdaptiveDrag(0f, -.25f, 0), adaptiveDrag(-.8f, false, 2, visible))
+        assertEquals(AdaptiveDrag(0f, 0f, null), adaptiveDrag(-.5f, false, 0, visible))
+        assertEquals(AdaptiveDrag(1f, 1f, null), adaptiveDrag(1.4f, false, 0, listOf(0)))
+        assertEquals(AdaptiveDrag(.5f, .5f, null), adaptiveDrag(.6f, true, 2, visible))
+    }
+
     @Test fun denseStopsMatchNearestSelectionAndTieBreakTowardLowerValues() {
         val scale = SliderScale(0f..1f, GlasmioSliderTrackConfiguration(4097))
         for (index in 0..4095) {
