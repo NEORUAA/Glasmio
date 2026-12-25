@@ -242,9 +242,6 @@ private fun <T> AdaptiveSegmentedRenderer(
         if (dragKind != 1) (childPreview ?: actualValue)?.let { child.target(it) }
         restingFill.target(if (dragKind != 0) 0f else .8f)
     }
-    val source = rememberLayerBackdrop()
-    val lensSource = rememberControlLensSource(backdrop, active = LocalGlassAppearance.current.usesBackdrop)
-    val combined = rememberCombinedBackdrop(lensSource.backdrop, source)
     val lensOverlay = rememberSheetControlLensOverlay()
     val trackColor = colors.systemGray5
     BoxWithConstraints(modifier.swipeBackExcluded(enabled).fillMaxWidth().then(if (standalone) Modifier.semantics(mergeDescendants = true) { } else Modifier)) {
@@ -309,6 +306,10 @@ private fun <T> AdaptiveSegmentedRenderer(
         val physicalLeft = if (ltr) childLeft else geometry.width - childLeft - thumbWidth
         val ordinaryPhysicalLeft = if (ltr) ordinaryLeft else geometry.width - ordinaryLeft - thumbWidth
         val showChildThumb = expansion.value > .0001f && childVisible && adaptiveItem !in hiddenItems
+        val captureBackdrop = showChildThumb && LocalGlassAppearance.current.usesBackdrop
+        val lensSource = rememberControlLensSource(backdrop, active = captureBackdrop)
+        val source = if (captureBackdrop) rememberLayerBackdrop() else null
+        val combined = if (source != null) rememberCombinedBackdrop(lensSource.backdrop, source) else emptyBackdrop()
         val submitChild by rememberUpdatedState<(Float) -> Boolean> { requested ->
             if (!currentAdaptiveEnabled || !currentExpanded || !requested.isFinite()) false else {
                 val next = adaptiveInteractionValue(requested.coerceIn(0f, 1f), currentDiscrete)
@@ -464,7 +465,7 @@ private fun <T> AdaptiveSegmentedRenderer(
                 val trackBackground = Modifier.fillMaxSize()
                     .background(trackColor, ConvexCapsule)
                 Box(trackBackground)
-                if (GlasmioTheme.appearance.usesBackdrop && showChildThumb) {
+                if (source != null) {
                     Box(
                         Modifier.fillMaxSize().clearAndSetSemantics { }.alpha(0f).layerBackdrop(source),
                     ) {
