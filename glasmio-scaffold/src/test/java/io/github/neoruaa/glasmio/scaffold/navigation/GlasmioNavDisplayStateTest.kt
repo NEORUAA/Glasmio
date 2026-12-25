@@ -28,131 +28,30 @@ class GlasmioNavDisplayStateTest {
         )
 
     @Test
-    fun popCompletionFrameClearsParallaxAndDimImmediately() {
-        val state = resolveRetainedTabVisualState(
-            tabKey = "Home",
-            liveCurrentKey = "Home",
-            liveTargetKey = "Home",
-            retainedTabKeys = setOf("Home", "SettingsTab"),
-            isTabTransition = false,
-            tabAlpha = 0.25f,
-            presentedProgress = 0f,
-            parallaxOffsetPx = 300f,
-            layoutSign = 1f,
-            dimAmount = 0.1f,
-        )
-        assertEquals(
-            RetainedTabVisualState(active = true, alpha = 1f, translationX = 0f, dimAlpha = 0f),
-            state,
-        )
+    fun settledTabsClearParallaxAndDimWithoutReadingTheResetClock() {
+        val home = RetainedTabTransition("Home", "Home", switching = false, fromTab = true)
+        val detail = RetainedTabTransition("Detail", "Detail", switching = false, fromTab = false)
+        assertEquals(1f, home.alpha("Home") { error("settled") }, 0f)
+        assertEquals(0f, detail.alpha("Home") { error("hidden") }, 0f)
+        assertEquals(0f, home.depth("Home") { error("settled") }, 0f)
+        assertEquals(0f, detail.depth("Home") { error("hidden") }, 0f)
     }
 
     @Test
-    fun pushCompletionFrameHidesPreviousTab() {
-        val state = resolveRetainedTabVisualState(
-            tabKey = "Home",
-            liveCurrentKey = "Detail",
-            liveTargetKey = "Detail",
-            retainedTabKeys = setOf("Home", "SettingsTab"),
-            isTabTransition = false,
-            tabAlpha = 1f,
-            presentedProgress = 0f,
-            parallaxOffsetPx = 300f,
-            layoutSign = 1f,
-            dimAmount = 0.1f,
-        )
-        assertEquals(
-            RetainedTabVisualState(active = false, alpha = 0f, translationX = 0f, dimAlpha = 0f),
-            state,
-        )
+    fun parallaxAndDimShareTheFractionCoveredByTheDetail() {
+        val pop = RetainedTabTransition("Detail", "Home", switching = false, fromTab = false)
+        val push = RetainedTabTransition("Home", "Detail", switching = false, fromTab = true)
+        assertEquals(0.6f, pop.depth("Home") { 0.4f }, 1e-5f)
+        assertEquals(0.4f, push.depth("Home") { 0.4f }, 1e-5f)
+        assertEquals(0f, push.depth("Other") { error("hidden") }, 0f)
     }
 
     @Test
-    fun midPopAppliesParallaxAndDimInLtrAndRtl() {
-        val incomingLtr = resolveRetainedTabVisualState(
-            tabKey = "Home",
-            liveCurrentKey = "Detail",
-            liveTargetKey = "Home",
-            retainedTabKeys = setOf("Home", "SettingsTab"),
-            isTabTransition = false,
-            tabAlpha = 0f,
-            presentedProgress = 0.4f,
-            parallaxOffsetPx = 300f,
-            layoutSign = 1f,
-            dimAmount = 0.1f,
-        )
-        assertTrue(incomingLtr.active)
-        assertEquals(1f, incomingLtr.alpha, 1e-5f)
-        assertEquals(-180f, incomingLtr.translationX, 1e-4f)
-        assertEquals(0.06f, incomingLtr.dimAlpha, 1e-5f)
-
-        val incomingRtl = resolveRetainedTabVisualState(
-            tabKey = "Home",
-            liveCurrentKey = "Detail",
-            liveTargetKey = "Home",
-            retainedTabKeys = setOf("Home", "SettingsTab"),
-            isTabTransition = false,
-            tabAlpha = 0f,
-            presentedProgress = 0.4f,
-            parallaxOffsetPx = 300f,
-            layoutSign = -1f,
-            dimAmount = 0.1f,
-        )
-        assertEquals(180f, incomingRtl.translationX, 1e-4f)
-        assertEquals(0.06f, incomingRtl.dimAlpha, 1e-5f)
-
-        val outgoingPushLtr = resolveRetainedTabVisualState(
-            tabKey = "Home",
-            liveCurrentKey = "Home",
-            liveTargetKey = "Detail",
-            retainedTabKeys = setOf("Home", "SettingsTab"),
-            isTabTransition = false,
-            tabAlpha = 0f,
-            presentedProgress = 0.4f,
-            parallaxOffsetPx = 300f,
-            layoutSign = 1f,
-            dimAmount = 0.1f,
-        )
-        assertEquals(-120f, outgoingPushLtr.translationX, 1e-4f)
-        assertEquals(0.04f, outgoingPushLtr.dimAlpha, 1e-5f)
-    }
-
-    @Test
-    fun tabTransitionFadesIncomingAndKeepsOutgoingOpaque() {
-        val tabs = setOf<Any>("Home", "SettingsTab")
-        val incoming = resolveRetainedTabVisualState(
-            tabKey = "Home",
-            liveCurrentKey = "SettingsTab",
-            liveTargetKey = "Home",
-            retainedTabKeys = tabs,
-            isTabTransition = true,
-            tabAlpha = 0.65f,
-            presentedProgress = 0.5f,
-            parallaxOffsetPx = 300f,
-            layoutSign = 1f,
-            dimAmount = 0.1f,
-        )
-        assertEquals(
-            RetainedTabVisualState(active = true, alpha = 0.65f, translationX = 0f, dimAlpha = 0f),
-            incoming,
-        )
-
-        val outgoing = resolveRetainedTabVisualState(
-            tabKey = "SettingsTab",
-            liveCurrentKey = "SettingsTab",
-            liveTargetKey = "Home",
-            retainedTabKeys = tabs,
-            isTabTransition = true,
-            tabAlpha = 0.35f,
-            presentedProgress = 0.5f,
-            parallaxOffsetPx = 300f,
-            layoutSign = 1f,
-            dimAmount = 0.1f,
-        )
-        assertEquals(
-            RetainedTabVisualState(active = true, alpha = 1f, translationX = 0f, dimAlpha = 0f),
-            outgoing,
-        )
+    fun tabTransitionFadesOnlyTheIncomingTab() {
+        val tabs = RetainedTabTransition("Settings", "Home", switching = true, fromTab = true)
+        assertEquals(0.65f, tabs.alpha("Home") { 0.65f }, 0f)
+        assertEquals(1f, tabs.alpha("Settings") { error("outgoing") }, 0f)
+        assertEquals(0f, tabs.depth("Home") { error("switching") }, 0f)
     }
 
     @Test
