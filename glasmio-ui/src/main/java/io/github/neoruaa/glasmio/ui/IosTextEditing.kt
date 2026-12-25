@@ -52,6 +52,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollDispatcher
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -372,7 +376,13 @@ fun GlasmioEditableText(
                     BoxWithConstraints(Modifier.heightIn(max = maximumHeight), propagateMinConstraints = true) {
                         val minimumWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else constraints.minWidth
                         val minimumHeight = constraints.minHeight
-                        val scrolling = if (singleLine) Modifier.horizontalScroll(scroll) else Modifier.verticalScroll(scroll)
+                        val scrollsLocally = if (singleLine) constraints.hasBoundedWidth else constraints.hasBoundedHeight
+                        val scrolling = when {
+                            !scrollsLocally -> Modifier.nestedScroll(editor.edgeConnection, editor.edgeDispatcher)
+                            singleLine -> Modifier.horizontalScroll(scroll)
+                            else -> Modifier.verticalScroll(scroll)
+                        }
+                        SideEffect { editor.scrollsLocally = scrollsLocally }
                         Box(Modifier.onGloballyPositioned(editor::updateViewportCoordinates)
                             .then(scrolling), propagateMinConstraints = true) {
                             Box(
@@ -479,6 +489,9 @@ internal class GlasmioTextEditor(
     var density: Density = Density(1f)
     var singleLine = true
     var reverseScroll = false
+    var scrollsLocally = true
+    val edgeDispatcher = NestedScrollDispatcher()
+    val edgeConnection = object : NestedScrollConnection {}
     var mapping: OffsetMapping = OffsetMapping.Identity
     var change: (TextFieldValue) -> Unit = {}
     var touching = false
@@ -718,7 +731,14 @@ internal class GlasmioTextEditor(
             position > maximum - edge -> ((position - maximum + edge) / edge).coerceIn(0f, 1f) * speed
             else -> 0f
         }
-        if (delta != 0f) scroll.scrollBy(if (reverseScroll) -delta else delta)
+        if (delta == 0f) return
+        if (scrollsLocally) {
+            scroll.scrollBy(if (reverseScroll) -delta else delta)
+        } else {
+            // Unbounded fields move with their parent. Dispatch physical finger motion.
+            val motion = if (singleLine) Offset(-delta, 0f) else Offset(0f, -delta)
+            edgeDispatcher.dispatchPostScroll(Offset.Zero, motion, NestedScrollSource.UserInput)
+        }
     }
 
     fun dismissMenu() {
