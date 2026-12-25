@@ -63,11 +63,16 @@ class NavigationClockTest {
                 LocalLayoutDirection provides LayoutDirection.Ltr,
             ) {
                 GlasmioTheme(appearance = GlassAppearance(reduceTransparency = true)) {
-                    GlasmioNavigationScaffold(
-                        motion = motion,
-                        header = { GlasmioHeaderSpec("Page Title") },
-                        modifier = Modifier.testTag("page-title-viewport"),
-                    ) { GlasmioPageTitle("root") }
+                    GlasmioAdaptiveNavigationScaffold(
+                        state = rememberGlasmioAdaptiveNavigationState(),
+                        sidebar = {},
+                    ) {
+                        GlasmioNavigationScaffold(
+                            motion = motion,
+                            header = { GlasmioHeaderSpec("Page Title") },
+                            modifier = Modifier.testTag("page-title-viewport"),
+                        ) { GlasmioPageTitle("root") }
+                    }
                 }
             }
         }
@@ -608,7 +613,15 @@ class NavigationClockTest {
                 assertEquals(GlasmioNavigationOperation.Pop, motion.frame.value.operation)
             }
 
-            rule.mainClock.advanceTimeBy(1_200)
+            // Sample through the frame that resets the transition clock.
+            var previousLeft = libraryLeft
+            repeat(36) {
+                rule.mainClock.advanceTimeByFrame()
+                val left = rule.onNodeWithTag("tab-pop-Library").fetchSemanticsNode().boundsInRoot.left
+                assertTrue("Retained tab jumped from $previousLeft to $left", left >= previousLeft - 1f)
+                previousLeft = left
+            }
+            rule.mainClock.advanceTimeBy(600)
             rule.onNodeWithTag("tab-pop-Detail").assertDoesNotExist()
             assertEquals(rootBounds, rule.onNodeWithTag("tab-pop-Library").fetchSemanticsNode().boundsInRoot)
             rule.runOnUiThread {
@@ -924,7 +937,10 @@ class NavigationClockTest {
             GlasmioTheme(appearance = GlassAppearance(reduceTransparency = true)) {
                 GlasmioNavigationScaffold(motion, header = { entry ->
                     headerCalls++
-                    GlasmioHeaderSpec("Title $entry", trailing = listOf(GlasmioHeaderGroup("primary", listOf(
+                    val leading = GlasmioHeaderGroup("leading", listOf(
+                        GlasmioHeaderAction("leading", "leading", "Leading action", {}) { Text("L") },
+                    ))
+                    GlasmioHeaderSpec("Title $entry", leading = listOf(leading), trailing = listOf(GlasmioHeaderGroup("primary", listOf(
                         GlasmioHeaderAction("same.action", "moon", "Stable action", {
                             actionFrames += motion.frame.value
                         }) {
