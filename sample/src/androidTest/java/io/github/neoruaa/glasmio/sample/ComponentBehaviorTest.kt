@@ -14,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -821,6 +822,43 @@ class ComponentBehaviorTest {
         rule.runOnIdle { assertEquals(TextRange(2, 18), value.selection) }
         rule.onNodeWithContentDescription("Selection start").assertIsDisplayed()
         rule.onNodeWithContentDescription("Selection end").assertIsDisplayed()
+    }
+
+    @Test fun unboundedEditorsScrollWithTheirParents() {
+        val vertical = androidx.compose.foundation.ScrollState(0)
+        val horizontal = androidx.compose.foundation.ScrollState(0)
+        var value by mutableStateOf(TextFieldValue((1..40).joinToString("\n") { "Line $it editable text" }))
+        editingContent {
+            Box(Modifier.fillMaxWidth().height(160.dp).verticalScroll(vertical)) {
+                GlasmioEditableText(
+                    value, { value = it }, Modifier.fillMaxWidth().testTag("unbounded"),
+                    singleLine = false, keyboardOptions = KeyboardOptions(showKeyboardOnFocus = false),
+                )
+            }
+            Box(Modifier.width(120.dp).horizontalScroll(horizontal)) {
+                GlasmioEditableText(TextFieldValue("long text ".repeat(20)), {}, singleLine = true)
+            }
+        }
+        rule.runOnIdle {
+            assertTrue(vertical.maxValue in 1 until Int.MAX_VALUE)
+            assertTrue(horizontal.maxValue in 1 until Int.MAX_VALUE)
+        }
+        val layout = longPressWord("unbounded")
+        val origin = layout.getCursorRect(value.selection.end).center
+        val bottom = with(rule.density) { 159.dp.toPx() }
+        val handle = rule.onNodeWithContentDescription("Selection end")
+        rule.mainClock.autoAdvance = false
+        try {
+            handle.performTouchInput {
+                down(center)
+                moveBy(Offset(0f, bottom - origin.y), delayMillis = 160)
+            }
+            rule.mainClock.advanceTimeBy(320)
+            rule.runOnIdle { assertTrue(vertical.value > 0) }
+        } finally {
+            handle.performTouchInput { up() }
+            rule.mainClock.autoAdvance = true
+        }
     }
 
     @Test fun multilineHandleAutoScrollsAtBothVerticalEdges() {
