@@ -31,6 +31,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.view.WindowCompat
 import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.scene.Scene
+import androidx.navigation3.scene.SceneStrategy
+import androidx.navigation3.scene.rememberNavigationEventState
+import androidx.navigation3.scene.rememberSceneState
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.scaffold.*
@@ -59,11 +63,16 @@ class NavigationClockTest {
                 LocalLayoutDirection provides LayoutDirection.Ltr,
             ) {
                 GlasmioTheme(appearance = GlassAppearance(reduceTransparency = true)) {
-                    GlasmioNavigationScaffold(
-                        motion = motion,
-                        header = { GlasmioHeaderSpec("Page Title") },
-                        modifier = Modifier.testTag("page-title-viewport"),
-                    ) { GlasmioPageTitle("root") }
+                    GlasmioAdaptiveNavigationScaffold(
+                        state = rememberGlasmioAdaptiveNavigationState(),
+                        sidebar = {},
+                    ) {
+                        GlasmioNavigationScaffold(
+                            motion = motion,
+                            header = { GlasmioHeaderSpec("Page Title") },
+                            modifier = Modifier.testTag("page-title-viewport"),
+                        ) { GlasmioPageTitle("root") }
+                    }
                 }
             }
         }
@@ -223,6 +232,41 @@ class NavigationClockTest {
         rule.runOnIdle {
             assertFalse(navigation.sidebarExpanded)
             assertEquals(1, pageBacks)
+        }
+    }
+
+    @Test fun replacingEntriesInTheSameSceneUpdatesContentWithoutReplayingTheTransition() {
+        var album by mutableStateOf("A")
+        var revision by mutableIntStateOf(0)
+        val motion = GlasmioNavHeaderMotion("A")
+        val strategy = SceneStrategy<String> { pages ->
+            object : Scene<String> {
+                override val key = "Library"
+                override val entries = pages
+                override val previousEntries = emptyList<NavEntry<String>>()
+                override val content: @Composable () -> Unit = { entries.last().Content() }
+            }
+        }
+        rule.setContent {
+            val entries = remember(album, revision) {
+                val label = "$album-$revision"
+                listOf(NavEntry(album, contentKey = album) { Text(label) })
+            }
+            val state = rememberSceneState(entries, listOf(strategy), onBack = {})
+            GlasmioNavDisplay(state, motion, rememberNavigationEventState(state))
+        }
+        rule.onNodeWithText("A-0").assertIsDisplayed()
+        rule.runOnIdle { album = "B" }
+        rule.onNodeWithText("B-0").assertIsDisplayed()
+        val transitionId = rule.runOnIdle {
+            assertEquals("B", motion.committedKey)
+            motion.frame.value.transitionId
+        }
+        rule.runOnIdle { revision++ }
+        rule.onNodeWithText("B-1").assertIsDisplayed()
+        rule.runOnIdle {
+            assertEquals(transitionId, motion.frame.value.transitionId)
+            assertEquals(GlasmioNavigationPhase.Idle, motion.frame.value.phase)
         }
     }
 
@@ -569,7 +613,15 @@ class NavigationClockTest {
                 assertEquals(GlasmioNavigationOperation.Pop, motion.frame.value.operation)
             }
 
-            rule.mainClock.advanceTimeBy(1_200)
+            // Sample through the frame that resets the transition clock.
+            var previousLeft = libraryLeft
+            repeat(36) {
+                rule.mainClock.advanceTimeByFrame()
+                val left = rule.onNodeWithTag("tab-pop-Library").fetchSemanticsNode().boundsInRoot.left
+                assertTrue("Retained tab jumped from $previousLeft to $left", left >= previousLeft - 1f)
+                previousLeft = left
+            }
+            rule.mainClock.advanceTimeBy(600)
             rule.onNodeWithTag("tab-pop-Detail").assertDoesNotExist()
             assertEquals(rootBounds, rule.onNodeWithTag("tab-pop-Library").fetchSemanticsNode().boundsInRoot)
             rule.runOnUiThread {
@@ -885,7 +937,10 @@ class NavigationClockTest {
             GlasmioTheme(appearance = GlassAppearance(reduceTransparency = true)) {
                 GlasmioNavigationScaffold(motion, header = { entry ->
                     headerCalls++
-                    GlasmioHeaderSpec("Title $entry", trailing = listOf(GlasmioHeaderGroup("primary", listOf(
+                    val leading = GlasmioHeaderGroup("leading", listOf(
+                        GlasmioHeaderAction("leading", "leading", "Leading action", {}) { Text("L") },
+                    ))
+                    GlasmioHeaderSpec("Title $entry", leading = listOf(leading), trailing = listOf(GlasmioHeaderGroup("primary", listOf(
                         GlasmioHeaderAction("same.action", "moon", "Stable action", {
                             actionFrames += motion.frame.value
                         }) {
