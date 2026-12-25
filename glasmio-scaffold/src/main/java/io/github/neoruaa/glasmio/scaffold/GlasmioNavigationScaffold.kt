@@ -420,7 +420,7 @@ private fun BoxScope.GlasmioNavigationHeaderOverlay(
         if (adaptive != null && topBar != null) adaptive.tabHosts++
         onDispose { if (adaptive != null && topBar != null) adaptive.tabHosts-- }
     }
-    titles.hasTopTabs = topBar != null && !(adaptive?.usesTabMorph == true && adaptive.motion.expanded)
+    titles.hasTopTabs = topBar != null && !(adaptive?.usesTabMorph == true && adaptive.presentingSidebar)
     SideEffect { titles.update(frame, source, target) }
     GlasmioBackdropProvider(backdrop) {
         val owner = if (frame.phase == GlasmioNavigationPhase.Tracking || frame.phase == GlasmioNavigationPhase.Canceling) source else target
