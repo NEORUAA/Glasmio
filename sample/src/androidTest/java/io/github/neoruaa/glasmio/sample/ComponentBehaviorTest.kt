@@ -1231,14 +1231,17 @@ class ComponentBehaviorTest {
                 assertTrue(sampledCenter > bounds.right - thumbWidth / 2f + 1f)
             }
             slider.performTouchInput { up() }
-            rule.runOnIdle { assertEquals(bounds.right - thumbWidth / 2f, sampledCenter, 1f) }
+            rule.runOnIdle {
+                sampledWidth = 0
+                sampledCenter = Float.NaN
+            }
 
-            // The original thumb position must stop responding once the lens has moved.
+            // Resting and missed presses must not sample the backdrop.
             slider.performTouchInput { down(center) }
-            rule.runOnIdle { assertEquals(thumbWidth, sampledWidth) }
+            rule.runOnIdle { assertEquals(0, sampledWidth) }
             slider.performTouchInput { up() }
 
-            val restingCenter = rule.runOnIdle { sampledCenter - bounds.left }
+            val restingCenter = bounds.width - thumbWidth / 2f
             slider.performTouchInput { down(Offset(restingCenter, centerY)) }
             rule.runOnIdle {
                 assertTrue(sampledWidth > thumbWidth)
