@@ -401,10 +401,11 @@ class LiquidMenuMorphMotion {
     private fun configureCollapse() {
         val target = closingBounds
         val diameter = initialIncomingDiameter()
-        // V2 installs the complete source layer as the synthetic item's override position
-        // tracker. Geometry tracking resolves that layer's bounds center instead of through.
-        x.target(target.center.x, AbsorbSpring)
-        y.target(target.center.y, AbsorbSpring)
+        // Keep the shrinking menu droplet aligned with the trigger preview while the
+        // fused source envelope returns to its own center.
+        val incomingCenter = if (removedButton != null) target.center else initialIncomingCenter()
+        x.target(incomingCenter.x, AbsorbSpring)
+        y.target(incomingCenter.y, AbsorbSpring)
         width.target(destination.width, AbsorbSpring)
         height.target(destination.width, AbsorbSpring)
         incomingScale.target(diameter / destination.width, AbsorbSpring)

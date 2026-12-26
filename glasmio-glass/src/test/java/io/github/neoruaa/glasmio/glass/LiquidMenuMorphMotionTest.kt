@@ -615,7 +615,7 @@ class LiquidMenuMorphMotionTest {
         assertEquals(source.size.minDimension * 0.25f, requireNotNull(motion.frame.sourceLobe).width, 0.001f)
         motion.retarget(false)
         motion.advanceBy(3f)
-        assertEquals(source.center, motion.frame.bounds.center)
+        assertEquals(Offset(926f, 251f), motion.frame.bounds.center)
         assertRectEquals(source, requireNotNull(motion.frame.sourceLobe))
     }
 
@@ -691,8 +691,10 @@ class LiquidMenuMorphMotionTest {
         assertEquals(11f, requireNotNull(motion.frame.sourceLobe).height, 0.001f)
         motion.retarget(false)
         motion.advanceBy(3f)
-        // The toolbar group coordinator's measured final model rect is (326.1667,75,18,18).
-        assertRectEquals(Rect(326.1667f, 75f, 344.1667f, 93f), motion.frame.bounds, 0.001f)
+        // iOS 27.2 navigation-bar trace (default.trace): the menu returns to the trigger item (354,75,18,18)
+        // while the fused toolbar pill returns to its own center (335.1667,84).
+        assertRectEquals(Rect(354f, 75f, 372f, 93f), motion.frame.bounds, 0.001f)
+        assertRectEquals(source, requireNotNull(motion.frame.sourceLobe), 0.001f)
     }
 
     @Test
