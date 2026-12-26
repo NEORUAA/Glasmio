@@ -2,9 +2,12 @@ package io.github.neoruaa.glasmio.sample
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -20,17 +23,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -42,15 +52,20 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.render.backdrops.emptyBackdrop
 import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarWithTrailingItem
 import io.github.neoruaa.glasmio.ui.GlasmioAdaptiveSlider
+import io.github.neoruaa.glasmio.ui.GlasmioBarButtonItemBadge
 import io.github.neoruaa.glasmio.ui.GlasmioContextualAction
 import io.github.neoruaa.glasmio.ui.GlasmioContextualActionStyle
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioListSwipeActions
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationIcon
 import io.github.neoruaa.glasmio.ui.GlasmioPageControl
 import io.github.neoruaa.glasmio.ui.GlasmioPageControlDirection
 import io.github.neoruaa.glasmio.ui.GlasmioPickerComponent
@@ -64,6 +79,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioTabBar
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import io.github.neoruaa.glasmio.ui.GlasmioVolumeSlider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -83,6 +99,52 @@ class ControlGestureOwnershipTest {
     private fun changeValue(next: Float) {
         value = next
         changes++
+    }
+
+    @Test fun customBottomBarIconsKeepTheFallbackNeutralWhenTheTrailingTabIsSelected() {
+        var selected by mutableStateOf("home")
+        val compact = mutableFloatStateOf(0f)
+        val colors = defaultGlassColors(false).copy(accent = Color.Magenta, content = Color.Green)
+        val homeIcon: GlasmioNavigationIcon = { modifier, size, tint ->
+            Box(modifier.size(size).background(tint))
+        }
+        val searchIcon: GlasmioNavigationIcon = { modifier, size, _ ->
+            Box(modifier.size(size).background(Color.Cyan))
+        }
+        val searchBadge = GlasmioBarButtonItemBadge.indicatorBadge("New results", Color.Blue)
+        rule.setContent {
+            GlasmioTheme(isDark = false, colors = colors, appearance = GlassAppearance(reduceTransparency = true)) {
+                GlasmioNavigationBarWithTrailingItem(
+                    items = listOf(
+                        GlasmioTabItem("home", "Home", SfSymbol.House),
+                        GlasmioTabItem("library", "Library", SfSymbol.MusicNoteList),
+                    ),
+                    trailingItem = GlasmioTabItem("search", "Search", SfSymbol.Search, badge = searchBadge),
+                    selectedKey = selected,
+                    onSelected = { selected = it },
+                    onExpand = { compact.floatValue = 0f },
+                    compactProgress = compact,
+                    style = GlasmioNavigationBarStyle.Portrait,
+                    iconOverrides = mapOf("home" to homeIcon, "search" to searchIcon),
+                    modifier = Modifier.fillMaxWidth().testTag("custom-navigation"),
+                )
+            }
+        }
+        val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        val search = rule.onNode(tab and hasContentDescription("Search"))
+        fun containsColor(color: Color): Boolean {
+            val pixels = rule.onNodeWithTag("custom-navigation").captureToImage().toPixelMap()
+            return (0 until pixels.height).any { y -> (0 until pixels.width).any { x -> pixels[x, y] == color } }
+        }
+        rule.onNode(tab and hasContentDescription("Home")).assertIsSelected()
+        rule.onNode(tab and hasContentDescription("Library")).assertIsDisplayed()
+        assertTrue("The active custom icon uses the accent", containsColor(Color.Magenta))
+        search.performClick().assertIsSelected()
+        rule.runOnIdle { compact.floatValue = 1f }
+        search.assertIsSelected().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "New results"))
+        assertTrue("The custom trailing icon keeps its color", containsColor(Color.Cyan))
+        assertTrue("The unselected compact icon uses the content color", containsColor(Color.Green))
+        assertFalse("The compact fallback must not use the accent", containsColor(Color.Magenta))
     }
 
     @Test fun disabledSegmentsAndReselectionDoNotSubmitNewValues() {
