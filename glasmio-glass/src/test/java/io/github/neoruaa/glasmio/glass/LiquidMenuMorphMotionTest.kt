@@ -1,9 +1,15 @@
 package io.github.neoruaa.glasmio.glass
 
+import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.RectangleShape
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -560,7 +566,7 @@ class LiquidMenuMorphMotionTest {
     }
 
     @Test
-    fun panelAndReturningButtonReachPeakWidthSpeedTogether() {
+    fun wideButtonWidthPeaksAfterThePanelAsItsLocalBoundsAndScaleRecover() {
         val motion = motion()
         fun peakTimes(opening: Boolean): Pair<Int, Int> {
             motion.retarget(opening)
@@ -590,7 +596,7 @@ class LiquidMenuMorphMotionTest {
         motion.advanceBy(2f)
         val closing = peakTimes(false)
         assertTrue(closing.first in 82..86)
-        assertTrue(abs(closing.first - closing.second) <= 1)
+        assertTrue(closing.second > closing.first)
     }
 
     @Test
@@ -717,7 +723,7 @@ class LiquidMenuMorphMotionTest {
     }
 
     @Test
-    fun wideButtonRestoresBothAxesTogetherAndCanReopenMidReturn() {
+    fun wideButtonRestoresLocalBoundsAndScaleTogetherAndCanReopenMidReturn() {
         val button = Rect(16f, 420f, 184f, 456f)
         val menu = Rect(16f, 116f, 254f, 456f)
         val motion = LiquidMenuMorphMotion()
@@ -729,15 +735,88 @@ class LiquidMenuMorphMotionTest {
         repeat(24) {
             motion.advanceBy(1f / 120f)
             val shape = requireNotNull(motion.frame.sourceLobe)
-            val horizontal = (shape.width - start.width) / (button.width - start.width)
-            val vertical = (shape.height - start.height) / (button.height - start.height)
-            assertEquals(vertical, horizontal, 0.001f)
+            val scale = shape.height / button.height
+            val restored = (shape.height - start.height) / (button.height - start.height)
+            val localWidth = button.height + (button.width - button.height) * restored
+            assertEquals(localWidth * scale, shape.width, 0.001f)
         }
         val before = requireNotNull(motion.frame.sourceLobe)
         motion.retarget(true)
         assertRectEquals(before, requireNotNull(motion.frame.sourceLobe))
         motion.advanceBy(3f)
         assertRectEquals(menu, motion.frame.bounds)
+    }
+
+    @Test
+    fun disabledMotionPublishesTheFinalPoseOnTheFirstFrame() {
+        val clock = BroadcastFrameClock()
+        val disabled = object : MotionDurationScale { override val scaleFactor = 0f }
+        val motion = motion()
+        runBlocking(clock + disabled) {
+            for (opening in listOf(true, false)) {
+                val job = launch(start = CoroutineStart.UNDISPATCHED) { motion.animateTo(opening) }
+                clock.sendFrame(if (opening) 0L else 16_000_000L)
+                yield()
+                assertTrue(job.isCompleted)
+                assertEquals(opening, motion.isExpandedSettled)
+                assertEquals(0f, motion.frame.smoothing, 0f)
+                assertEquals(0f, motion.frame.portalBlur, 0f)
+                assertEquals(0f, motion.frame.lensHeight, 0f)
+                if (opening) assertRectEquals(destination, motion.frame.bounds)
+                else assertRectEquals(source, requireNotNull(motion.frame.sourceLobe))
+            }
+        }
+    }
+
+    @Test
+    fun presentationSamplesMatchFourRowMenuInBothDirections() {
+        // iOS 27.2, repeat.open/close.csv. Compare in points before the common portal zoom.
+        val button = Rect(338f, 104f, 382f, 148f)
+        val menu = Rect(132f, 104f, 382f, 292f)
+        for (density in listOf(1f, 3f)) {
+            fun Rect.scaled() = Rect(topLeft * density, size * density)
+            val motion = LiquidMenuMorphMotion()
+            motion.initialize(button.scaled(), menu.scaled(), 34f * density, density)
+            motion.retarget(true)
+            assertEquals(20f * density, motion.frame.lensHeight, 0.001f)
+            assertEquals(-0.001f * density, motion.frame.lensAmount, 0.001f)
+            motion.advanceBy(.028109f)
+            assertEquals(14.348f, motion.frame.smoothing / density, .01f)
+            motion.advanceBy(.111442f - .028109f)
+            val opening = motion.frame
+            assertEquals(287.882f, opening.bounds.center.x / density, .01f)
+            assertEquals(176.4125f + 45.0968f, opening.bounds.center.y / density, .1f)
+            assertEquals(150.099f, opening.bounds.height / density, .01f)
+            assertEquals(136.593f, opening.bounds.width * motion.contentFit * 188f / 250f / density, .01f)
+            assertEquals(43.76f, opening.lensHeight / density, .15f)
+            assertEquals(-37.633f, opening.lensAmount / density, .15f)
+            assertEquals(3.209f, opening.portalBlur / density, .02f)
+            motion.advanceBy(2f)
+            motion.retarget(false)
+            motion.advanceBy(.072419f)
+            assertEquals(179.222f + 46.561f, motion.frame.bounds.center.y / density, .05f)
+            assertEquals(206.925f, motion.frame.bounds.width * motion.contentFit / density, .01f)
+            assertEquals(-3.443f, motion.frame.lensAmount / density, .01f)
+            motion.advanceBy(.1f)
+            val returning = requireNotNull(motion.frame.sourceLobe)
+            assertEquals(353.191f, returning.center.x / density, .01f)
+            assertEquals(130.714f - 17.418f, returning.center.y / density, .1f)
+            assertEquals(144.8565f + 16.1646f, motion.frame.bounds.center.y / density, .2f)
+        }
+    }
+
+    @Test
+    fun wideSourceRestoresItsOwnPortalWithoutStretchingTheMenu() {
+        val button = Rect(282f, 104f, 382f, 148f)
+        val motion = LiquidMenuMorphMotion()
+        motion.initialize(button, Rect(132f, 104f, 382f, 292f), 34f)
+        motion.retarget(true)
+        motion.advanceBy(2f)
+        motion.retarget(false)
+        motion.advanceBy(.122323f)
+        assertEquals(47.2362f, requireNotNull(motion.frame.sourceLobe).width, .01f)
+        assertEquals(47.2362f, motion.sourceContentScale * button.width, .01f)
+        assertEquals(1f, motion.contentFit, 0f)
     }
 
     @Test
@@ -753,7 +832,7 @@ class LiquidMenuMorphMotionTest {
         val restored = 0.14542210f
         val expectedScale = 0.25f + 0.75f * restored
         assertEquals(138f * expectedScale, source.height, 0.002f)
-        assertEquals(34.5f + (320f - 34.5f) * restored, source.width, 0.002f)
+        assertEquals((138f + (320f - 138f) * restored) * expectedScale, source.width, 0.002f)
         assertTrue("The native absorb turn enables the liquid union before releasing it", motion.frame.smoothing > 40f)
         assertTrue("Portal blur is a separate native track, not content opacity", motion.frame.portalBlur > 1f)
         assertEquals(restored, motion.frame.sourceOpacity, 0.0001f)
@@ -761,7 +840,7 @@ class LiquidMenuMorphMotionTest {
         assertEquals(12f * (1f - restored), motion.frame.sourceBlur, 0.002f)
         assertEquals(12f * restored, motion.frame.contentBlur, 0.002f)
         assertEquals(motion.frame.sourceZoom, motion.frame.contentZoom, 0f)
-        assertEquals(75f * 3f * (502f / (250f * 3f)) * motion.frame.lensProgress,
+        assertEquals(0.3f * this.source.height * motion.frame.lensProgress,
             motion.frame.lensHeight, 0.001f)
         assertEquals(-motion.frame.lensHeight, motion.frame.lensAmount, 0.001f)
         var recoiledBelowIdentity = false

@@ -196,10 +196,12 @@ fun LiquidMenuMorphSurface(
             )
         } else null
         sourceContents.alpha = frame.sourceOpacity
+        val fit = motion.sourceContentScale * motion.sourceBounds.width / crop.width
         withTransform({
             translate(target.center.x, target.center.y)
-            scale(target.width / crop.width * frame.sourceZoom, target.height / crop.height * frame.sourceZoom, Offset.Zero)
-            translate(-crop.width / 2f, -crop.height / 2f)
+            scale(frame.sourceZoom, frame.sourceZoom, Offset.Zero)
+            translate(-target.width / 2f, -target.height / 2f)
+            scale(fit, fit, Offset.Zero)
         }) {
             drawLayer(sourceContents)
         }
@@ -256,14 +258,10 @@ fun LiquidMenuMorphSurface(
             .drawWithContent {
                 val host = coordinates ?: return@drawWithContent
                 val frame = motion.frame
-                // The handoff frame uses the button's lens. Fade the extra menu
-                // displacement as the glass leaves or returns to the source.
-                val transitionOptics = if (sourceHasGlassBackground) {
-                    (frame.contentProgress / .1f).coerceIn(0f, 1f)
-                } else 1f
-                val lensHeight = frame.lensHeight * transitionOptics
-                val lensAmount = frame.lensAmount * transitionOptics
-                val portalBlur = frame.portalBlur * transitionOptics
+                // The native displacement and blur channels both start at zero.
+                val lensHeight = frame.lensHeight
+                val lensAmount = frame.lensAmount
+                val portalBlur = frame.portalBlur
                 val atSource = sourceHasGlassBackground && frame.contentProgress == 0f &&
                     frame.sourceOpacity == 1f && frame.lensProgress == 0f && frame.portalBlur == 0f
                 if (atSource && !drawCache.atSource) renderer.invalidateRecording()
@@ -582,8 +580,11 @@ fun LiquidMenuMorphSurface(
                 val frame = motion.frame
                 val bounds = frame.bounds.translate(-screenOrigin)
                 this.transformOrigin = TransformOrigin(0f, 0f)
-                scaleX = bounds.width / size.width.coerceAtLeast(1f) * frame.contentZoom
-                scaleY = bounds.height / size.height.coerceAtLeast(1f) * frame.contentZoom
+                // The list's original content rect stays top-aligned inside its changing
+                // mask. Only the shared optical zoom is centered on the moving skin.
+                val fit = bounds.width / size.width.coerceAtLeast(1f) * motion.contentFit
+                scaleX = fit * frame.contentZoom
+                scaleY = scaleX
                 translationX = bounds.left + bounds.width * 0.5f * (1f - frame.contentZoom)
                 translationY = bounds.top + bounds.height * 0.5f * (1f - frame.contentZoom)
                 alpha = frame.contentProgress

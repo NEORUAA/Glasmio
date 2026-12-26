@@ -4890,9 +4890,11 @@ half4 main(half4 src, half4 dst) {
         val row = "contact-menu-anchor"
         compose.setContent {
             GlasmioTheme(isDark = false, appearance = GlassAppearance(reduceTransparency = true)) {
-                GlasmioToolbarContactRow(Modifier.testTag(row), enabled = shared.value) {
-                    GlassSurface(Modifier.size(44.dp)) {}
-                    GlassSurface(Modifier.size(44.dp).glasmioMenuAnchor(anchor)) {}
+                GlasmioBackdropProvider(emptyBackdrop()) {
+                    GlasmioToolbarContactRow(Modifier.testTag(row), enabled = shared.value) {
+                        GlassSurface(Modifier.size(44.dp)) {}
+                        GlassSurface(Modifier.size(44.dp).glasmioMenuAnchor(anchor)) {}
+                    }
                 }
             }
         }
@@ -4963,6 +4965,7 @@ half4 main(half4 src, half4 dst) {
                             if (showMorph.value) GlasmioContextMenu(
                                 visible = true, compact = true, menuWidth = 160.dp, heightOverride = 100.dp,
                                 backdrop = menuBackdrop, exportChildBackdrop = false, morphMotion = motion,
+                                morphSourcePortal = anchor.portal,
                                 morphSourceHasGlassBackground = anchor.sourceHasGlassBackground,
                                 morphSourceMaterial = anchor.sourceMaterial,
                                 morphSourceFrostRadius = anchor.sourceFrostRadius,

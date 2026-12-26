@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -54,15 +55,18 @@ class LiquidMenuMorphMotion {
     var isExpandedSettled by mutableStateOf(false)
         private set
     var frame by mutableStateOf(
-        LiquidMenuMorphFrame(Rect.Zero, 0f, 0f, 0f, 1f),
+        LiquidMenuMorphFrame(Rect.Zero, 0f, 0f, 0f, 0f),
     )
         private set
 
     private var source = Rect.Zero
     internal val sourceBounds: Rect get() = source
+    // MagicMorphTransformView keeps the recorded content's aspect ratio independently of the skin.
+    internal val contentFit: Float get() = menuFit.value
+    internal val sourceContentScale: Float get() = sourceScale.value * sourceFit.value
     internal val renderedSourceBlend: Float
         get() = if (removedButton != null) 0f else
-            ((1f - frame.contentProgress / .12f) * (sourcePositionMerge.value / .98f).coerceIn(0f, 1f))
+            ((1f - frame.contentProgress / .12f) * (sourceHandoff.value / .98f).coerceIn(0f, 1f))
             .coerceIn(0f, 1f)
     private var through = Rect.Zero
     private var removedButton: Rect? = null
@@ -71,7 +75,7 @@ class LiquidMenuMorphMotion {
     private var destinationRadius = 0f
     private var portalZoomReferenceHeight = 0f
     private var density = 1f
-    private var opensAbove = false
+    private var openingDirection = 0f
     private var expanded = false
     private var elapsed = 0f
     private var correctionApplied = false
@@ -79,14 +83,12 @@ class LiquidMenuMorphMotion {
     private var lensReleased = false
     private var closingKickReleased = false
     private var sourceKickReleased = false
-    private var portalBlurReleased = false
     private var request = 0
     private var runningRequest: Int? = null
     private var runningJob: Job? = null
 
     private val x = LiquidMenuSpring()
     private val y = LiquidMenuSpring()
-    private val recoilY = LiquidMenuSpring()
     private val width = LiquidMenuSpring()
     private val height = LiquidMenuSpring()
     private val radiusX = LiquidMenuSpring()
@@ -96,7 +98,9 @@ class LiquidMenuMorphMotion {
     private val sourceWidth = LiquidMenuSpring()
     private val sourceHeight = LiquidMenuSpring()
     private val sourceScale = LiquidMenuSpring(0.0005f, 0.01f)
-    private val sourcePositionMerge = LiquidMenuSpring(0.001f, 0.01f)
+    private val sourceHandoff = LiquidMenuSpring(0.001f, 0.01f)
+    private val menuFit = LiquidMenuSpring(0.0005f, 0.01f)
+    private val sourceFit = LiquidMenuSpring(0.0005f, 0.01f)
     private val incomingScale = LiquidMenuSpring(0.0005f, 0.01f)
     private val kick = LiquidMenuSpring()
     private val sourceKick = LiquidMenuSpring()
@@ -104,12 +108,13 @@ class LiquidMenuMorphMotion {
     private val sourceContent = LiquidMenuSpring(0.001f, 0.01f)
     private val lens = LiquidMenuSpring(0.001f, 0.01f)
     private val portalBlur = LiquidMenuSpring(0.001f, 0.01f)
-    private val lensDepth = LiquidMenuSpring(0.001f, 0.01f)
+    private val lensHeight = LiquidMenuSpring(0.05f, 1f)
+    private val displacement = LiquidMenuSpring(0.05f, 1f)
     private val smoothing = LiquidMenuSpring(0.05f, 1f)
     private val channels = listOf(
-        x, y, recoilY, width, height, radiusX, radiusY,
-        sourceX, sourceY, sourceWidth, sourceHeight, sourceScale, sourcePositionMerge, incomingScale,
-        kick, sourceKick, content, sourceContent, lens, lensDepth, portalBlur, smoothing,
+        x, y, width, height, radiusX, radiusY, menuFit, sourceFit,
+        sourceX, sourceY, sourceWidth, sourceHeight, sourceScale, sourceHandoff, incomingScale,
+        kick, sourceKick, content, sourceContent, lens, lensHeight, displacement, portalBlur, smoothing,
     )
 
     fun initialize(source: Rect, target: Rect, targetRadius: Float, density: Float = 1f, through: Rect = source) {
@@ -123,7 +128,7 @@ class LiquidMenuMorphMotion {
         destinationRadius = targetRadius.coerceAtMost(target.size.minDimension / 2f)
         portalZoomReferenceHeight = target.height
         this.density = density
-        opensAbove = target.center.y < source.center.y
+        openingDirection = kotlin.math.sign(target.center.y - through.center.y)
         val diameter = initialIncomingDiameter()
         val incomingCenter = initialIncomingCenter()
         x.reset(incomingCenter.x)
@@ -131,7 +136,6 @@ class LiquidMenuMorphMotion {
         // UIKit starts from a square base item and a separate transform. Multiplying
         // the animated height by that scale keeps the growing droplet rounder than a
         // direct interpolation between the small and final physical rectangles.
-        recoilY.reset(incomingCenter.y)
         width.reset(target.width)
         height.reset(target.width)
         radiusX.reset(target.width / 2f)
@@ -142,13 +146,17 @@ class LiquidMenuMorphMotion {
         sourceWidth.reset(source.width)
         sourceHeight.reset(source.height)
         sourceScale.reset(1f)
-        sourcePositionMerge.reset(0f)
+        sourceHandoff.reset(0f)
+        menuFit.reset(1f)
+        sourceFit.reset(1f)
         kick.reset(0f)
         sourceKick.reset(0f)
         content.reset(0f)
         sourceContent.reset(1f)
-        lens.reset(1f)
-        lensDepth.reset(relativeLensDepth(source))
+        lens.reset(0f)
+        // The glass effect starts at 20 pt, while the portal map starts neutral.
+        lensHeight.reset(20f * density)
+        displacement.reset(0f)
         portalBlur.reset(0f)
         smoothing.reset(0f)
         expanded = false
@@ -158,7 +166,6 @@ class LiquidMenuMorphMotion {
         lensReleased = false
         closingKickReleased = false
         sourceKickReleased = false
-        portalBlurReleased = false
         initialized = true
         isExpandedSettled = false
         frame = calculateFrame()
@@ -183,7 +190,7 @@ class LiquidMenuMorphMotion {
 
     @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
     fun setOpeningDirection(opensAbove: Boolean) {
-        this.opensAbove = opensAbove
+        openingDirection = if (opensAbove) -1f else 1f
     }
 
     suspend fun animateTo(expanded: Boolean) {
@@ -216,12 +223,24 @@ class LiquidMenuMorphMotion {
         runningRequest = currentRequest
         runningJob = currentCoroutineContext().job
         try {
-            var previousFrame = withFrameNanos { it }
+            val durationScale = currentCoroutineContext()[MotionDurationScale]
+            var previousFrame: Long? = null
             while (currentRequest == request) {
-                val currentFrame = withFrameNanos { it }
-                val seconds = ((currentFrame - previousFrame) / 1_000_000_000.0).toFloat()
-                previousFrame = currentFrame
-                if (advanceBy(seconds)) return
+                val done = withFrameNanos { now ->
+                    val previous = previousFrame
+                    previousFrame = now
+                    val factor = durationScale?.scaleFactor ?: 1f
+                    when {
+                        currentRequest != request -> true
+                        factor <= 0f -> {
+                            finishTimeline()
+                            true
+                        }
+                        previous == null -> false
+                        else -> advanceBy((now - previous) / 1_000_000_000f / factor)
+                    }
+                }
+                if (done) return
             }
         } finally {
             if (runningRequest == currentRequest) {
@@ -234,23 +253,16 @@ class LiquidMenuMorphMotion {
     /** Retarget every live channel. Values and velocities are never reset on interruption. */
     fun retarget(expanded: Boolean) {
         if (!initialized) return
-        if (this.expanded != expanded) {
-            // Only the fully hidden source can be re-seeded. During a reversal both
-            // surfaces still contribute to the contour and retain their momentum.
-            if (!expanded && isExpandedSettled) {
-                val pivot = collapsedPivot()
-                sourceX.reset(pivot.x)
-                sourceY.reset(pivot.y)
-                sourceWidth.reset(closingBounds.size.minDimension)
-                sourceHeight.reset(closingBounds.size.minDimension)
-            }
-            val pace = if (expanded) RecoilPlaybackRate else 1f / RecoilPlaybackRate
-            recoilY.scaleVelocity(pace)
-            sourcePositionMerge.scaleVelocity(pace)
-            // Ejection scales local bounds. Absorption interpolates physical dimensions
-            // so a wide button does not grow in width twice as it regains its scale.
-            sourceWidth.convertScale(sourceScale, toLocal = expanded)
-            sourceHeight.convertScale(sourceScale, toLocal = expanded)
+        // Only the fully hidden source can be re-seeded. During a reversal both
+        // surfaces retain their local bounds, independent scales and momentum.
+        if (!expanded && isExpandedSettled) {
+            val pivot = collapsedPivot()
+            sourceX.reset(pivot.x)
+            sourceY.reset(pivot.y)
+            val side = closingBounds.size.minDimension
+            sourceWidth.reset(side)
+            sourceHeight.reset(side)
+            sourceFit.reset(side / closingBounds.width)
         }
         this.expanded = expanded
         isExpandedSettled = false
@@ -261,21 +273,31 @@ class LiquidMenuMorphMotion {
         lensReleased = false
         closingKickReleased = false
         sourceKickReleased = expanded
-        portalBlurReleased = false
         portalBlur.target(1f, BlurInSpring)
-        lens.target(1f, LensOnSpring)
-        lensDepth.target(relativeLensDepth(if (expanded) source else destination), LensOnSpring)
+        // Lens on and Change lensing dimension share a transaction. The final
+        // displacement target uses the arriving item's short side and main spring.
+        val main = if (expanded) EjectSpring else AbsorbSpring
+        lens.target(1f, main)
+        val arriving = if (expanded) destination else closingBounds
+        val depth = 0.3f * minOf(arriving.size.minDimension, 250f * density)
+        lensHeight.target(depth, main)
+        displacement.target(depth, main)
+        sourceFit.target(1f, main)
         if (expanded) {
             removedButton = null
             configureExpansionGeometry()
-            sourcePositionMerge.target(0f, EjectSpring)
+            menuFit.target(1f, EjectSpring)
+            sourceHandoff.target(0f, EjectSpring)
             incomingScale.target(1f, EjectSpring)
-            sourceKick.target(0f, KickSpring)
+            sourceKick.target(0f, EjectSpring)
             sourceContent.target(0f, EjectSpring)
             content.target(1f, EjectSpring)
-            smoothing.target(20f * density, CollapseSpring)
+            smoothing.target(20f * density, SmoothingSpring)
         } else {
-            sourcePositionMerge.target(1f, GlassExpansionSpring)
+            val menuAspect = destination.width / destination.height
+            val sourceAspect = closingBounds.width / closingBounds.height
+            menuFit.target(maxOf(1f, menuAspect / sourceAspect), AbsorbSpring)
+            sourceHandoff.target(1f, AbsorbSpring)
             configureCollapse()
         }
         frame = calculateFrame()
@@ -291,13 +313,12 @@ class LiquidMenuMorphMotion {
         sourceScale.target(0.25f, EjectSpring)
         x.target(destination.center.x, EjectSpring)
         y.target(destination.center.y, EjectSpring)
-        recoilY.target(destination.center.y, EjectSpring)
         width.target(destination.width, EjectSpring)
         height.target(destination.height, EjectSpring)
         // A late resize must retain the correction action that has already occurred.
         radiusX.target(if (correctionApplied) destinationRadius else destination.width, EjectSpring)
         radiusY.target(if (correctionApplied) destinationRadius else destination.width, EjectSpring)
-        kick.target(if (correctionApplied) 0f else kickAmount(-80f), KickSpring)
+        if (!correctionApplied) kick.target(kickAmount(-80f), KickSpring)
     }
 
     /** Advance the exact second-order solutions, splitting at timeline action boundaries. */
@@ -309,7 +330,6 @@ class LiquidMenuMorphMotion {
             val nextAction = minOf(
                 if (expanded && !correctionApplied) CorrectionDelay else Float.POSITIVE_INFINITY,
                 if (!lensReleased) opticalReleaseDelay() else Float.POSITIVE_INFINITY,
-                if (!portalBlurReleased) opticalReleaseDelay() else Float.POSITIVE_INFINITY,
                 if (!smoothingReleased) {
                     if (expanded) SmoothingReleaseDelay else AbsorbSmoothingReleaseDelay
                 } else Float.POSITIVE_INFINITY,
@@ -321,49 +341,43 @@ class LiquidMenuMorphMotion {
                 applyTimelineActions()
                 continue
             }
-            val nextElapsed = elapsed + step
-            val recoilStep = if (expanded) step else step * RecoilPlaybackRate
-            channels.forEach { spring ->
-                val seconds = if (spring === recoilY || spring === sourcePositionMerge) recoilStep else step
-                spring.advance(seconds, snapWhenSettled = expanded)
-            }
-            elapsed = nextElapsed
+            channels.forEach { it.advance(step, snapWhenSettled = false) }
+            elapsed += step
             remaining -= step
         }
         applyTimelineActions()
         val nextFrame = calculateFrame()
         val timelineFinished = smoothingReleased && (expanded || sourceKickReleased)
         val settled = timelineFinished && (channels.all { it.isSettled } || (!expanded && visuallyCollapsed(nextFrame)))
-        if (!expanded && settled) {
-            // Publish the exact resting pose once, with every closing channel completed.
-            channels.forEach { it.finish() }
-            frame = calculateFrame()
-        } else {
-            frame = nextFrame
-        }
-        isExpandedSettled = expanded && settled
+        if (settled) finishTimeline() else frame = nextFrame
         return settled
     }
 
+    private fun finishTimeline() {
+        elapsed = maxOf(elapsed, SmoothingReleaseDelay)
+        applyTimelineActions()
+        channels.forEach { it.finish() }
+        frame = calculateFrame()
+        isExpandedSettled = expanded
+    }
+
     private fun applyTimelineActions() {
-        if (!portalBlurReleased && elapsed + 0.000001f >= opticalReleaseDelay()) {
-            portalBlurReleased = true
-            portalBlur.target(0f, BlurOutSpring)
-        }
         if (!lensReleased && elapsed + 0.000001f >= opticalReleaseDelay()) {
             lensReleased = true
+            portalBlur.target(0f, BlurOutSpring)
             val release = if (expanded) EjectLensOffSpring else AbsorbLensOffSpring
             lens.target(0f, release)
-            lensDepth.target(0f, release)
+            lensHeight.target(0f, release)
+            displacement.target(0f, release)
         }
         if (!expanded) {
             if (!closingKickReleased && elapsed + 0.000001f >= AbsorbEjecteeUnkickDelay) {
                 closingKickReleased = true
-                kick.target(0f, KickSpring)
+                kick.target(0f, AbsorbSpring)
             }
             if (!sourceKickReleased && elapsed + 0.000001f >= AbsorbSourceUnkickDelay) {
                 sourceKickReleased = true
-                sourceKick.target(0f, KickSpring)
+                sourceKick.target(0f, AbsorbSpring)
             }
             if (!smoothingReleased && elapsed + 0.000001f >= AbsorbSmoothingReleaseDelay) {
                 smoothingReleased = true
@@ -376,7 +390,7 @@ class LiquidMenuMorphMotion {
             // Overrounding settles independently after the eject has already gained momentum.
             radiusX.target(destinationRadius, CorrectionSpring)
             radiusY.target(destinationRadius, CorrectionSpring)
-            kick.target(0f, KickSpring)
+            kick.target(0f, EjectSpring)
         }
         if (!smoothingReleased && elapsed + 0.000001f >= SmoothingReleaseDelay) {
             smoothingReleased = true
@@ -391,7 +405,6 @@ class LiquidMenuMorphMotion {
         // tracker. Geometry tracking resolves that layer's bounds center instead of through.
         x.target(target.center.x, AbsorbSpring)
         y.target(target.center.y, AbsorbSpring)
-        recoilY.target(target.center.y, GlassExpansionSpring)
         width.target(destination.width, AbsorbSpring)
         height.target(destination.width, AbsorbSpring)
         incomingScale.target(diameter / destination.width, AbsorbSpring)
@@ -405,19 +418,19 @@ class LiquidMenuMorphMotion {
         sourceWidth.target(target.width, AbsorbSpring)
         sourceHeight.target(target.height, AbsorbSpring)
         sourceScale.target(1f, AbsorbSpring)
-        kick.target(if (removedButton != null || closingKickReleased) 0f else kickAmount(-80f), KickSpring)
-        sourceKick.target(if (removedButton != null || sourceKickReleased) 0f else kickAmount(40f), KickSpring)
+        if (!closingKickReleased && removedButton == null) kick.target(kickAmount(-80f), KickSpring)
+        else kick.target(0f, AbsorbSpring)
+        sourceKick.target(if (removedButton != null || sourceKickReleased) 0f else kickAmount(40f), AbsorbSpring)
         content.target(0f, AbsorbSpring)
         sourceContent.target(if (removedButton != null) 0f else 1f, AbsorbSpring)
         val radius = if (smoothingReleased) 0f else 20f * density
-        val spring = if (smoothingReleased) SmoothingReleaseSpring else AbsorbSmoothingSpring
+        val spring = if (smoothingReleased) SmoothingReleaseSpring else SmoothingSpring
         smoothing.target(radius, spring)
     }
 
     private fun visuallyCollapsed(frame: LiquidMenuMorphFrame): Boolean {
         if (!x.isSettled || !sourceScale.isSettled || !sourceWidth.isSettled || !sourceHeight.isSettled) return false
-        // After the first turn, a subpixel landing can end before a second oscillation.
-        if (!recoilY.isSettled && (sourcePositionMerge.velocity >= 0f || abs(recoilY.velocity) > 30f)) return false
+        if (!sourceX.isSettled || !sourceY.isSettled || !sourceKick.isSettled) return false
         val shell = frame.sourceLobe ?: return false
         val epsilon = 0.25f
         val target = closingBounds
@@ -484,8 +497,8 @@ class LiquidMenuMorphMotion {
     private fun kickAmount(points: Float): Float {
         val heightPoints = destination.height / density
         val heightFactor = ((heightPoints - 60f) / 140f).coerceIn(0.5f, 1f)
-        val anchorY = ((through.center.y - destination.top) / destination.height).coerceIn(0f, 1f)
-        return points * density * heightFactor * (2f * anchorY - 1f)
+        // UIKit supplies the resolved edge (0 or 1), not the center of the trigger.
+        return -points * density * heightFactor * openingDirection
     }
 
     private fun calculateFrame(): LiquidMenuMorphFrame {
@@ -497,31 +510,16 @@ class LiquidMenuMorphMotion {
             size,
         )
         val scale = sourceScale.value.coerceAtLeast(0.01f)
-        val boundsScale = if (expanded) scale else 1f
         val sourceSize = Size(
-            (sourceWidth.value * boundsScale).coerceAtLeast(1f),
-            (sourceHeight.value * boundsScale).coerceAtLeast(1f),
+            (sourceWidth.value * scale).coerceAtLeast(1f),
+            (sourceHeight.value * scale).coerceAtLeast(1f),
         )
-        // Join the button to the contracting panel gradually while retaining vertical recoil.
-        val merge = sourcePositionMerge.value.coerceIn(0f, 1f)
-        val capsuleY = sourceY.value + sourceKick.value * scale
-        val openingDirection = if (opensAbove) -1f else 1f
-        val traveledY = (destination.center.y - closingBounds.center.y) * openingDirection
-        val minimumTravel = if (traveledY == 0f || removedButton != null) 0f else 60f * density
-        // A viewport clamp can move the menu closer to or even past the anchor's center.
-        // Keep the late vertical recoil tied to the edge chosen by the popup provider.
-        val verticalCorrection = (minimumTravel - traveledY).coerceAtLeast(0f) * openingDirection *
-            (1f - sourcePositionMerge.value)
-        val returningY = recoilY.value + kick.value * scaleIn + verticalCorrection
-        val capsuleCenter = Offset(sourceX.value, capsuleY)
-        val returningCenter = Offset(incoming.center.x, returningY)
-        val sourceCenter = capsuleCenter + (returningCenter - capsuleCenter) * (merge * merge * merge)
+        val sourceCenter = Offset(sourceX.value, sourceY.value + sourceKick.value * scale)
         val sourceBounds = Rect(
             Offset(sourceCenter.x - sourceSize.width / 2f, sourceCenter.y - sourceSize.height / 2f),
             sourceSize,
         )
         val sourceRadius = sourceSize.minDimension / 2f
-        val lensHeight = 75f * density * lensDepth.value.coerceIn(0f, 1f)
         // The radius springs overdrive the droplet during ejection. Keep their momentum,
         // but fit each visible corner to its half-extent so adjacent arcs meet tangentially.
         return LiquidMenuMorphFrame(
@@ -540,13 +538,10 @@ class LiquidMenuMorphMotion {
             contentBlur = 4f * density * (1f - content.value.coerceIn(0f, 1f)),
             contentZoom = 1f + (portalZoomScale() - 1f) * portalBlur.value,
             portalBlur = 4f * density * portalBlur.value.coerceAtLeast(0f),
-            lensHeight = lensHeight,
-            lensAmount = minOf(-lensHeight, -0.001f * density),
+            lensHeight = lensHeight.value.coerceAtLeast(0f),
+            lensAmount = -maxOf(displacement.value, 0.001f * density),
         )
     }
-
-    private fun relativeLensDepth(bounds: Rect) =
-        (bounds.size.minDimension / (250f * density)).coerceAtMost(1f)
 
     private fun opticalReleaseDelay(): Float = if (expanded) EjectOpticalReleaseDelay else AbsorbOpticalReleaseDelay
 
@@ -559,27 +554,26 @@ class LiquidMenuMorphMotion {
 
     private companion object {
         const val GeometrySpeed = 0.7f
-        const val CorrectionDelay = 0.1f * GeometrySpeed
+        // Presentation retargets, not the earlier model-layer writes. Medians of the
+        // iOS 27.2 traces in docs/menu-motion.md, in seconds rather than frame counts.
+        const val CorrectionDelay = 0.078f
         const val SmoothingReleaseDelay = 0.3f * GeometrySpeed
-        const val EjectOpticalReleaseDelay = 0.12f * GeometrySpeed
-        const val AbsorbOpticalReleaseDelay = 0.1f * GeometrySpeed
-        const val AbsorbEjecteeUnkickDelay = 0.1f * GeometrySpeed
-        const val AbsorbSourceUnkickDelay = 0.15f * GeometrySpeed
-        const val AbsorbSmoothingReleaseDelay = 0.1f * GeometrySpeed
+        const val EjectOpticalReleaseDelay = 0.095f
+        const val AbsorbEjecteeUnkickDelay = 0.072f
+        const val AbsorbSourceUnkickDelay = 0.122f
+        const val AbsorbOpticalReleaseDelay = AbsorbEjecteeUnkickDelay
+        const val AbsorbSmoothingReleaseDelay = AbsorbEjecteeUnkickDelay
         val CollapseSpring = LiquidMenuSpringSpec(1f, 0.3f * GeometrySpeed)
         val EjectSpring = LiquidMenuSpringSpec(0.75f, 0.5f * GeometrySpeed)
         val CorrectionSpring = EjectSpring
         val KickSpring = LiquidMenuSpringSpec(1f, 0.2f * GeometrySpeed)
         val BlurInSpring = LiquidMenuSpringSpec(1f, 0.3f * GeometrySpeed)
         val BlurOutSpring = LiquidMenuSpringSpec(0.8f, 0.45f * GeometrySpeed)
-        val LensOnSpring = LiquidMenuSpringSpec(1f, 0.2f * GeometrySpeed)
         val EjectLensOffSpring = LiquidMenuSpringSpec(1f, 0.6f * GeometrySpeed)
         val AbsorbLensOffSpring = LiquidMenuSpringSpec(1f, 0.4f * GeometrySpeed)
         val AbsorbSpring = LiquidMenuSpringSpec(0.8f, 0.7f * GeometrySpeed)
-        val AbsorbSmoothingSpring = LiquidMenuSpringSpec(1f, 0.1f * GeometrySpeed)
+        val SmoothingSpring = LiquidMenuSpringSpec(1f, 0.1f * GeometrySpeed)
         val SmoothingReleaseSpring = LiquidMenuSpringSpec(1f, 0.6f * GeometrySpeed)
-        // Retiming the full recoil keeps its approach, peak, and return in phase.
-        val RecoilPlaybackRate = PI.toFloat() / (GlassExpansionSpring.frequency * 0.250f)
     }
 }
 
@@ -605,19 +599,6 @@ class LiquidMenuSpring(
     private var spec = LiquidMenuSpringSpec(1f, 0.3f)
     val isSettled: Boolean get() = abs(value - destination) < valueTolerance && abs(velocity) < velocityTolerance
 
-    internal fun convertScale(scale: LiquidMenuSpring, toLocal: Boolean) {
-        val factor = scale.value.coerceAtLeast(0.01f)
-        val rate = if (scale.value > 0.01f) scale.velocity else 0f
-        // Convert velocity with the product rule to preserve motion on reversal.
-        if (toLocal) {
-            value /= factor
-            velocity = (velocity - value * rate) / factor
-        } else {
-            velocity = velocity * factor + value * rate
-            value *= factor
-        }
-    }
-
     fun reset(value: Float) {
         this.value = value
         destination = value
@@ -638,10 +619,6 @@ class LiquidMenuSpring(
     fun finish() {
         value = destination
         velocity = 0f
-    }
-
-    internal fun scaleVelocity(pace: Float) {
-        velocity *= pace
     }
 
     fun advance(seconds: Float) = advance(seconds, snapWhenSettled = true)
