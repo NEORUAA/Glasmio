@@ -881,7 +881,31 @@ private fun SamplePinnedPage(
             { Box(Modifier.fillMaxSize().drawWithContent { drawLayer(source.graphicsLayer) }) }
         },
     ) { padding ->
-        content(SamplePageLayout(title, padding, state, collapseProgress))
+        val listPadding = if (entry.alwaysCompact) padding else rememberTitleScrollPadding(state, padding)
+        content(SamplePageLayout(title, listPadding, state, collapseProgress))
+    }
+}
+
+@Composable
+private fun rememberTitleScrollPadding(state: LazyListState, padding: PaddingValues): PaddingValues {
+    val density = LocalDensity.current
+    val minimumBottom = remember(state, density) {
+        derivedStateOf {
+            val layout = state.layoutInfo
+            val items = layout.visibleItemsInfo
+            val last = items.lastOrNull() ?: return@derivedStateOf 0.dp
+            if (last.index != layout.totalItemsCount - 1) return@derivedStateOf 0.dp
+            // Item zero is the large title. Keep a viewport of content below it, even on short pages.
+            val first = items.getOrNull(1 - items.first().index) ?: return@derivedStateOf 0.dp
+            val bodyHeight = last.offset + last.size - first.offset
+            with(density) { (layout.viewportEndOffset - bodyHeight).coerceAtLeast(0).toDp() }
+        }
+    }.value
+    if (minimumBottom <= padding.calculateBottomPadding()) return padding
+    return remember(padding, minimumBottom) {
+        object : PaddingValues by padding {
+            override fun calculateBottomPadding() = minimumBottom
+        }
     }
 }
 
