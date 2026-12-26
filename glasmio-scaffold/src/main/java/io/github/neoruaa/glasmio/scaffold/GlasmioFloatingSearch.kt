@@ -100,6 +100,7 @@ import io.github.neoruaa.glasmio.ui.CompactBottomControlIconSize
 import io.github.neoruaa.glasmio.ui.CompactBottomControlSize
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationIcon
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import io.github.neoruaa.glasmio.ui.GlasmioBadgedBox
@@ -466,12 +467,39 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
     horizontalAccessorySpace: Dp = 0.dp,
     onExpandedMainWidthChanged: ((Int) -> Unit)? = null,
     equalHorizontalTabs: Boolean = false,
+) = GlasmioNavigationBarWithTrailingItem(
+    items, trailingItem, selectedKey, onSelected, onExpand, compactProgress, style, onReselect,
+    modifier, detachTrailingItem, compactSize, backdrop, onItemBoundsChanged,
+    horizontalAccessorySpace, onExpandedMainWidthChanged, equalHorizontalTabs, iconOverrides = emptyMap(),
+)
+
+/** Renders [iconOverrides] by key for both main tabs and the trailing item, joined or detached. */
+@Composable
+fun <T> GlasmioNavigationBarWithTrailingItem(
+    items: List<GlasmioTabItem<T>>,
+    trailingItem: GlasmioTabItem<T>,
+    selectedKey: T,
+    onSelected: (T) -> Unit,
+    onExpand: () -> Unit,
+    compactProgress: State<Float>,
+    style: GlasmioNavigationBarStyle,
+    onReselect: ((T) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    detachTrailingItem: Boolean = true,
+    compactSize: Dp = CompactBottomControlSize,
+    backdrop: Backdrop = LocalGlassBackdrop.current,
+    onItemBoundsChanged: ((T, Rect) -> Unit)? = null,
+    horizontalAccessorySpace: Dp = 0.dp,
+    onExpandedMainWidthChanged: ((Int) -> Unit)? = null,
+    equalHorizontalTabs: Boolean = false,
+    iconOverrides: Map<T, GlasmioNavigationIcon>,
 ) {
     require(items.isNotEmpty()) { "At least one main navigation item is required." }
     require(items.none { it.key == trailingItem.key }) { "The trailing item key must be unique." }
     val mainItems = remember(items, trailingItem, detachTrailingItem) {
         if (detachTrailingItem) items else items + trailingItem
     }
+    val trailingIcon = iconOverrides[trailingItem.key]
     val isHorizontal = style == GlasmioNavigationBarStyle.Horizontal
     val surfaceHeight = style.surfaceHeight
     val auxiliaryActive = remember(compactProgress, detachTrailingItem) {
@@ -501,6 +529,7 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                     compactProgress = compactProgress,
                     style = style,
                     equalHorizontalTabs = equalHorizontalTabs,
+                    iconOverrides = iconOverrides,
                     compactSize = compactSize,
                     backdrop = backdrop,
                     modifier = Modifier.zIndex(1f),
@@ -541,16 +570,23 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                             modifier = iconMovement,
                             announceBadge = false,
                         ) {
-                            SfIcon(
-                                trailingItem.symbol,
-                                contentDescription = trailingItem.contentDescription,
-                                tint = LocalGlassColors.current.let { if (trailingItem.key == selectedKey) it.accent else it.content },
-                                size = style.iconSize,
-                                fontSize = if (isHorizontal) TextUnit.Unspecified else 16.sp,
-                                weight = if (isHorizontal) null else FontWeight.Medium,
-                                fontFeatureSettings = "'ss16' 1",
-                                fitGlyphToBounds = isHorizontal,
-                            )
+                            val iconTint = LocalGlassColors.current.let {
+                                if (trailingItem.key == selectedKey) it.accent else it.content
+                            }
+                            if (trailingIcon != null) {
+                                trailingIcon(Modifier, style.iconSize, iconTint)
+                            } else {
+                                SfIcon(
+                                    trailingItem.symbol,
+                                    contentDescription = trailingItem.contentDescription,
+                                    tint = iconTint,
+                                    size = style.iconSize,
+                                    fontSize = if (isHorizontal) TextUnit.Unspecified else 16.sp,
+                                    weight = if (isHorizontal) null else FontWeight.Medium,
+                                    fontFeatureSettings = "'ss16' 1",
+                                    fitGlyphToBounds = isHorizontal,
+                                )
+                            }
                         }
                     }
                 }

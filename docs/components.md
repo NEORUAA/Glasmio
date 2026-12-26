@@ -726,6 +726,26 @@ when no navigation host owns dismissal. Use
 
 `GlasmioNavigationBarWithTrailingItem` shares that contract and adds one caller-owned `trailingItem`. With `detachTrailingItem = true`, it occupies a separate icon-only capsule; with `false`, its expanded form is a normal item with its icon and label in the main capsule. Compact mode gives the trailing role its own icon-only button in either configuration. The main and trailing geometries use the same compact progress and spring, preserving the supplied key and `onSelected` callback through retargeting. The wrapper owns their `BottomNavigationContact`; supply outer padding and window insets on its modifier.
 
+Both bottom bar functions accept an `iconOverrides` map keyed by
+`GlasmioTabItem.key`. Only the listed items replace their icon; other items
+still render their SF Symbol. The bar continues to own badges, accessibility,
+and selection. Use `GlasmioIconProvider` instead if you only need to map a
+symbol name to a fallback vector throughout a subtree.
+
+```kotlin
+// Pass this map as iconOverrides; homeVector is the app's ImageVector.
+val iconOverrides = mapOf<String, GlasmioNavigationIcon>(
+    "home" to { modifier, size, tint ->
+        Icon(homeVector, contentDescription = null, modifier = modifier.size(size), tint = tint)
+    },
+)
+```
+
+Apply the given modifier to the icon root. Use the given tint for monochrome
+vectors; full-color artwork can keep its own colors. Keep the renderer
+non-interactive: the bar handles taps, and may compose the same artwork in
+its glass sampling layer.
+
 `GlasmioNavigationBarStyle.Horizontal` uses the same 44 dp capsule height as
 `GlasmioTabBar`. The icon and label sit side by side at the cascading menu's
 header sizes: a 20 dp icon and `IosTypography.footnote` (13 sp at default type

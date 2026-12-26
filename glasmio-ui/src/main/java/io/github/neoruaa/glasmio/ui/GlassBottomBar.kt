@@ -126,6 +126,13 @@ data class GlasmioTabItem<T>(
     ): GlasmioTabItem<T> = copy(key, label, symbol, contentDescription, badge)
 }
 
+/**
+ * Visual content for a bottom bar icon. Apply the supplied [Modifier] to its root, honor the size,
+ * and apply the tint to monochrome artwork. The bar supplies accessibility and click behavior.
+ * The renderer may also be composed in the glass lens's sampling layer.
+ */
+typealias GlasmioNavigationIcon = @Composable (modifier: Modifier, size: Dp, tint: Color) -> Unit
+
 @androidx.compose.runtime.Immutable
 private data class StableGlassTabItems<T>(
     val values: List<GlasmioTabItem<T>>,
@@ -401,6 +408,30 @@ fun <T> GlasmioNavigationBar(
     onItemIconBoundsChanged: ((T, Rect) -> Unit)? = null,
     style: GlasmioNavigationBarStyle,
     equalHorizontalTabs: Boolean = false,
+) = GlasmioNavigationBar(
+    items, selectedKey, onSelected, onReselect, onExpand, compactProgress, compactSize,
+    modifier, backdrop, onItemBoundsChanged, compactItem, onItemIconBoundsChanged, style,
+    equalHorizontalTabs = equalHorizontalTabs, iconOverrides = emptyMap(),
+)
+
+/** Renders [iconOverrides] by item key. Items without an override still render their SF Symbol. */
+@Composable
+fun <T> GlasmioNavigationBar(
+    items: List<GlasmioTabItem<T>>,
+    selectedKey: T,
+    onSelected: (T) -> Unit,
+    onReselect: ((T) -> Unit)? = null,
+    onExpand: () -> Unit,
+    compactProgress: State<Float>,
+    compactSize: Dp,
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop = LocalGlassBackdrop.current,
+    onItemBoundsChanged: ((T, Rect) -> Unit)? = null,
+    compactItem: GlasmioTabItem<T>? = null,
+    onItemIconBoundsChanged: ((T, Rect) -> Unit)? = null,
+    style: GlasmioNavigationBarStyle,
+    equalHorizontalTabs: Boolean = false,
+    iconOverrides: Map<T, GlasmioNavigationIcon>,
 ) {
     require(items.isNotEmpty())
     val isHorizontal = style == GlasmioNavigationBarStyle.Horizontal
@@ -428,11 +459,13 @@ fun <T> GlasmioNavigationBar(
     }
     val stableItems = remember(items) { StableGlassTabItems(items) }
     val tabItems = stableItems.values
-    val nativeShortItems = !isHorizontal && hasNativeShortTabs(tabItems)
+    val hasCustomTabs = iconOverrides.isNotEmpty() && tabItems.any { it.key in iconOverrides }
+    val nativeShortItems = !isHorizontal && !hasCustomTabs && hasNativeShortTabs(tabItems)
     val selectedItemIndex = tabItems.indexOfFirst { it.key == selectedKey }
     val hasSelection = selectedItemIndex >= 0
     val selectedIndex = selectedItemIndex.coerceAtLeast(0)
     val selectedItem = tabItems[selectedIndex]
+    val selectedIcon = iconOverrides[selectedItem.key]
     val materialContext = rememberGlassMaterialContext()
     val colors = materialContext.colors
     val appearance = LocalGlassAppearance.current
@@ -723,29 +756,40 @@ fun <T> GlasmioNavigationBar(
             visibilityThreshold = .001f,
             label = "Navigation platter press",
         )
-        val selectedIconColorFilterState: State<ColorFilter> = remember(
-            selectionPressProgressState,
-            colors.accent,
-            colors.content,
-        ) {
-            derivedStateOf {
-                ColorFilter.tint(
+        val selectedIconTintState = if (hasSelection && selectedIcon != null) {
+            remember(selectionPressProgressState, colors.accent, colors.content) {
+                derivedStateOf {
                     androidx.compose.ui.graphics.lerp(
                         colors.accent,
                         colors.content,
                         selectionPressProgressState.value,
-                    ),
-                )
+                    )
+                }
+            }
+        } else null
+        val selectedIconColorFilterState: State<ColorFilter> = if (selectedIconTintState != null) {
+            remember(selectedIconTintState) {
+                derivedStateOf { ColorFilter.tint(selectedIconTintState.value) }
+            }
+        } else {
+            remember(selectionPressProgressState, colors.accent, colors.content) {
+                derivedStateOf {
+                    ColorFilter.tint(
+                        androidx.compose.ui.graphics.lerp(
+                            colors.accent,
+                            colors.content,
+                            selectionPressProgressState.value,
+                        ),
+                    )
+                }
             }
         }
         val hiddenSelectedIconColorFilterState = navigationLensSourceColorFilter(
             colors, selectedIconColorFilterState,
         )
-        val lensSourceAccentFilter = remember(colors.accent) {
-            ColorFilter.tint(colors.accent)
-        }
-        val lensSourceAccentModifier = remember(lensSourceAccentFilter) {
-            Modifier.graphicsLayer(colorFilter = lensSourceAccentFilter)
+        val lensSourceAccentModifier = remember(colors.accent) {
+            val filter = ColorFilter.tint(colors.accent)
+            Modifier.graphicsLayer(colorFilter = filter)
         }
         val visibleTabContentScale = remember {
             { 1f }
@@ -1069,10 +1113,12 @@ fun <T> GlasmioNavigationBar(
                             onItemIconBoundsChanged = onItemIconBoundsChanged,
                             style = style,
                             equalHorizontalTabs = equalTabs,
+                            iconOverrides = iconOverrides,
                         )
                     }
                     if (hasSelection || compactMode) MorphingSelectedNavigationItem(
                         item = selectedItem,
+                        iconContent = selectedIcon,
                         compactProgress = compactState,
                         fullWidthPx = fullWidthPx,
                         compactWidthPx = compactWidthPx,
@@ -1086,6 +1132,7 @@ fun <T> GlasmioNavigationBar(
                         labelAlpha = tabContentAlpha,
                         selectedIconColorFilter = selectedIconColorFilterState.takeIf { hasSelection },
                         contentColor = colors.content,
+                        selectedIconTintState = selectedIconTintState,
                         panelScale = selectedTabPanelScale,
                         iconAlpha = if (compactItem != null) tabContentAlpha else null,
                         onIconBoundsChanged = onItemIconBoundsChanged?.let { callback ->
@@ -1096,6 +1143,7 @@ fun <T> GlasmioNavigationBar(
                     )
                     if (compactItem != null) MorphingSelectedNavigationItem(
                         item = compactItem,
+                        iconContent = iconOverrides[compactItem.key],
                         compactProgress = compactState,
                         fullWidthPx = fullWidthPx,
                         compactWidthPx = compactWidthPx,
@@ -1139,8 +1187,10 @@ fun <T> GlasmioNavigationBar(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .then(lensSourceAccentModifier),
+                            .then(if (hasCustomTabs) Modifier else lensSourceAccentModifier),
                     ) {
+                        // Tint built-in artwork and labels without flattening custom artwork.
+                        val itemAccent = if (hasCustomTabs) lensSourceAccentModifier else Modifier
                         FullTabContent(
                             items = stableItems,
                             selectedKey = selectedKey,
@@ -1155,9 +1205,13 @@ fun <T> GlasmioNavigationBar(
                             selectedContentSource = true,
                             style = style,
                             equalHorizontalTabs = equalTabs,
+                            iconOverrides = iconOverrides,
+                            sourceAccentModifier = itemAccent,
                         )
                         MorphingSelectedNavigationItem(
                             item = selectedItem,
+                            iconContent = selectedIcon,
+                            sourceAccentModifier = itemAccent,
                             compactProgress = compactState,
                             fullWidthPx = fullWidthPx,
                             compactWidthPx = compactWidthPx,
@@ -1285,6 +1339,8 @@ private fun <T> FullTabContent(
     onItemIconBoundsChanged: ((T, Rect) -> Unit)? = null,
     style: GlasmioNavigationBarStyle,
     equalHorizontalTabs: Boolean = false,
+    iconOverrides: Map<T, GlasmioNavigationIcon>,
+    sourceAccentModifier: Modifier = Modifier,
 ) {
     val scale = LocalLiquidTabScale.current
     val density = LocalDensity.current
@@ -1293,6 +1349,7 @@ private fun <T> FullTabContent(
         content = {
             items.values.forEachIndexed { index, item ->
                 val selected = item.key == selectedKey
+                val iconContent = iconOverrides[item.key]
                 Layout(
                     modifier = Modifier
                         .fillMaxHeight()
@@ -1306,7 +1363,10 @@ private fun <T> FullTabContent(
                                     role = Role.Tab,
                                     onClick = { onSelected(item.key) },
                                 )
-                                .semantics { this.selected = selected }
+                                .semantics {
+                                    this.selected = selected
+                                    if (iconContent != null) contentDescription = item.contentDescription
+                                }
                                 .glasmioBadgeSemantics(item.badge),
                         )
                         .then(
@@ -1331,6 +1391,8 @@ private fun <T> FullTabContent(
                         ) {
                             NavigationTabContent(
                                 item = item,
+                                iconContent = iconContent,
+                                sourceAccentModifier = sourceAccentModifier,
                                 selected = selected,
                                 labelMaxWidth = expandedTabs.labelMaxWidth(index, items.values.size, density),
                                 // The selected placeholder stays transparent while the separate
@@ -1450,6 +1512,9 @@ private fun <T> NavigationTabContent(
     iconAlpha: (() -> Float)? = null,
     onIconBoundsChanged: ((Rect) -> Unit)? = null,
     style: GlasmioNavigationBarStyle,
+    selectedIconTintState: State<Color>? = null,
+    iconContent: GlasmioNavigationIcon?,
+    sourceAccentModifier: Modifier,
 ) {
     val colors = LocalGlassColors.current
     val isHorizontal = style == GlasmioNavigationBarStyle.Horizontal
@@ -1462,25 +1527,30 @@ private fun <T> NavigationTabContent(
     GlasmioBadgedBox(
         item.badge,
         // The portrait inset belongs to the icon and its badge so both clear the rail's clip.
-        modifier = iconFade.then(iconPadding),
+        modifier = iconFade.then(iconPadding).then(if (iconContent == null) sourceAccentModifier else Modifier),
         announceBadge = false,
     ) {
-        SfIcon(
-            symbol = item.symbol,
-            contentDescription = item.contentDescription,
-            tint = if (selected) selectedIconTint ?: colors.accent else colors.content,
-            size = style.iconSize,
-            fontSize = if (isHorizontal) TextUnit.Unspecified else 16.sp,
-            weight = if (isHorizontal) null else FontWeight.Medium,
-            fontFeatureSettings = "'ss16' 1",
-            fitGlyphToBounds = isHorizontal,
-            modifier = Modifier
-                .then(
-                    if (onIconBoundsChanged != null) Modifier.onGloballyPositioned {
-                        onIconBoundsChanged(it.boundsInWindow())
-                    } else Modifier,
-                )
-                .then(
+        val iconBounds = if (onIconBoundsChanged != null) Modifier.onGloballyPositioned {
+            onIconBoundsChanged(it.boundsInWindow())
+        } else Modifier
+        if (iconContent != null) {
+            val iconTint = when {
+                selectedContentSource -> colors.accent
+                selected -> selectedIconTintState?.value ?: selectedIconTint ?: colors.accent
+                else -> colors.content
+            }
+            iconContent(iconBounds, style.iconSize, iconTint)
+        } else {
+            SfIcon(
+                symbol = item.symbol,
+                contentDescription = item.contentDescription,
+                tint = if (selected) selectedIconTint ?: colors.accent else colors.content,
+                size = style.iconSize,
+                fontSize = if (isHorizontal) TextUnit.Unspecified else 16.sp,
+                weight = if (isHorizontal) null else FontWeight.Medium,
+                fontFeatureSettings = "'ss16' 1",
+                fitGlyphToBounds = isHorizontal,
+                modifier = iconBounds.then(
                     if (selected && (selectedColorFilter != null || rasterizeBeforeScale)) {
                         Modifier.graphicsLayer {
                             colorFilter = selectedColorFilter?.value
@@ -1490,7 +1560,8 @@ private fun <T> NavigationTabContent(
                         Modifier
                     },
                 ),
-        )
+            )
+        }
     }
     Text(
         text = item.label,
@@ -1505,6 +1576,7 @@ private fun <T> NavigationTabContent(
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .widthIn(max = labelMaxWidth)
+            .then(sourceAccentModifier)
             .then(
                 if (isHorizontal) {
                     val collapse = if (labelAlpha != null) Modifier.collapseHorizontally(labelAlpha) else Modifier
@@ -1587,6 +1659,9 @@ internal fun <T> BoxScope.MorphingSelectedNavigationItem(
     style: GlasmioNavigationBarStyle = GlasmioNavigationBarStyle.Portrait,
     expandedTabCenterPx: Float? = null,
     equalHorizontalTabs: Boolean = false,
+    selectedIconTintState: State<Color>? = null,
+    iconContent: GlasmioNavigationIcon? = null,
+    sourceAccentModifier: Modifier = Modifier,
 ) {
     val sharedTabScale = LocalLiquidTabScale.current
     val density = LocalDensity.current
@@ -1665,10 +1740,13 @@ internal fun <T> BoxScope.MorphingSelectedNavigationItem(
         ) {
             NavigationTabContent(
                 item = item,
+                iconContent = iconContent,
+                sourceAccentModifier = sourceAccentModifier,
                 selected = true,
                 labelMaxWidth = expandedTabs.labelMaxWidth(0, itemCount, density),
                 selectedColorFilter = selectedIconColorFilter,
                 selectedIconTint = contentColor,
+                selectedIconTintState = selectedIconTintState,
                 labelAlpha = labelAlpha,
                 // Match the filtered path's individual raster bounds before the tab
                 // scales, even when the opaque parent makes both inner tints redundant.
