@@ -336,12 +336,35 @@ fun rememberStationaryBackdrop(
     return remember(source, samplingCoordinates) { StationaryBackdrop(source, samplingCoordinates) }
 }
 
-private class StationaryBackdrop(
-    private val source: Backdrop,
+internal class StationaryBackdrop(
+    val source: Backdrop,
     private val samplingCoordinates: () -> LayoutCoordinates?,
 ) : Backdrop {
     private val layerScope = GraphicsLayerBlockScope()
     private val inverseLayer = Matrix()
+
+    /** Only the popover's uniform, tip-anchored scale can be moved after the mip passes. */
+    fun mipTransform(
+        density: Density,
+        layerBlock: GraphicsLayerScope.() -> Unit,
+        padding: Float,
+    ): StationaryMipTransform? {
+        if (source !is CrossWindowBackdrop && source !is SharedGlassBackdrop) return null
+        val host = samplingCoordinates()?.takeIf { it.isAttached } ?: return null
+        val size = Size(host.size.width.toFloat(), host.size.height.toFloat())
+        layerScope.reset(density, size)
+        layerBlock(layerScope)
+        if (!layerScope.canReprojectMip()) return null
+        val origin = host.positionOnScreen()
+        if (!origin.x.isFinite() || !origin.y.isFinite()) return null
+        val tip = layerScope.transformOrigin
+        val pivot = Offset(
+            padding + size.width * tip.pivotFractionX * OutlineCaptureScale,
+            padding + size.height * tip.pivotFractionY * OutlineCaptureScale,
+        )
+        val revision = (source as? SharedGlassBackdrop)?.captureRevision(host)
+        return StationaryMipTransform(this, origin, size, padding, revision, pivot, layerScope.scaleX)
+    }
 
     override val isCoordinatesDependent: Boolean get() = true
 
@@ -446,16 +469,20 @@ fun rememberDetachedSharedGlassBackdrop(backdrop: Backdrop, enabled: () -> Boole
     return remember(shared, activation) { shared.withDeferredCapture(activation) }
 }
 
+// Unwrap only for lifecycle notifications. Sampling still goes through the stationary host.
+private val Backdrop.sharedCaptureSource: SharedGlassBackdrop?
+    get() = (if (this is StationaryBackdrop) source else this) as? SharedGlassBackdrop
+
 internal fun Backdrop.observeDetachedSharedBackdrop(
     node: DelegatableNode,
     coordinates: LayoutCoordinates?,
     canvas: Canvas,
 ) {
-    (this as? SharedGlassBackdrop)?.observeDetachedCapture(node, coordinates, canvas)
+    sharedCaptureSource?.observeDetachedCapture(node, coordinates, canvas)
 }
 
 internal fun Backdrop.hasDeferredSharedCapture(): Boolean =
-    this is SharedGlassBackdrop && hasDeferredCapture
+    sharedCaptureSource?.hasDeferredCapture == true
 
 /** A morph records in root coordinates, but only needs pixels inside its capture viewport. */
 interface ViewportBackdrop : Backdrop {
@@ -500,6 +527,9 @@ private class SharedGlassBackdrop(
         SharedGlassBackdrop(base, source, null, null, deferredCapture = activation, liveFallback = this)
 
     val hasDeferredCapture: Boolean get() = deferredCapture != null
+
+    fun captureRevision(host: LayoutCoordinates): Int? =
+        deferredCapture?.readyFor(host, hardwareCanvas = true)?.detachedCapture?.captureRevision
 
     fun observeDetachedCapture(
         node: DelegatableNode, coordinates: LayoutCoordinates?, canvas: Canvas,

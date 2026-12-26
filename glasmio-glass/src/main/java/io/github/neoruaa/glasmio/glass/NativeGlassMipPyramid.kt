@@ -562,6 +562,7 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
     private var pyramidSourceSize = IntSize.Zero
     private var pyramidSourceEffect: androidx.compose.ui.graphics.RenderEffect? = null
     private var privateBase = false
+    private var stationaryFrame: StationaryMipTransform? = null
     private var opticalLayer: GraphicsLayer? = null
     private var opticalContext: RecordingContext? = null
     private var recordedControl: NativeGlassMipAtlas? = null
@@ -777,6 +778,7 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
         recordedControl = null
         recordedPyramid = null
         pyramidContext = recordingScope.recordingContext()
+        stationaryFrame = null
         val sharedBase = shared.levelLayer(0)
         val sharedBaseSize = shared.levelSize(0)
         val baseOffsetX = padding + translation.x * 0.5f
@@ -816,6 +818,26 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
         return output
     }
 
+    /** Repack the retained screen-space levels without re-recording the base or blur passes. */
+    private fun recordStationaryAtlas(
+        atlas: NativeGlassMipAtlas,
+        frame: StationaryMipTransform,
+        record: (GraphicsLayer, IntSize, DrawScope.() -> Unit) -> Unit,
+    ): GraphicsLayer {
+        val output = requireNotNull(assembled)
+        record(output, atlas.size) {
+            atlas.rects.forEachIndexed { index, rect ->
+                val layer = if (index == 0) requireNotNull(base) else tiles[index - 1]
+                translate(rect.left.toFloat(), rect.top.toFloat()) {
+                    clipRect(0f, 0f, rect.width.toFloat(), rect.height.toFloat()) {
+                        frame.draw(this, layer, atlas.baseSize, rect.size)
+                    }
+                }
+            }
+        }
+        return output
+    }
+
     fun recordPyramid(
         atlas: NativeGlassMipAtlas,
         record: (GraphicsLayer, IntSize, DrawScope.() -> Unit) -> Unit,
@@ -828,9 +850,12 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
         recordingScope: DrawScope? = null,
         sourceSupport: IntRect? = null,
         privateCapture: Boolean = false,
+        stationary: StationaryMipTransform? = null,
     ): GraphicsLayer {
         recordedControl = null
         sharedPyramidBase = null
+        val previousFrame = stationaryFrame
+        stationaryFrame = stationary
         val directSource = sourceLayer?.takeIf { inputEffects.isEmpty() }
         val canReplayBase = privateCapture && directSource == null && inputEffects.isEmpty()
         val directContext = recordingScope?.recordingContext()
@@ -842,6 +867,9 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
         if (!regionChanged && hardware &&
             recordedPyramid === atlas && pyramidContext == directContext
         ) {
+            if (stationary != null && stationary.sharesCapture(previousFrame)) {
+                return recordStationaryAtlas(atlas, stationary, record)
+            }
             if (canReplayBase && privateBase) {
                 val baseRecordSize = baseBacking.resolve(atlas.baseSize, alignTo64 = alignBacking)
                 record(requireNotNull(base), baseRecordSize) {
@@ -985,7 +1013,9 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
         // The final filter materializes this packed input; packing alone needs no copy target.
         output.compositingStrategy = CompositingStrategy.Auto
         output.renderEffect = null
-        record(output, atlas.size) {
+        if (stationary != null) {
+            recordStationaryAtlas(atlas, stationary, record)
+        } else record(output, atlas.size) {
             val consumerCrops = atlas.consumerRegions
             if (consumerCrops != null || regions != null) {
                 // HWUI evaluates the filter on the original atlas extent and grid. Limit
@@ -1042,6 +1072,7 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
         sharedPyramid: SharedStaticMipPyramid? = null,
         sharedTranslation: Offset = Offset.Zero,
         sharedPadding: Float = 0f,
+        stationary: StationaryMipTransform? = null,
     ) {
         val assembledLayer = if (sharedPyramid != null && recordingScope != null && Build.VERSION.SDK_INT >= 33) {
             recordFromSharedPyramid(atlas, sharedPyramid, sharedTranslation, sharedPadding, record, recordingScope)
@@ -1054,6 +1085,7 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
             recordingScope = recordingScope,
             sourceSupport = sourceSupport,
             privateCapture = privateCapture,
+            stationary = stationary,
         )
         val optical = opticalLayer ?: context.createGraphicsLayer().also { opticalLayer = it }
         optical.clip = true
@@ -1089,7 +1121,14 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
                     }
                 } else {
                     translate(-stage.opticalOrigin.x, -stage.opticalOrigin.y) {
-                        drawLayer(requireNotNull(base))
+                        // The two-rate completion samples L0 separately from the optical atlas.
+                        val raw = requireNotNull(base)
+                        val frame = stationaryFrame
+                        if (frame == null) drawLayer(raw)
+                        else {
+                            val size = requireNotNull(recordedPyramid).baseSize
+                            frame.draw(this, raw, size, size)
+                        }
                     }
                 }
             }
@@ -1127,6 +1166,7 @@ internal class NativeGlassAtlasPasses(private val context: GraphicsContext) {
         sharedPyramidBaseSize = IntSize.Zero
         sharedPyramidOffset = Offset.Zero
         privateBase = false
+        stationaryFrame = null
         recordedPyramid = null
         pyramidContext = null
         pyramidSource = null

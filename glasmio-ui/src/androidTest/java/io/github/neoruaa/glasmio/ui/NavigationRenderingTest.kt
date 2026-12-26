@@ -161,6 +161,11 @@ import io.github.neoruaa.glasmio.glass.NavigationDropShadowRenderer
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.rememberSettledBackdrop
+import io.github.neoruaa.glasmio.glass.rememberSharedGlassBackdrop
+import io.github.neoruaa.glasmio.glass.rememberDetachedSharedGlassBackdrop
+import io.github.neoruaa.glasmio.glass.rememberStationaryBackdrop
+import io.github.neoruaa.glasmio.glass.StationaryBackdrop
+import io.github.neoruaa.glasmio.glass.hasDeferredSharedCapture
 import io.github.neoruaa.glasmio.glass.LocalControlLensBackdrop
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.GlassSurface
@@ -2001,6 +2006,60 @@ half4 main(half4 src, half4 dst) {
             assertTrue("A recent distinct field must remain cached after overflow", sources[17].first() === sources[21].first())
             assertEquals("Eviction does not change the rebuilt source", sources[11].first(), sources[22].first())
             assertTrue("Overflow must release and rebuild the least recently used source", sources[11].first() !== sources[22].first())
+        }
+    }
+
+    @Test
+    fun popoverReprojectsRetainedMipsAndResumesLiveSamplingAtRest() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val phase = mutableIntStateOf(0)
+        val recordings = Array(3) { ArrayList<Pair<Int, Int>>() }
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                val context = androidx.compose.ui.platform.LocalGraphicsContext.current
+                val passes = remember(context) { io.github.neoruaa.glasmio.glass.NativeGlassAtlasPasses(context) }
+                DisposableEffect(passes) { onDispose { passes.release() } }
+                val pyramid = remember { io.github.neoruaa.glasmio.glass.NativeGlassMipPyramid(
+                    io.github.neoruaa.glasmio.glass.render.RuntimeShaderCacheImpl()) }
+                val source = rememberLayerBackdrop()
+                val shared = rememberDetachedSharedGlassBackdrop(rememberSharedGlassBackdrop(source, source)) { true }
+                val host = remember { mutableStateOf<LayoutCoordinates?>(null) }
+                val stationary = rememberStationaryBackdrop(shared) { host.value } as StationaryBackdrop
+                assertEquals(android.os.Build.VERSION.SDK_INT >= 34, stationary.hasDeferredSharedCapture())
+                Canvas(Modifier.requiredSize(130.dp, 98.dp).testTag("popover-mips")
+                    .onGloballyPositioned { host.value = it }) {
+                    val current = phase.intValue
+                    val frame = stationary.mipTransform(this, {
+                        scaleX = when (current) { 0 -> .5f; 1 -> 1.012f; else -> 1f }
+                        scaleY = scaleX
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, .5f)
+                    }, 0f)
+                    assertEquals(current != 2, frame != null)
+                    val atlas = pyramid.atlas(null, androidx.compose.ui.unit.IntSize(65, 49), 3f,
+                        allowHardwareLinearSampling = true)
+                    var calls = 0
+                    var records = 0
+                    val output = passes.recordPyramid(atlas, record = { layer, size, block ->
+                        records++
+                        layer.record(this, layoutDirection, size, block)
+                    }, sourceBlock = {
+                        calls++
+                        drawRect(if (current == 2) Color.Green else Color.Blue)
+                        drawRect(Color.Red, size = Size(20f, 49f))
+                    }, recordingScope = this, stationary = frame)
+                    drawLayer(output)
+                    recordings[current] += records to calls
+                }
+            }
+        }
+        for (current in recordings.indices) {
+            compose.runOnIdle { phase.intValue = current }
+            val pixels = compose.onNodeWithTag("popover-mips").captureToImage().toPixelMap()
+            val (records, calls) = recordings[current].first()
+            assertEquals(if (current == 1) 0 else 1, calls)
+            if (current == 1) assertEquals("Only repack the retained tiles", 1, records)
+            val expected = when (current) { 0 -> Color.Red; 1 -> Color.Blue; else -> Color.Green }
+            assertEquals(expected, pixels[30, 24])
         }
     }
 
