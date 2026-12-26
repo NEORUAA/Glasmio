@@ -513,7 +513,7 @@ class GlassMorphRenderer(
                 program.setFloatUniform("secondaryHalfSize", secondary.width * scale.x * .5f, secondary.height * scale.y * .5f)
                 program.setFloatUniform("secondaryRadii", (secondaryLensRadii?.x ?: radius) * scale.x, (secondaryLensRadii?.y ?: radius) * scale.y)
                 program.setFloatUniform("smoothing", lensSmoothing * minOf(scale.x, scale.y))
-                program.setFloatUniform("shapeNormalMix", .5f * menuStyle)
+                program.setFloatUniform("shapeNormalMix", if (menuField != null) 0f else .5f * menuStyle)
                 program.setFloatUniform("anchorOpticsMix", if (anchorOptics && secondaryLensBounds != null) 1f - menuStyle else 0f)
                 bindLiquidMenuField(program, menuField, scale, offset)
             }
@@ -1388,7 +1388,7 @@ private fun nativeMorphShadowField(shape: Shape): NativeGlassFilterField? {
         val primary = contour.incoming
         val secondary = contour.outgoing ?: primary
         shader.setFloatUniform("nativeFieldOrigin", 0f, 0f)
-        shader.setFloatUniform("shapeNormalMix", .5f)
+        shader.setFloatUniform("shapeNormalMix", if (contour.ovalizedNormals) .5f else 0f)
         shader.setFloatUniform("center", primary.center.x, primary.center.y)
         shader.setFloatUniform("halfSize", primary.width * .5f, primary.height * .5f)
         shader.setFloatUniform("cornerRadii", contour.incomingRadii.x, contour.incomingRadii.y)
@@ -1396,7 +1396,7 @@ private fun nativeMorphShadowField(shape: Shape): NativeGlassFilterField? {
         shader.setFloatUniform("secondaryCenter", secondary.center.x, secondary.center.y)
         shader.setFloatUniform("secondaryHalfSize", secondary.width * .5f, secondary.height * .5f)
         shader.setFloatUniform("secondaryRadii", contour.outgoingRadii.x, contour.outgoingRadii.y)
-        shader.setFloatUniform("smoothing", contour.smoothing)
+        shader.setFloatUniform("smoothing", contour.unionSmoothness)
         // Exterior shadows need an unbounded distance field beyond the skin's sampled band.
         bindLiquidMenuField(shader, null)
     }

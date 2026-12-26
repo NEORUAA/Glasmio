@@ -1,9 +1,12 @@
 package io.github.neoruaa.glasmio.glass
 
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.RectangleShape
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,6 +26,110 @@ import kotlin.math.atan2
 class LiquidMenuMorphMotionTest {
     private val source = Rect(676f, 183f, 996f, 321f)
     private val destination = Rect(242f, 185f, 996f, 687f)
+
+    @Test
+    fun widerButtonCanBeTheLargerLayerEvenWhenItIsShorterThanTheMenu() {
+        val button = Rect(45f, 8f, 383f, 56f)
+        val menu = Rect(21f, 8f, 245f, 62f)
+        val motion = LiquidMenuMorphMotion()
+        motion.initialize(button, menu, 26f)
+        motion.setOpeningDirection(false)
+        motion.retarget(true)
+        // UIKit uses the absorb branch for a 338 x 48 button and 224 x 54 list.
+        motion.advanceBy(.055833f)
+        val frame = motion.frame
+        assertRectEquals(Rect(Offset(68.1544f, -9.2793f), Size(283.3348f, 82.5585f)),
+            requireNotNull(frame.sourceLobe), .02f)
+        assertRectEquals(Rect(Offset(183.9915f, 22.2469f), Size(31.814f, 20.5508f)), frame.bounds, .02f)
+        assertEquals(.174093f, frame.contentProgress, .0001f)
+        assertEquals(2.8211f, frame.lensHeight, .005f)
+        motion.retarget(false)
+        assertEquals(frame, motion.frame)
+        motion.advanceBy(.02f)
+        motion.retarget(true)
+        motion.advanceBy(2f)
+        assertRectEquals(menu, motion.frame.bounds)
+        assertRectEquals(Rect(178f, 20f, 202f, 44f), requireNotNull(motion.frame.sourceLobe))
+        motion.retarget(false)
+        motion.advanceBy(.09375f)
+        val returning = motion.frame
+        assertRectEquals(Rect(Offset(169.2876f, 17.5815f), Size(52.1234f, 30.2186f)), returning.bounds, .05f)
+        assertRectEquals(Rect(Offset(99.9029f, -19.6982f), Size(208.3796f, 103.3964f)),
+            requireNotNull(returning.sourceLobe), .05f)
+        motion.advanceBy(2f)
+        assertRectEquals(button, requireNotNull(motion.frame.sourceLobe))
+    }
+
+    @Test
+    fun equalAreaContractsTheDepartingLayerInEitherDirection() {
+        val button = Rect(95f, 78f, 383f, 120f)
+        val menu = Rect(46f, 8f, 270f, 62f)
+        val motion = LiquidMenuMorphMotion()
+        motion.initialize(button, menu, 26f)
+        motion.setOpeningDirection(false)
+        motion.retarget(true)
+        motion.advanceBy(2f)
+        assertRectEquals(Rect(179.5f, 30.5f, 200.5f, 51.5f), requireNotNull(motion.frame.sourceLobe))
+        motion.retarget(false)
+        assertRectEquals(menu, motion.menuViewport)
+        motion.advanceBy(.075f)
+        // At equal areas both foregrounds occupy the restoring layer. The
+        // previously contracted square is still present in the material mask.
+        assertRectEquals(Rect(Offset(59.4833f, 21.7442f), Size(241.5585f, 50.7035f)), motion.menuViewport, .2f)
+        assertRectEquals(Rect(Offset(192.8177f, 48.9683f), Size(21.2996f, 21.297f)), motion.frame.bounds, .2f)
+        val live = motion.menuViewport
+        motion.retarget(true)
+        assertRectEquals(live, motion.menuViewport)
+        motion.retarget(false)
+        assertRectEquals(live, motion.menuViewport)
+        motion.advanceBy(2f)
+        assertRectEquals(Rect(228.5f, 88.5f, 249.5f, 109.5f), motion.frame.bounds)
+        assertRectEquals(button, requireNotNull(motion.frame.sourceLobe))
+    }
+
+    @Test
+    fun shortMenuMatchesBothUIKitPresentationLayersOnEjectAndAbsorb() {
+        // 26C62, _UIContextMenuLiquidMorphPresentationAnimation. These are the
+        // two CASDFElementLayer frames in points, including their local kicks.
+        val motion = LiquidMenuMorphMotion().apply {
+            initialize(Rect(303f, 155f, 383f, 199f), Rect(150f, 8f, 374f, 138f), 26f)
+            setDestinationAnchorY(0f)
+            retarget(true)
+            advanceBy(.05372237f)
+        }
+        val open = motion.frame
+        assertRectEquals(Rect(Offset(280.5534f, 122.5456f), Size(79.1001f, 69.7171f)), open.bounds, .02f)
+        assertRectEquals(Rect(Offset(312.5988f, 147.2265f), Size(49.4955f, 34.6718f)),
+            requireNotNull(open.sourceLobe), .02f)
+        assertEquals(19.06266f, open.smoothing, .01f)
+        motion.advanceBy(2f)
+        motion.retarget(false)
+        motion.advanceBy(.075f)
+        val close = motion.frame
+        assertRectEquals(Rect(Offset(199.995f, 68.4711f), Size(168.5084f, 117.2188f)), close.bounds, .2f)
+        assertRectEquals(Rect(Offset(316.2059f, 132.5477f), Size(24.5754f, 20.0655f)),
+            requireNotNull(close.sourceLobe), .02f)
+    }
+
+    @Test
+    fun nativeElementCornersStayCircularWhenTheMenuAspectRatioChanges() {
+        // A 148 pt glass button opening a short menu and a 44 pt plain button
+        // opening a tall menu in the same UIKit presentation container.
+        fun frame(button: Rect, menu: Rect, seconds: Float) = LiquidMenuMorphMotion().apply {
+            initialize(button, menu, 26f)
+            setDestinationAnchorY(0f)
+            retarget(true)
+            advanceBy(seconds)
+        }.frame
+        val wide = frame(Rect(235f, 567f, 383f, 611f), Rect(116f, 160f, 340f, 290f), .05143162f)
+        val tall = frame(Rect(339f, 155f, 383f, 199f), Rect(168f, 8f, 392f, 366f), .05814315f)
+        assertRectEquals(Rect(Offset(249.8118f, 468.1204f), Size(75.4836f, 67.0967f)), wide.bounds, .02f)
+        assertRectEquals(Rect(Offset(295.0268f, 153.3911f), Size(80.5129f, 95.8045f)), tall.bounds, .02f)
+        assertEquals(33.5483f, wide.radiusX, .01f)
+        assertEquals(40.2564f, tall.radiusY, .01f)
+        assertEquals(wide.radiusX, wide.radiusY, .001f)
+        assertEquals(tall.radiusX, tall.radiusY, .001f)
+    }
 
     @Test
     fun menuFlexRetargetAddsVelocityOnlyForChangesInDestination() {
@@ -124,29 +231,190 @@ class LiquidMenuMorphMotionTest {
     }
 
     @Test
-    fun overroundedOpeningFramesFollowTheEllipseOfTheMovingBounds() {
+    fun overroundedOpeningFramesKeepRoundEndsOnEitherAxis() {
         for ((height, density, above) in listOf(Triple(152f, 1f, false), Triple(372f, 2.625f, true))) {
             val top = if (above) 444f - height else 400f
             val anchor = Rect(174f * density, 400f * density, 238f * density, 444f * density)
             val target = Rect(0f, top * density, 238f * density, (top + height) * density)
             val motion = LiquidMenuMorphMotion().apply {
                 initialize(anchor, target, 34f * density, density)
+                setOpeningDirection(above)
                 retarget(true)
             }
-            repeat(7) { tick ->
-                motion.advanceBy(0.01f)
+            repeat(7) {
+                motion.advanceBy(.01f)
                 val frame = motion.frame
-                val bounds = frame.bounds
-                val skin = LiquidMenuContour(bounds, Offset(frame.radiusX, frame.radiusY), null, Offset.Zero, 0f)
-                // Include the four axis crossings, where overlapping quarter-arcs used to form cusps.
-                repeat(32) { index ->
-                    val angle = index * PI / 16
-                    val x = bounds.center.x + bounds.width * 0.5f * cos(angle).toFloat()
-                    val y = bounds.center.y + bounds.height * 0.5f * sin(angle).toFloat()
-                    assertEquals("238x$height opening tick $tick at angle $angle", 0f, skin.rawDistance(x, y), 0.001f)
+                val radius = frame.bounds.size.minDimension * 0.5f
+                assertEquals(radius, frame.radiusX, .001f)
+                assertEquals(radius, frame.radiusY, .001f)
+                val skin = LiquidMenuContour(frame.bounds, Offset(frame.radiusX, frame.radiusY), null, Offset.Zero, 0f)
+                // The continuous corner sampler can deviate from a geometric arc.
+                // Check its rendered edge against the field on both axes.
+                val edge = skin.sampleBoundary(frame.bounds.size)
+                for (index in edge.indices step 2) {
+                    val point = Offset(edge[index], edge[index + 1])
+                    assertEquals("Clip at $point", 0f, skin.rawDistance(point), 1f / 32f)
                 }
             }
         }
+    }
+
+    @Test
+    fun tallMenuRevealsRowsAtTheirWidthScaleFromTheTopOfThePanel() {
+        // 26C62, 224 x 510 list. The content layer retains its full height
+        // while the transform layer is only 344.5091 pt high.
+        val menu = Size(224f, 510f)
+        val frame = LiquidMenuMorphFrame(
+            bounds = Rect(Offset(276.8818f, 80.7f), Size(99.976f, 153.7619f)),
+            radiusX = 49.988f, radiusY = 49.988f, contentProgress = .42f, lensProgress = .42f,
+        )
+        val content = frame.contentBounds(menu)
+        assertEquals(frame.bounds.topCenter, content.topCenter)
+        assertEquals(frame.bounds.width, content.width, .001f)
+        assertEquals(99.976f * 510f / 224f, content.height, .001f)
+        assertTrue(content.bottom > frame.bounds.bottom)
+        val settled = frame.copy(bounds = Rect(Offset(16f, 62f), menu))
+        assertRectEquals(settled.bounds, settled.contentBounds(menu))
+    }
+
+    @Test
+    fun sourceOwnsBothHandoffFramesAndYieldsToTheGlassDuringTravel() {
+        val motion = motion()
+        assertEquals(1f, motion.renderedSourceBlend, 0f)
+        motion.retarget(true)
+        assertEquals(1f, motion.renderedSourceBlend, 0f)
+        motion.advanceBy(.025f)
+        val opening = motion.renderedSourceBlend
+        assertTrue(opening in 0f..1f && opening < 1f)
+        motion.retarget(false)
+        assertEquals(opening, motion.renderedSourceBlend, .0001f)
+        motion.advanceBy(2f)
+        assertEquals(1f, motion.renderedSourceBlend, 0f)
+        motion.retarget(true)
+        motion.advanceBy(.075f)
+        assertEquals(0f, motion.renderedSourceBlend, 0f)
+    }
+
+    @Test
+    fun returningPreviewHasItsOwnKickAndTheLensFollowsTheReceivingLayer() {
+        val motion = LiquidMenuMorphMotion().apply {
+            initialize(Rect(339f, 155f, 383f, 199f), Rect(168f, 8f, 392f, 138f), 26f)
+            setDestinationAnchorY(0f)
+        }
+        assertEquals(0f, motion.frame.lensHeight, 0f)
+        motion.retarget(true)
+        motion.advanceBy(.05753f)
+        val open = motion.frame
+        // 26C62, 44 x 44 glass preview and 224 x 130 compact menu.
+        assertEquals(12.194f, open.lensHeight, .01f)
+        assertEquals(2.0534f, open.portalBlur, .01f)
+        assertEquals(.31265f, open.contentProgress, .0001f)
+        assertEquals(.68735f, open.sourceOpacity, .0001f)
+        motion.advanceBy(2f)
+        motion.retarget(false)
+        motion.advanceBy(.05625f)
+        val close = motion.frame
+        assertRectEquals(Rect(Offset(200.0644f, 53.8328f), Size(188.4098f, 123.2734f)), close.bounds, .02f)
+        assertRectEquals(Rect(Offset(336.1162f, 130.9975f), Size(16.8142f, 16.8142f)),
+            requireNotNull(close.sourceLobe), .02f)
+        assertEquals(2.3403f, close.lensHeight, .02f)
+        assertEquals(2.0058f, close.portalBlur, .01f)
+        assertEquals(.17619f, close.sourceOpacity, .0001f)
+    }
+
+    @Test
+    fun wideCapsuleKeepsBothIndependentShapesDuringTheHandoff() {
+        val button = Rect(16f, 524f, 184f, 560f)
+        val motion = LiquidMenuMorphMotion()
+        motion.initialize(button, Rect(16f, 220f, 254f, 560f), 34f)
+        motion.retarget(true)
+        motion.advanceBy(2f)
+        motion.retarget(false)
+        motion.advanceBy(.2f)
+        val frame = motion.frame
+        val capsule = requireNotNull(frame.sourceLobe)
+        val glass = frame.surfaceContour(Offset.Zero, hasPreview = true)
+        val label = frame.surfaceContour(Offset.Zero, hasPreview = false)
+        assertTrue("Both rounded ends are visible", capsule.width > frame.bounds.width + 2 * capsule.height)
+        assertRectEquals(frame.bounds, glass.incoming)
+        assertRectEquals(capsule, requireNotNull(glass.outgoing))
+        assertTrue(glass.distance(capsule.center) < 0f)
+        assertTrue(glass.distance(frame.bounds.center) < 0f)
+        assertEquals(frame.bounds, label.incoming)
+        assertNull(label.outgoing)
+        motion.retarget(true)
+        val reversed = motion.frame.surfaceContour(Offset.Zero, hasPreview = true)
+        assertRectEquals(glass.incoming, reversed.incoming)
+        assertRectEquals(requireNotNull(glass.outgoing), requireNotNull(reversed.outgoing))
+    }
+
+    @Test
+    fun reversalDuringResizePreservesPortalMagnification() {
+        val motion = motion()
+        motion.retarget(true)
+        motion.advanceBy(.07f)
+        motion.updateTarget(destination.copy(bottom = destination.top + 1200f), 102f)
+        val zoom = motion.frame.contentZoom
+        motion.retarget(false)
+        assertEquals(zoom, motion.frame.contentZoom, .0001f)
+        assertEquals(zoom, motion.frame.sourceZoom, .0001f)
+    }
+
+    @Test
+    fun transparentPreviewContributesToTheFieldWhileItsMaterialFadesIn() {
+        val button = Rect(329f, 28f, 383f, 64f)
+        val panel = Rect(163f, 8f, 387f, 138f)
+        val motion = LiquidMenuMorphMotion()
+        motion.initialize(button, panel, 26f, 1f, button, sourceHasGlassBackground = false)
+        motion.setOpeningDirection(false)
+        assertEquals(17f, motion.frame.sourceRadiusX, .001f)
+        motion.retarget(true)
+        assertEquals(0f, motion.frame.contentProgress, 0f)
+        motion.advanceBy(.05276f)
+        val frame = motion.frame
+        val plain = frame.surfaceContour(Offset.Zero, hasPreview = true)
+        val missing = frame.surfaceContour(Offset.Zero, hasPreview = false)
+        assertTrue("The label is still visible", frame.sourceOpacity > .5f)
+        assertRectEquals(requireNotNull(frame.sourceLobe), requireNotNull(plain.outgoing))
+        assertNull(missing.outgoing)
+        assertEquals(0f, plain.unionSmoothness, 0f)
+        assertNotNull(plain.sampledField())
+        assertEquals(17.4681f * 28.5719f / 36f, frame.sourceRadiusX, .002f)
+        assertTrue(plain.distance(frame.bounds.center) < 0f)
+        motion.advanceBy(2f)
+        motion.retarget(false)
+        motion.advanceBy(2f)
+        assertEquals(0f, motion.frame.contentProgress, 0f)
+        assertEquals(1f, motion.frame.sourceOpacity, 0f)
+        assertEquals(17f, motion.frame.sourceRadiusX, .001f)
+    }
+
+    @Test
+    fun materialAndForegroundUseTheSameContourWithDifferentNormals() {
+        val motion = LiquidMenuMorphMotion()
+        motion.initialize(Rect(290f, 62f, 386f, 106f), Rect(145f, 8f, 369f, 176f),
+            26f, through = Rect(293f, 66f, 331f, 102f))
+        motion.setOpeningDirection(false)
+        motion.retarget(true)
+        motion.advanceBy(.12f)
+        val shape = motion.frame.surfaceContour(Offset.Zero, hasPreview = true)
+        val material = requireNotNull(shape.sampledField())
+        val portal = LiquidMenuGaussianField()
+        val lensShape = shape.copy(ovalizedNormals = true)
+        assertSame(portal, portal.update(lensShape))
+        assertEquals(material.width, portal.width)
+        assertEquals(material.height, portal.height)
+        assertEquals(material.origin, portal.origin)
+        assertEquals(material.step, portal.step, 0f)
+        var normalDifference = 0f
+        for (i in 0 until material.width * material.height * 4 step 4) {
+            assertEquals(material.rgba[i], portal.rgba[i], .0001f)
+            normalDifference = maxOf(normalDifference, abs(material.rgba[i + 1] - portal.rgba[i + 1]))
+        }
+        assertTrue("The glass uses shape normals while the portal ovalizes them", normalDifference > .01f)
+        portal.clear()
+        assertTrue(portal.rgba.isEmpty())
+        assertSame(portal, portal.update(lensShape))
     }
 
     @Test
@@ -190,7 +458,7 @@ class LiquidMenuMorphMotionTest {
     }
 
     @Test
-    fun cornerPivotKeepsTheShrunkenSourceInsideTheRoundedMenu() {
+    fun pivotUsesTheInsetRectangleBeforeRoundingTheBaseOrigin() {
         val button = Rect(0f, 0f, 44f, 44f)
         val menu = Rect(72f, 72f, 310f, 310f)
         val motion = LiquidMenuMorphMotion()
@@ -198,8 +466,9 @@ class LiquidMenuMorphMotionTest {
         motion.retarget(true)
         motion.advanceBy(2f)
         val orb = requireNotNull(motion.frame.sourceLobe)
-        val corner = Offset(106f, 106f)
-        assertTrue((orb.center - corner).getDistance() + orb.width / 2f <= 34.001f)
+        // The inset is 44 / 8, followed by nearest-point rounding of the base origin.
+        assertEquals(Offset(78f, 78f), orb.center)
+        assertEquals(11f, orb.width, .001f)
     }
 
     @Test
@@ -460,6 +729,65 @@ class LiquidMenuMorphMotionTest {
     }
 
     @Test
+    fun disabledSystemAnimationsFinishBothMenuHandoffsOnTheFirstFrame() {
+        val disabled = object : MotionDurationScale {
+            override val scaleFactor = 0f
+        }
+        var count = 0
+        val clock = object : MonotonicFrameClock {
+            override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R =
+                onFrame(++count * 16_000_000L)
+        }
+        val motion = motion()
+        runBlocking(clock + disabled) {
+            motion.animateTo(true)
+            assertTrue(motion.isExpandedSettled)
+            assertRectEquals(destination, motion.frame.bounds)
+            assertTrue(count <= 1)
+            motion.animateTo(false)
+            assertRectEquals(source, requireNotNull(motion.frame.sourceLobe))
+            assertEquals(1f, motion.renderedSourceBlend, 0f)
+            assertTrue(count <= 2)
+        }
+    }
+
+    @Test
+    fun backHistoryCanRetargetAnAncestorOrDismissWithoutTheOriginalSurface() {
+        val source = Rect(16f, 60f, 60f, 104f)
+        val pressed = source.inflate(6f)
+        val menu = Rect(24f, 60f, 262f, 212f)
+        val moved = source.translate(Offset(18f, 6f))
+        for (removed in listOf(false, true)) {
+            val motion = LiquidMenuMorphMotion()
+            motion.initialize(pressed, menu, 34f)
+            motion.retarget(true)
+            motion.advanceBy(2f)
+            if (removed) motion.closeWithoutButton(source) else motion.updateSource(source)
+            motion.retarget(false)
+            motion.advanceBy(.05f)
+            val beforeMove = motion.frame
+            motion.updateSource(moved)
+            assertEquals(beforeMove, motion.frame)
+            repeat(90) {
+                motion.advanceBy(1f / 120f)
+                val frame = motion.frame
+                assertTrue(frame.bounds.left >= 0f)
+                if (removed) {
+                    assertEquals(0f, frame.sourceOpacity, 0f)
+                    assertEquals(0f, motion.renderedSourceBlend, 0f)
+                    if (frame.contentProgress > 0f) {
+                        assertTrue("A removed button has no bounce target", frame.bounds.center.y >= source.center.y - .01f)
+                    }
+                }
+            }
+            motion.advanceBy(2f)
+            val landing = if (removed) source else moved
+            assertRectEquals(landing, requireNotNull(motion.frame.sourceLobe))
+            assertEquals(landing.center, motion.frame.bounds.center)
+        }
+    }
+
+    @Test
     fun closingWithoutAButtonReturnsToOriginalButton() {
         val trigger = Rect(15.25f, 72.5f, 59.25f, 116.5f)
         val pressedSource = Rect(4f, 63f, 78f, 125f)
@@ -560,7 +888,7 @@ class LiquidMenuMorphMotionTest {
     }
 
     @Test
-    fun panelAndReturningButtonReachPeakWidthSpeedTogether() {
+    fun wideButtonPhysicalWidthPeaksAfterThePanelOnReturn() {
         val motion = motion()
         fun peakTimes(opening: Boolean): Pair<Int, Int> {
             motion.retarget(opening)
@@ -590,7 +918,97 @@ class LiquidMenuMorphMotionTest {
         motion.advanceBy(2f)
         val closing = peakTimes(false)
         assertTrue(closing.first in 82..86)
-        assertTrue(abs(closing.first - closing.second) <= 1)
+        // The product of the recovering 320 x 138 local bounds and transform
+        // reaches maximum physical width velocity later than either factor.
+        assertTrue(closing.second in 120..124)
+    }
+
+    @Test
+    fun toolbarBackUsesTheEdgeAnchorWhileThePanelExpands() {
+        val back = Rect(16f, 62f, 60f, 106f)
+        val menu = Rect(27f, 62f, 277f, 124f)
+        fun expanding(anchorY: Float) = LiquidMenuMorphMotion().apply {
+            initialize(back, menu, 32f)
+            setDestinationAnchorY(anchorY)
+            retarget(true)
+            advanceBy(.108f)
+        }
+        val top = expanding(0f).frame
+        val center = expanding(.5f).frame
+        assertEquals(center.bounds.width, top.bounds.width, .001f)
+        assertTrue("A top attachment must carry the short menu further downward during expansion",
+            top.bounds.top > center.bounds.top + 8f)
+    }
+
+    @Test
+    fun sharedPlateUsesTheContinuingPreviewInBothDirections() {
+        // Captured at 56.25 ms of absorption with a 224 x 168 menu on 26C62.
+        // Each pair is the left edge of the menu element and the plate element.
+        fun checkItem(plateLeft: Float, menuLeft: Float, triggerLeft: Float, panelX: Float, plateX: Float) {
+            val plate = Rect(plateLeft, 62f, 386f, 106f)
+            val trigger = Rect(triggerLeft, 62f, triggerLeft + 44f, 106f)
+            val target = Rect(menuLeft, 8f, menuLeft + 224f, 176f)
+            val motion = LiquidMenuMorphMotion()
+            motion.initialize(plate, target, 26f, through = trigger)
+            motion.setOpeningDirection(false)
+            assertEquals(trigger.center, motion.frame.bounds.center)
+            motion.retarget(true)
+            motion.advanceBy(2f)
+            assertRectEquals(target, motion.frame.bounds)
+            motion.retarget(false)
+            motion.advanceBy(.05625f)
+            assertRectEquals(Rect(Offset(panelX, 53.046f), Size(188.4098f, 149.605f)), motion.frame.bounds, .02f)
+            val plateWidth = if (plate.width == 96f) 20.3154f else 23.8165f
+            assertRectEquals(Rect(Offset(plateX, 75.163f), Size(plateWidth, 16.8142f)),
+                requireNotNull(motion.frame.sourceLobe), .02f)
+            motion.advanceBy(2f)
+            assertEquals(trigger.center, motion.frame.bounds.center)
+            assertRectEquals(plate, requireNotNull(motion.frame.sourceLobe))
+        }
+        checkItem(290f, 145f, 290f, 172.484f, 294.889f)
+        checkItem(290f, 145f, 342f, 181.645f, 327.019f)
+        checkItem(238f, 119f, 238f, 141.904f, 251.486f)
+        checkItem(238f, 119f, 290f, 151.064f, 283.615f)
+    }
+
+    @Test
+    fun sharedToolbarReturnFollowsEachTriggerWhileThePlateRestores() {
+        val plate = Rect(283f, 62f, 386f, 106f)
+        // Give both triggers the same destination so placement cannot explain the difference.
+        val menu = Rect(125f, 62f, 375f, 229f)
+        for (density in listOf(1f, 3f)) {
+            val left = Rect(284f, 62f, 328f, 106f)
+            val right = Rect(342f, 62f, 386f, 106f)
+            fun Rect.physical() = Rect(this.left * density, top * density, this.right * density, bottom * density)
+            fun returnFrom(trigger: Rect) = LiquidMenuMorphMotion().apply {
+                initialize(plate.physical(), menu.physical(), 34f * density, density, trigger.physical())
+                retarget(true)
+                advanceBy(2f)
+                retarget(false)
+                advanceBy(.217f)
+            }
+            val leading = returnFrom(left)
+            val trailing = returnFrom(right)
+            assertTrue(trailing.frame.bounds.center.x - leading.frame.bounds.center.x > 40f * density)
+            for (motion in listOf(leading, trailing)) {
+                val frame = motion.frame
+                assertTrue(abs(requireNotNull(frame.sourceLobe).center.x - plate.center.x * density) < 11f * density)
+                val shape = frame.surfaceContour(Offset.Zero, hasPreview = true)
+                val underLeft = shape.distance(300f * density, 109f * density)
+                val underRight = shape.distance(349f * density, 109f * density)
+                if (motion === leading) assertTrue(underLeft < 0f && underRight > 0f)
+                else assertTrue(underRight < 0f && underLeft > 0f)
+                motion.retarget(true)
+                assertRectEquals(frame.bounds, motion.frame.bounds)
+                assertRectEquals(requireNotNull(frame.sourceLobe), requireNotNull(motion.frame.sourceLobe))
+                motion.advanceBy(2f)
+                motion.retarget(false)
+                motion.advanceBy(2f)
+                assertRectEquals(plate.physical(), requireNotNull(motion.frame.sourceLobe))
+                val trigger = if (motion === leading) left else right
+                assertEquals(trigger.physical().center, motion.frame.bounds.center)
+            }
+        }
     }
 
     @Test
@@ -609,8 +1027,27 @@ class LiquidMenuMorphMotionTest {
         assertEquals(source.size.minDimension * 0.25f, requireNotNull(motion.frame.sourceLobe).width, 0.001f)
         motion.retarget(false)
         motion.advanceBy(3f)
-        assertEquals(source.center, motion.frame.bounds.center)
+        // The same point-aligned square base is used in either direction.
+        assertEquals(Offset(926f, 251f), motion.frame.bounds.center)
         assertRectEquals(source, requireNotNull(motion.frame.sourceLobe))
+    }
+
+    @Test
+    fun fractionalToolbarButtonRestoresItsOwnBoundsAtTheAlignedPanelLanding() {
+        // 26C62 two-item navigation bar, inner item. The actual control keeps
+        // its fractional position while the synthetic 224 pt base rounds to x=201.
+        val trigger = Rect(291.5f, 45f, 334f, 81f)
+        val motion = LiquidMenuMorphMotion()
+        motion.initialize(trigger, Rect(120f, 8f, 344f, 176f), 26f)
+        motion.setOpeningDirection(false)
+        motion.retarget(true)
+        motion.advanceBy(2f)
+        motion.retarget(false)
+        motion.advanceBy(.05f)
+        assertRectEquals(Rect(Offset(146.7557f, 46.5654f), Size(194.043f, 152.5856f)), motion.frame.bounds, .02f)
+        motion.advanceBy(2f)
+        assertRectEquals(Rect(304f, 54f, 322f, 72f), motion.frame.bounds)
+        assertRectEquals(trigger, requireNotNull(motion.frame.sourceLobe))
     }
 
     @Test
@@ -621,9 +1058,10 @@ class LiquidMenuMorphMotionTest {
             Rect(180f, 200f, 220f, 240f) to Offset(200f, 220f),
             source to source.center,
             Rect(160f, 180f, 260.5f, 280.5f) to source.center,
-            Rect(120f, 150f, 300f, 330f) to source.center,
+            // An oversized preview can still move inside the standardized inset range.
+            Rect(120f, 150f, 300f, 330f) to Offset(210f, 240f),
             Rect(120f, 200f, 300f, 240f) to Offset(210f, 220f),
-            Rect(180f, 150f, 220f, 330f) to Offset(200f, 230f),
+            Rect(180f, 150f, 220f, 330f) to Offset(200f, 240f),
             Rect(260f, 280f, 300f, 320f) to Offset(240f, 260f),
         )
         listOf(1f, 1.25f, 2.625f, 3f).forEach { density ->
@@ -633,9 +1071,9 @@ class LiquidMenuMorphMotionTest {
                     initialize(source.scaled(), destination.scaled(), 32f * density, density, through.scaled())
                 }
                 val label = "Through $through at density $density"
-                assertEquals("$label keeps the nearest contained X center",
+                assertEquals("$label clamps the horizontal center to the inset range",
                     expectedCenter.x * density, motion.frame.bounds.center.x, 0.001f)
-                assertEquals("$label keeps the nearest contained Y center",
+                assertEquals("$label clamps the vertical center to the inset range",
                     expectedCenter.y * density, motion.frame.bounds.center.y, 0.001f)
                 motion.retarget(true)
                 motion.advanceBy(3f)
@@ -685,8 +1123,8 @@ class LiquidMenuMorphMotionTest {
         assertEquals(11f, requireNotNull(motion.frame.sourceLobe).height, 0.001f)
         motion.retarget(false)
         motion.advanceBy(3f)
-        // The toolbar group coordinator's measured final model rect is (326.1667,75,18,18).
-        assertRectEquals(Rect(326.1667f, 75f, 344.1667f, 93f), motion.frame.bounds, 0.001f)
+        assertRectEquals(Rect(354f, 75f, 372f, 93f), motion.frame.bounds, 0.001f)
+        assertRectEquals(source, requireNotNull(motion.frame.sourceLobe))
     }
 
     @Test
@@ -717,7 +1155,7 @@ class LiquidMenuMorphMotionTest {
     }
 
     @Test
-    fun wideButtonRestoresBothAxesTogetherAndCanReopenMidReturn() {
+    fun wideButtonRestoresLocalBoundsAndScaleTogetherAndCanReopenMidReturn() {
         val button = Rect(16f, 420f, 184f, 456f)
         val menu = Rect(16f, 116f, 254f, 456f)
         val motion = LiquidMenuMorphMotion()
@@ -729,7 +1167,9 @@ class LiquidMenuMorphMotionTest {
         repeat(24) {
             motion.advanceBy(1f / 120f)
             val shape = requireNotNull(motion.frame.sourceLobe)
-            val horizontal = (shape.width - start.width) / (button.width - start.width)
+            val scale = shape.height / button.height
+            val rawWidth = shape.width / scale
+            val horizontal = (rawWidth - button.height) / (button.width - button.height)
             val vertical = (shape.height - start.height) / (button.height - start.height)
             assertEquals(vertical, horizontal, 0.001f)
         }
@@ -753,7 +1193,7 @@ class LiquidMenuMorphMotionTest {
         val restored = 0.14542210f
         val expectedScale = 0.25f + 0.75f * restored
         assertEquals(138f * expectedScale, source.height, 0.002f)
-        assertEquals(34.5f + (320f - 34.5f) * restored, source.width, 0.002f)
+        assertEquals((138f + (320f - 138f) * restored) * expectedScale, source.width, 0.002f)
         assertTrue("The native absorb turn enables the liquid union before releasing it", motion.frame.smoothing > 40f)
         assertTrue("Portal blur is a separate native track, not content opacity", motion.frame.portalBlur > 1f)
         assertEquals(restored, motion.frame.sourceOpacity, 0.0001f)
@@ -761,7 +1201,7 @@ class LiquidMenuMorphMotionTest {
         assertEquals(12f * (1f - restored), motion.frame.sourceBlur, 0.002f)
         assertEquals(12f * restored, motion.frame.contentBlur, 0.002f)
         assertEquals(motion.frame.sourceZoom, motion.frame.contentZoom, 0f)
-        assertEquals(75f * 3f * (502f / (250f * 3f)) * motion.frame.lensProgress,
+        assertEquals(75f * 3f * (138f / (250f * 3f)) * motion.frame.lensProgress,
             motion.frame.lensHeight, 0.001f)
         assertEquals(-motion.frame.lensHeight, motion.frame.lensAmount, 0.001f)
         var recoiledBelowIdentity = false
@@ -773,6 +1213,36 @@ class LiquidMenuMorphMotionTest {
         }
         assertTrue("Native transform recoil is not clamped at identity", recoiledBelowIdentity)
         assertTrue("Geometry tracking does not restart the released lens", motion.frame.lensProgress < 0.02f)
+    }
+
+    @Test
+    fun displayClockDispatchesTheCornerAndKickTogetherAtTheLiveSpringState() {
+        val high = LiquidMenuMorphMotion().apply {
+            initialize(Rect(339f, 8f, 383f, 52f), Rect(168f, 8f, 392f, 518f), 26f)
+            setOpeningDirection(false)
+            retarget(true)
+        }
+        // UIKit 26C62 reports the corner target change on the frame where the
+        // main spring is 60.1744 ms old. Its media clock has passed 70 ms.
+        high.advanceDisplayFrame(.0476744f, .0678813f)
+        high.advanceDisplayFrame(.0125f, .0768186f)
+        high.advanceDisplayFrame(.1f, .1768523f)
+        assertEquals(205.4676f, high.frame.bounds.width, .002f)
+        assertEquals(52.88445f, high.frame.bounds.top, .005f)
+        assertEquals(89.75766f * 205.4676f / 224f, high.frame.radiusX, .005f)
+
+        // A different first frame changes the spring age at dispatch.
+        val plate = LiquidMenuMorphMotion().apply {
+            initialize(Rect(290f, 62f, 386f, 106f), Rect(145f, 8f, 369f, 176f), 26f,
+                through = Rect(290f, 62f, 334f, 106f))
+            setOpeningDirection(false)
+            retarget(true)
+        }
+        plate.advanceDisplayFrame(.0417343f, .0627858f)
+        plate.advanceDisplayFrame(.025f, .0815265f)
+        plate.advanceDisplayFrame(.11875f, .2020019f)
+        assertEquals(28.34748f, plate.frame.bounds.top, .005f)
+        assertEquals(74.20864f * 218.60321f / 224f, plate.frame.radiusX, .005f)
     }
 
     @Test
@@ -829,6 +1299,67 @@ class LiquidMenuMorphMotionTest {
                     (-distance / aa + 0.5f).coerceIn(0f, 1f), 0.002f)
             }
         }
+    }
+
+    @Test
+    fun tallHistoryPanelKeepsTheButtonConnectedThroughoutTheJoin() {
+        val motion = LiquidMenuMorphMotion()
+        val workspace = LiquidMenuContourWorkspace()
+        motion.initialize(Rect(10f, 54f, 66f, 110f), Rect(24f, 60f, 262f, 744f), 34f)
+        motion.retarget(true)
+        repeat(24) { frame ->
+            motion.advanceBy(1f / 120f)
+            val skin = motion.frame.surfaceContour(Offset.Zero, hasPreview = true)
+            val field = workspace.gaussianField(skin) ?: return@repeat
+            var loops = 0
+            field.traceBoundary { _, _, move -> if (move) loops++ }
+            assertEquals("History menu disconnected at frame $frame", 1, loops)
+        }
+    }
+
+    @Test
+    fun tallMenuCornersFollowTheOpticalFieldBetweenSamples() {
+        val workspace = LiquidMenuContourWorkspace()
+        val bounds = Rect(0f, 0f, 238f, 684f)
+        val contour = LiquidMenuContour(bounds, Offset(34f, 34f), null, Offset.Zero, 0f)
+        val points = workspace.vertices(contour, bounds.size)
+        val controls = workspace.controlPoints(contour, bounds.size)
+        repeat(points.size / 2) { segment ->
+            for (fraction in 1..7) {
+                val (x, y) = cubicVector(points, controls, segment, fraction / 8.0)
+                assertEquals("Visible corner must follow the optical field", 0f, contour.distance(x.toFloat(), y.toFloat()), .25f)
+            }
+        }
+    }
+
+    @Test
+    fun glassJoinFollowsTheFilteredEdgeThroughAReentrantCurve() {
+        val button = Rect(16f, 698f, 184f, 732f)
+        val menu = Rect(16f, 188f, 254f, 732f)
+        val motion = LiquidMenuMorphMotion()
+        motion.initialize(button, menu, 34f)
+        motion.retarget(true)
+        motion.advanceBy(.05f)
+        motion.retarget(false)
+        val contour = motion.frame.surfaceContour(Offset.Zero, hasPreview = true)
+        val field = requireNotNull(contour.sampledField())
+        var previous = Offset.Zero
+        var start = Offset.Zero
+        var loops = 0
+        field.traceBoundary { x, y, move ->
+            val point = Offset(x, y)
+            if (move) {
+                loops++
+                start = point
+            } else {
+                val midpoint = (previous + point) * .5f
+                assertEquals("The clip must follow the optical edge", 0f, contour.distance(midpoint), .25f)
+            }
+            previous = point
+        }
+        assertEquals(1, loops)
+        assertEquals(start.x, previous.x, .001f)
+        assertEquals(start.y, previous.y, .001f)
     }
 
     @Test
@@ -1101,7 +1632,7 @@ class LiquidMenuMorphMotionTest {
 
     private fun contour(frame: LiquidMenuMorphFrame, workspace: LiquidMenuContourWorkspace? = null) = LiquidMenuContour(
         frame.bounds, Offset(frame.radiusX, frame.radiusY), frame.sourceLobe,
-        Offset(frame.sourceRadiusX, frame.sourceRadiusY), frame.smoothing, workspace,
+        Offset(frame.sourceRadiusX, frame.sourceRadiusY), frame.smoothing, workspace, unionSmoothness = 0f,
     )
 
     private fun assertCornersFit(frame: LiquidMenuMorphFrame) {

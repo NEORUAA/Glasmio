@@ -1,6 +1,7 @@
 package io.github.neoruaa.glasmio.ui
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Density
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -8,6 +9,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MessageContextMotionTest {
+    @Test fun shrinkingMenuKeepsItsVisibleCornerIndependentOfTheShadowPadding() {
+        for (right in listOf(false, true)) {
+            for (padding in listOf(0f, 48f, 144f)) {
+                val shell = Size(238f + 2 * padding, 160f + 2 * padding)
+                val pivot = messageMenuOrigin(shell, padding, right)
+                val x = if (right) shell.width - padding else padding
+                assertEquals(x, pivot.pivotFractionX * shell.width, .001f)
+                assertEquals(padding, pivot.pivotFractionY * shell.height, .001f)
+            }
+        }
+    }
+
     @Test fun dismissalOmitsTailLobesThatRoundToEmptyPixelBounds() {
         val density = Density(3f)
         val center = Offset(300f, 75f)

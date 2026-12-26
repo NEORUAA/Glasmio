@@ -200,6 +200,11 @@ class GlasmioMenuAnchorState constructor() {
     @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     val layoutBounds: Rect? get() = triggerBounds
 
+    /** Unpressed bounds of a shared plate, used only to place toolbar menus. */
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    val sharedLayoutBounds: Rect?
+        get() = triggerBounds?.let { group?.menuSharedLayoutBounds(it) }
+
     @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     var topBarSide: Alignment.Horizontal? = null
         private set
@@ -984,6 +989,14 @@ class ToolbarActionGroup(
 
     fun menuPreviewBounds(source: Rect): Rect? =
         menuSourceMember(source)?.let { visualBoundsInWindow(listOf(it)) }
+
+    fun menuSharedLayoutBounds(source: Rect): Rect? {
+        val coordinates = coordinates?.takeIf { it.isAttached } ?: return null
+        val run = menuSourceRun(source)
+        if (run.size < 2) return null
+        val bounds = bounds(run)
+        return Rect(coordinates.localToWindow(bounds.topLeft), coordinates.localToWindow(bounds.bottomRight))
+    }
 
     fun menuSourceBounds(source: Rect): Rect? {
         val run = menuSourceRun(source)

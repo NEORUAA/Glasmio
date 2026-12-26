@@ -29,10 +29,13 @@ data class LiquidMenuContour(
     val outgoingRadii: Offset,
     val smoothing: Float,
     private val workspace: LiquidMenuContourWorkspace? = null,
+    internal val unionSmoothness: Float = smoothing,
+    internal val ovalizedNormals: Boolean = true,
 ) : Shape {
-    private val incomingField = RoundedMenuField(incoming, incomingRadii)
-    private val outgoingField = outgoing?.let { RoundedMenuField(it, outgoingRadii) }
-    private val blendRadius = smoothing.coerceAtLeast(0f)
+    private val normalMix = if (ovalizedNormals) .5f else 0f
+    private val incomingField = RoundedMenuField(incoming, incomingRadii, normalMix)
+    private val outgoingField = outgoing?.let { RoundedMenuField(it, outgoingRadii, normalMix) }
+    private val blendRadius = unionSmoothness.coerceAtLeast(0f)
     private val localWorkspace by lazy(LazyThreadSafetyMode.NONE) { LiquidMenuContourWorkspace() }
 
     fun path(size: Size): Path = (workspace ?: localWorkspace).path(this, size)
@@ -144,12 +147,18 @@ class LiquidMenuContourWorkspace {
         val exterior = contour.exteriorBounds()
         fieldEvaluations = 0
         val centerDistance = evaluate(contour, centerX, centerY)
+        // In a tall panel equal angular steps can skip most of a corner. Distribute
+        // single-surface samples in the panel's normalized coordinate space.
+        val single = (source == null || source == contour.incoming) && !contour.incoming.isEmpty
+        val major = contour.incoming.size.maxDimension
+        val scaleX = if (single) contour.incoming.width / major else 1f
+        val scaleY = if (single) contour.incoming.height / major else 1f
         // One analytic lobe is symmetric about both center axes. The discrete Gaussian
         // lattice and a union of two lobes need independent roots in every quadrant.
         independentRays = if (source == null && contour.sampledField() == null) QuarterTurn + 1 else SampleCount
         repeat(independentRays) { index ->
-            val dx = Directions[index * 2]
-            val dy = Directions[index * 2 + 1]
+            val dx = Directions[index * 2] * scaleX
+            val dy = Directions[index * 2 + 1] * scaleY
             val horizontal = when {
                 dx > 0.000001f -> (exterior.right - centerX) / dx
                 dx < -0.000001f -> (exterior.left - centerX) / dx
@@ -172,8 +181,8 @@ class LiquidMenuContourWorkspace {
         for (index in independentRays until SampleCount) {
             val radius = radii[firstQuadrantRay(index)]
             radii[index] = radius
-            points[index * 2] = centerX + Directions[index * 2] * radius
-            points[index * 2 + 1] = centerY + Directions[index * 2 + 1] * radius
+            points[index * 2] = centerX + Directions[index * 2] * scaleX * radius
+            points[index * 2 + 1] = centerY + Directions[index * 2 + 1] * scaleY * radius
         }
         hasSeeds = true
         geometry = contour
@@ -186,14 +195,26 @@ class LiquidMenuContourWorkspace {
         val path = reusablePath ?: Path().also { reusablePath = it }
         path.rewind()
         val bounds = contour.incoming
+        val field = contour.sampledField()
         // A single fully rounded lobe is an ellipse. Allow for float rounding when
         // the surface translates its bounds from screen coordinates into the path.
         if (contour.outgoing == null &&
             abs(contour.incomingRadii.x - bounds.width / 2f) <= RootTolerance &&
             abs(contour.incomingRadii.y - bounds.height / 2f) <= RootTolerance &&
-            contour.sampledField() == null
+            field == null
         ) {
             path.addOval(bounds, Path.Direction.Clockwise)
+            fieldEvaluations = 0
+        } else if (contour.outgoing != null && field != null) {
+            // At a narrow join a ray can cross the edge more than once. Follow the
+            // same zero crossings as the optical field instead of bridging the neck.
+            field.traceBoundary { x, y, move ->
+                if (move) {
+                    if (!path.isEmpty) path.close()
+                    path.moveTo(x, y)
+                } else path.lineTo(x, y)
+            }
+            path.close()
             fieldEvaluations = 0
         } else {
             vertices(contour, size)
@@ -343,6 +364,10 @@ class LiquidMenuContourWorkspace {
     }
 }
 
+internal fun interface MenuBoundarySink {
+    fun point(x: Float, y: Float, move: Boolean)
+}
+
 /**
  * A separable discretization of CASDFGaussian's exp(-x*x/(2*sigma*sigma)) kernel.
  * CPU roots and the F16 shader buffer use these same texel centers and bilinear samples.
@@ -367,7 +392,9 @@ class LiquidMenuGaussianField {
     private var raw = EmptyBuffer
     private var horizontal = EmptyBuffer
     private val weights = FloatArray(17)
-    private val nativeGeometry = FloatArray(14)
+    private val nativeGeometry = FloatArray(15)
+    private var visited = BooleanArray(0)
+    private val corners = FloatArray(4)
 
     fun update(contour: LiquidMenuContour): LiquidMenuGaussianField? {
         if (geometry == contour) return if (active) this else null
@@ -425,8 +452,9 @@ class LiquidMenuGaussianField {
         }
         geometry(contour.incoming, contour.incomingRadii, 0)
         geometry(contour.outgoing, contour.outgoingRadii, 6)
-        nativeGeometry[12] = contour.smoothing
+        nativeGeometry[12] = contour.unionSmoothness
         nativeGeometry[13] = if (contour.outgoing != null) 1f else 0f
+        nativeGeometry[14] = if (contour.ovalizedNormals) .5f else 0f
         if (LiquidMenuNativeField.build(nativeGeometry, origin.x, origin.y, step,
                 width, height, weights, radius, rgba)
         ) {
@@ -505,12 +533,18 @@ class LiquidMenuGaussianField {
         return this
     }
 
+    internal fun clear() {
+        geometry = null
+        deactivate()
+    }
+
     private fun deactivate(): LiquidMenuGaussianField? {
         val hadBuffers = rgba.isNotEmpty() || raw.isNotEmpty() || horizontal.isNotEmpty()
         active = false
         rgba = EmptyBuffer
         raw = EmptyBuffer
         horizontal = EmptyBuffer
+        if (visited.isNotEmpty()) visited = BooleanArray(0)
         // An open menu can remain at rest indefinitely. Its inactive Gaussian must not retain
         // the dense transition grid or the native convolution scratch until the menu closes.
         if (hadBuffers) LiquidMenuNativeField.release()
@@ -534,6 +568,67 @@ class LiquidMenuGaussianField {
         val c = rgba[index + width * 4]
         val d = rgba[index + width * 4 + 4]
         return (a + (b - a) * tx) * (1f - ty) + (c + (d - c) * tx) * ty
+    }
+
+    /** Walk directed marching squares. The one-texel exterior guard closes each loop. */
+    internal fun traceBoundary(sink: MenuBoundarySink) {
+        val cells = width * height
+        if (visited.size < cells) visited = BooleanArray(bufferCapacity(visited.size, cells))
+        else visited.fill(false, 0, cells)
+        for (row in 0 until height - 1) {
+            val first = row * width
+            for (seed in first until first + width - 1) {
+                // A loop enters a top edge where its left end is inside and its right end is outside.
+                if (rgba[4 * seed] >= 0f || rgba[4 * (seed + 1)] < 0f || visited[seed]) continue
+                val left = rgba[4 * seed]
+                val topCrossing = left / (left - rgba[4 * (seed + 1)])
+                sink.point(origin.x + (seed - first + topCrossing) * step, origin.y + row * step, true)
+                var cell = seed
+                var entry = 0
+                do {
+                    if (entry == 0) visited[cell] = true
+                    corners[0] = rgba[4 * cell]
+                    corners[1] = rgba[4 * (cell + 1)]
+                    corners[2] = rgba[4 * (cell + width + 1)]
+                    corners[3] = rgba[4 * (cell + width)]
+                    val x = origin.x + (cell % width) * step
+                    val y = origin.y + (cell / width) * step
+                    // Rotate the cell so the entry is first. For a saddle the
+                    // bilinear determinant selects which pair of corners connects.
+                    val a = corners[entry]
+                    val b = corners[(entry + 1) and 3]
+                    val c = corners[(entry + 2) and 3]
+                    val d = corners[(entry + 3) and 3]
+                    val turn = when {
+                        c < 0f && (d < 0f || a * c > b * d) -> 1
+                        d < 0f -> 2
+                        else -> 3
+                    }
+                    val exit = (entry + turn) and 3
+                    val from = corners[exit]
+                    val t = from / (from - corners[(exit + 1) and 3])
+                    when (exit) {
+                        0 -> {
+                            sink.point(x + step * t, y, false)
+                            cell -= width
+                        }
+                        1 -> {
+                            sink.point(x + step, y + step * t, false)
+                            cell++
+                        }
+                        2 -> {
+                            sink.point(x + step * (1f - t), y + step, false)
+                            cell += width
+                        }
+                        3 -> {
+                            sink.point(x, y + step * (1f - t), false)
+                            cell--
+                        }
+                    }
+                    entry = exit xor 2
+                } while (cell != seed || entry != 0)
+            }
+        }
     }
 
     private companion object {

@@ -360,14 +360,14 @@ inline FieldLanes<Float4> fieldBroadcast(const RoundedField &a) {
 // Four adjacent texels repeat sample()'s arithmetic. Whole-group decisions avoid computing
 // an unused shape's normal without changing the branch selected by any individual texel.
 inline void sample4(const FieldLanes<Float4> &incoming, const FieldLanes<Float4> &outgoing,
-                    bool hasOutgoing, float smoothing, Float4 x, Float4 y, float *output) {
+                    bool hasOutgoing, float smoothing, bool oval, Float4 x, Float4 y, float *output) {
     using L = Lanes<Float4>;
     using F = FieldLanes<Float4>;
     const Float4 zero = L::dup(0.0f), one = L::dup(1.0f), half = L::dup(0.5f);
     const Float4 a = incoming.distance(x, y);
     Float4 anx, any;
     if (!hasOutgoing) {
-        incoming.normal(x, y, anx, any, true);
+        incoming.normal(x, y, anx, any, oval);
         store3(output, a, anx, any);
         return;
     }
@@ -377,13 +377,13 @@ inline void sample4(const FieldLanes<Float4> &incoming, const FieldLanes<Float4>
     if (all4(separated)) {
         Float4 nx, ny;
         if (all4(nearestA)) {
-            incoming.normal(x, y, nx, ny, true);
+            incoming.normal(x, y, nx, ny, oval);
         } else if (all4(L::lt(b, a))) {
-            outgoing.normal(x, y, nx, ny, true);
+            outgoing.normal(x, y, nx, ny, oval);
         } else {
             Float4 bnx, bny;
-            incoming.normal(x, y, anx, any, true);
-            outgoing.normal(x, y, bnx, bny, true);
+            incoming.normal(x, y, anx, any, oval);
+            outgoing.normal(x, y, bnx, bny, oval);
             nx = L::select(nearestA, anx, bnx);
             ny = L::select(nearestA, any, bny);
         }
@@ -391,8 +391,8 @@ inline void sample4(const FieldLanes<Float4> &incoming, const FieldLanes<Float4>
         return;
     }
     Float4 bnx, bny;
-    incoming.normal(x, y, anx, any, true);
-    outgoing.normal(x, y, bnx, bny, true);
+    incoming.normal(x, y, anx, any, oval);
+    outgoing.normal(x, y, bnx, bny, oval);
     const Float4 alignment = L::add(L::mul(anx, bnx), L::mul(any, bny));
     const Float4 radius = L::mul(L::dup(smoothing), F::saturateLanes(
         L::sub(half, L::mul(half, alignment))));
@@ -450,14 +450,14 @@ inline void blurRow(float *output, int width, const float *weights, int radius, 
 }
 
 Sample sample(const RoundedField &incoming, const RoundedField &outgoing, bool hasOutgoing, float smoothing,
-              float x, float y) {
+              float x, float y, float normalMix) {
     const float a = incoming.distance(x, y);
     const float b = hasOutgoing ? outgoing.distance(x, y) : INFINITY;
     if (!hasOutgoing || std::abs(a - b) >= smoothing) {
-        const Normal n = (!hasOutgoing || a <= b) ? incoming.normal(x, y) : outgoing.normal(x, y);
+        const Normal n = (!hasOutgoing || a <= b) ? incoming.normal(x, y, normalMix) : outgoing.normal(x, y, normalMix);
         return {std::min(a, b), n.x, n.y};
     }
-    const Normal an = incoming.normal(x, y), bn = outgoing.normal(x, y);
+    const Normal an = incoming.normal(x, y, normalMix), bn = outgoing.normal(x, y, normalMix);
     const float alignment = an.x * bn.x + an.y * bn.y;
     const float radius = smoothing * saturate(0.5f - 0.5f * alignment);
     const float weight =
@@ -493,8 +493,8 @@ inline int gridIndex(double value) {
 } // namespace
 
 // One call covers the entire field. Scratch capacity survives subsequent frames on this thread.
-extern "C" void liquid_menu_sdf_build(const float *geometry, float originX, float originY, float step,
-                                      int width, int height, const float *weights, int radius, float *rgba) {
+static void buildMenuField(const float *geometry, float originX, float originY, float step, int width,
+                           int height, const float *weights, int radius, float *rgba, bool oval) {
     const RoundedField incoming(geometry), outgoing(geometry + 6);
     const bool hasOutgoing = geometry[13] != 0.0f;
     const float smoothing = std::max(geometry[12], 0.0f);
@@ -523,12 +523,12 @@ extern "C" void liquid_menu_sdf_build(const float *geometry, float originX, floa
                 originX + (column + 1 - radius) * step,
                 originX + (column + 2 - radius) * step,
                 originX + (column + 3 - radius) * step};
-            sample4(incoming4, outgoing4, hasOutgoing, smoothing, load4(xs), Lanes<Float4>::dup(y), raw + column * 3);
+            sample4(incoming4, outgoing4, hasOutgoing, smoothing, oval, load4(xs), Lanes<Float4>::dup(y), raw + column * 3);
         }
 #endif
         for (; column < paddedWidth; column++) {
             const Sample s =
-                sample(incoming, outgoing, hasOutgoing, smoothing, originX + (column - radius) * step, y);
+                sample(incoming, outgoing, hasOutgoing, smoothing, originX + (column - radius) * step, y, oval ? 0.5f : 0.0f);
             const size_t output = static_cast<size_t>(column) * 3;
             raw[output] = s.distance;
             raw[output + 1] = s.nx;
@@ -566,6 +566,11 @@ extern "C" void liquid_menu_sdf_build(const float *geometry, float originX, floa
             rgba[output + 3] = 1.0f;
         }
     }
+}
+
+extern "C" void liquid_menu_sdf_build(const float *geometry, float originX, float originY, float step,
+                                      int width, int height, const float *weights, int radius, float *rgba) {
+    buildMenuField(geometry, originX, originY, step, width, height, weights, radius, rgba, true);
 }
 
 // Identical Float32 axis-hoisted raster; no contour, sample spacing or optical band changes.
@@ -722,13 +727,15 @@ extern "C" JNIEXPORT jboolean JNICALL Java_io_github_neoruaa_glasmio_glass_Liqui
         env->GetArrayLength(geometry) < 14 || env->GetArrayLength(weights) <= radius ||
         static_cast<int64_t>(width) * height * 4 > env->GetArrayLength(output))
         return JNI_FALSE;
-    float g[14], w[17];
-    env->GetFloatArrayRegion(geometry, 0, 14, g);
+    float g[15], w[17];
+    // Older callers passed only geometry and smoothing, using lens normals.
+    g[14] = 0.5f;
+    env->GetFloatArrayRegion(geometry, 0, env->GetArrayLength(geometry) >= 15 ? 15 : 14, g);
     env->GetFloatArrayRegion(weights, 0, radius + 1, w);
     auto *rgba = static_cast<float *>(env->GetPrimitiveArrayCritical(output, nullptr));
     if (!rgba)
         return JNI_FALSE;
-    liquid_menu_sdf_build(g, originX, originY, step, width, height, w, radius, rgba);
+    buildMenuField(g, originX, originY, step, width, height, w, radius, rgba, g[14] != 0.0f);
     env->ReleasePrimitiveArrayCritical(output, rgba, 0);
     return JNI_TRUE;
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
@@ -147,14 +148,17 @@ fun GlasmioMessageContextMenu(
             override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) = IntOffset.Zero
         } }
         val hostView = LocalView.current
-        Popup(positionProvider, onDismissRequest = { currentExpandedChange(false) }, properties = PopupProperties(
-            focusable = expanded, dismissOnBackPress = expanded, dismissOnClickOutside = expanded,
-            clippingEnabled = false,
-        )) {
+        val popupProperties = if (expanded) remember {
+            PopupProperties(focusable = true, clippingEnabled = false)
+        } else PassivePopupProperties
+        Popup(positionProvider, onDismissRequest = { currentExpandedChange(false) }, properties = popupProperties) {
             SyncOverlayWindowDynamicRange(hostView = hostView)
             val dimmingLayer = rememberLayerBackdrop()
             val materialBackdrop = rememberSharedGlassBackdrop(popupBackdrop, dimmingLayer)
-            Box(Modifier.fillMaxSize().onGloballyPositioned { popupOrigin = it.localToScreen(Offset.Zero) }) {
+            Box(
+                Modifier.fillMaxSize().onGloballyPositioned { popupOrigin = it.localToScreen(Offset.Zero) },
+                contentAlignment = AbsoluteAlignment.TopLeft,
+            ) {
                 Box(Modifier.matchParentSize().testTag("messageContextScrim")
                     .layerBackdrop(dimmingLayer)
                     .drawWithContent {
@@ -172,6 +176,7 @@ fun GlasmioMessageContextMenu(
                     val marginPx = with(density) { margin.toPx() }
                     // The unbounded shadow has its own transparent shell, inside the one full-screen window.
                     Box(Modifier.at(placement.preview.translate(Offset(-marginPx, -marginPx)))
+                        .wrapContentSize(AbsoluteAlignment.TopLeft, unbounded = true)
                         .requiredSize(with(density) { captured.bounds.width.toDp() } + margin * 2,
                             with(density) { captured.bounds.height.toDp() } + margin * 2)
                         .graphicsLayer {
@@ -197,10 +202,11 @@ fun GlasmioMessageContextMenu(
                     }
                     val menu = placement.menu
                     Box(Modifier.at(menu.translate(Offset(-marginPx, -marginPx)))
+                        .wrapContentSize(AbsoluteAlignment.TopLeft, unbounded = true)
                         .requiredSize(with(density) { menu.width.toDp() } + margin * 2, with(density) { menu.height.toDp() } + margin * 2)
                         .graphicsLayer {
                             alpha = progress.value.coerceIn(0f, 1f)
-                            transformOrigin = TransformOrigin(if (tailOnRight) 1f else 0f, 0f)
+                            transformOrigin = messageMenuOrigin(size, marginPx, tailOnRight)
                             scaleX = 0.2f + 0.8f * progress.value
                             scaleY = scaleX
                         }) {
@@ -254,6 +260,13 @@ fun GlasmioMessageContextMenu(
 }
 
 private data class MessageSource(val bounds: Rect, val viewport: Rect)
+
+/** Scale around the menu edge facing the preview, inside the transparent shadow shell. */
+internal fun messageMenuOrigin(shell: Size, padding: Float, tailOnRight: Boolean): TransformOrigin {
+    val insetX = padding / shell.width.coerceAtLeast(1f)
+    return TransformOrigin(if (tailOnRight) 1f - insetX else insetX, padding / shell.height.coerceAtLeast(1f))
+}
+
 internal data class MessageContextPlacement(val preview: Rect, val menu: Rect, val reactions: Rect?, val previewScale: Float)
 
 /** All inputs and results use the same screen coordinate space. */

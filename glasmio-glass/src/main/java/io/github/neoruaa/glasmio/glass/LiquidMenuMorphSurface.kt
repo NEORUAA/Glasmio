@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
@@ -139,23 +140,27 @@ fun LiquidMenuMorphSurface(
     val contourPath = remember { Path() }
     val samplingLayer = remember { GraphicsLayerBlockScope() }
     val fieldTexture = remember { LiquidMenuFieldTexture() }
+    val portalField = remember { LiquidMenuGaussianField() }
+    val portalTexture = remember { LiquidMenuFieldTexture() }
     val foreground = rememberGraphicsLayer()
     val sourceContents = rememberGraphicsLayer()
     val materialOpacity = rememberGraphicsLayer()
     val sourceGroupPaint = remember { Paint() }
     val sourceBlendPaint = remember { Paint() }
     val drawCache = remember(motion) { LiquidMenuDrawCache() }
-    val luminanceModifier = remember(source, context.luminanceState, motion, screenOrigin, sourceHasGlassBackground) {
+    val hasPreview = sourceHasGlassBackground || sourcePortal != null
+    val luminanceModifier = remember(source, context.luminanceState, motion, screenOrigin, hasPreview) {
         val luminance = context.luminanceState
         if (luminance != null) Modifier.sampleBackdropLuminance(
             backdrop = source, luminanceState = luminance,
             sampleBounds = {
                 val frame = motion.frame
-                val outgoing = frame.sourceLobe?.takeIf { sourceHasGlassBackground }
+                val outgoing = frame.sourceLobe?.takeIf { hasPreview }
+                val panel = frame.bounds
                 val bounds = outgoing?.let {
-                    Rect(minOf(frame.bounds.left, it.left), minOf(frame.bounds.top, it.top),
-                        maxOf(frame.bounds.right, it.right), maxOf(frame.bounds.bottom, it.bottom))
-                } ?: frame.bounds
+                    Rect(minOf(panel.left, it.left), minOf(panel.top, it.top),
+                        maxOf(panel.right, it.right), maxOf(panel.bottom, it.bottom))
+                } ?: panel
                 bounds.translate(-screenOrigin)
             },
         ) else Modifier
@@ -178,7 +183,7 @@ fun LiquidMenuMorphSurface(
     fun DrawScope.drawSourceForeground(frame: LiquidMenuMorphFrame) {
         val retainedPortal = sourcePortal ?: return
         if (frame.sourceOpacity <= 0f) return
-        val target = frame.sourceLobe?.translate(-screenOrigin) ?: return
+        val target = motion.buttonViewport?.translate(-screenOrigin) ?: return
         val crop = retainedPortal.currentSourceBounds
         if (drawCache.recordedSource !== retainedPortal || drawCache.recordedSourceBounds != crop) {
             sourceContents.clip = true
@@ -196,9 +201,10 @@ fun LiquidMenuMorphSurface(
             )
         } else null
         sourceContents.alpha = frame.sourceOpacity
+        val contentScale = minOf(target.width / crop.width, target.height / crop.height) * frame.sourceZoom
         withTransform({
             translate(target.center.x, target.center.y)
-            scale(target.width / crop.width * frame.sourceZoom, target.height / crop.height * frame.sourceZoom, Offset.Zero)
+            scale(contentScale, contentScale, Offset.Zero)
             translate(-crop.width / 2f, -crop.height / 2f)
         }) {
             drawLayer(sourceContents)
@@ -223,7 +229,7 @@ fun LiquidMenuMorphSurface(
                 val frame = motion.frame
                 val blend = motion.renderedSourceBlend
                 val retained = if (blend > 0f) sourcePortal?.renderedSource?.invoke() else null
-                val target = frame.sourceLobe?.translate(-screenOrigin)
+                val target = motion.buttonViewport?.translate(-screenOrigin)
                 if (retained == null || target == null || target.isEmpty) {
                     drawContent()
                 } else if (blend >= 1f) {
@@ -256,14 +262,9 @@ fun LiquidMenuMorphSurface(
             .drawWithContent {
                 val host = coordinates ?: return@drawWithContent
                 val frame = motion.frame
-                // The handoff frame uses the button's lens. Fade the extra menu
-                // displacement as the glass leaves or returns to the source.
-                val transitionOptics = if (sourceHasGlassBackground) {
-                    (frame.contentProgress / .1f).coerceIn(0f, 1f)
-                } else 1f
-                val lensHeight = frame.lensHeight * transitionOptics
-                val lensAmount = frame.lensAmount * transitionOptics
-                val portalBlur = frame.portalBlur * transitionOptics
+                val lensHeight = frame.lensHeight
+                val lensAmount = frame.lensAmount
+                val portalBlur = frame.portalBlur
                 val atSource = sourceHasGlassBackground && frame.contentProgress == 0f &&
                     frame.sourceOpacity == 1f && frame.lensProgress == 0f && frame.portalBlur == 0f
                 if (atSource && !drawCache.atSource) renderer.invalidateRecording()
@@ -271,56 +272,44 @@ fun LiquidMenuMorphSurface(
                 val sourceExtent = motion.sourceBounds.size.minDimension
                 val knownSourceMaterial = sourceNativeMaterial ?: standardSourceMaterial?.takeIf { sourceExtent > 0f }
                     ?.forSize(sourceExtent / density)
-                val sourceFrost = sourceFrostRadius ?: sourceMaterial?.frostRadius ?: 5.dp
+                val sourceFrost = if (sourceHasGlassBackground) {
+                    sourceFrostRadius ?: sourceMaterial?.frostRadius ?: 5.dp
+                } else 0.dp
                 val hasMenuRefraction = !sourceHasGlassBackground || lensHeight > 0.01f
-                renderer.updateBlurRadius(
-                    if (sourceHasGlassBackground) {
-                        sourceFrost + (NavigationGlassMaterial.RegularMedium.frostRadius - sourceFrost) * frame.contentProgress
-                    } else NavigationGlassMaterial.RegularMedium.frostRadius,
-                )
-                val incoming = frame.bounds.translate(-screenOrigin)
+                renderer.updateBlurRadius(sourceFrost +
+                    (NavigationGlassMaterial.RegularMedium.frostRadius - sourceFrost) * frame.contentProgress)
+                val worldContour = frame.surfaceContour(screenOrigin, hasPreview)
+                val incoming = worldContour.incoming
                 if (incoming.isEmpty) return@drawWithContent
-                // A captured plain button keeps the same two-lobe contour as a glass
-                // button. Its material still starts transparent and fades in below.
-                val plainSource = !sourceHasGlassBackground && sourcePortal != null
-                val rawOutgoing = frame.sourceLobe
-                    ?.takeIf { sourceHasGlassBackground || plainSource }
-                    ?.translate(-screenOrigin)
-                // The eject spring can temporarily ask for radii larger than the
-                // incoming bounds. Keep the fading contour rounded at that stage.
-                val radiusScale = if (plainSource) minOf(
-                    1f,
-                    incoming.width / (2f * frame.radiusX).coerceAtLeast(1f),
-                    incoming.height / (2f * frame.radiusY).coerceAtLeast(1f),
-                ) else 1f
-                val radii = Offset(frame.radiusX * radiusScale, frame.radiusY * radiusScale)
-                val outgoing = rawOutgoing?.takeUnless {
-                    isOutgoingBuried(it, incoming, radii.x, radii.y, frame.smoothing)
-                }
+                val radii = worldContour.incomingRadii
+                val outgoing = worldContour.outgoing
                 val minRadius = minOf(radii.x, radii.y)
-                // Skip the dense Gaussian field grid when there is no secondary glass lobe, or
-                // once a glass source orb is buried deep inside the menu and corner blur is subpixel.
-                val effectiveSmoothing = when {
-                    rawOutgoing == null -> 0f
-                    outgoing == null && frame.smoothing * frame.smoothing <= minRadius -> 0f
-                    else -> frame.smoothing
-                }
-                val worldContour = LiquidMenuContour(
-                    incoming, radii, outgoing,
-                    Offset(frame.sourceRadiusX, frame.sourceRadiusY), effectiveSmoothing,
-                )
+                val effectiveSmoothing = worldContour.unionSmoothness
                 val bounds = worldContour.exteriorBounds()
-                val shape = LiquidMenuContour(
-                    incoming.translate(-bounds.topLeft), radii,
-                    outgoing?.translate(-bounds.topLeft), Offset(frame.sourceRadiusX, frame.sourceRadiusY), effectiveSmoothing,
-                    contourWorkspace,
+                val shape = worldContour.copy(
+                    incoming = incoming.translate(-bounds.topLeft),
+                    outgoing = outgoing?.translate(-bounds.topLeft),
+                    workspace = contourWorkspace,
                 )
                 val path = contourPath.apply {
                     rewind()
                     addPath(shape.path(bounds.size))
                     translate(bounds.topLeft)
                 }
-                if (isRuntimeShaderSupported()) fieldTexture.update(shape.sampledField(), bounds.topLeft)
+                if (isRuntimeShaderSupported()) {
+                    fieldTexture.update(shape.sampledField(), bounds.topLeft)
+                    // UIKit's lens and backdrop have equal distances and Gaussian
+                    // radii but ovalize only the foreground displacement normals.
+                    if (portal != null) {
+                        val lens = if (lensHeight > .01f || portalBlur > .01f) {
+                            portalField.update(shape.copy(ovalizedNormals = true))
+                        } else {
+                            portalField.clear()
+                            null
+                        }
+                        portalTexture.update(lens, bounds.topLeft)
+                    }
+                }
                 // Evaluate the live block rather than the layer's possibly previous-frame
                 // coordinate matrix. The measured screen origin belongs to the stable host.
                 samplingLayer.reset(this, size)
@@ -557,7 +546,7 @@ fun LiquidMenuMorphSurface(
                         portal.setFloatUniform("smoothing", effectiveSmoothing)
                         portal.setFloatUniform("height", lensHeight)
                         portal.setFloatUniform("amount", lensAmount)
-                        bindLiquidMenuField(portal, fieldTexture)
+                        bindLiquidMenuField(portal, portalTexture)
                         val warp = RenderEffect.createRuntimeShaderEffect(portal, "content")
                         foreground.renderEffect = (if (portalBlur > 0.01f) {
                             val portalBlurEffect = createAnimatedBlurRenderEffect(portalBlur, Shader.TileMode.DECAL)
@@ -566,13 +555,11 @@ fun LiquidMenuMorphSurface(
                         withTransform({ translate(capture.left, capture.top) }) { drawLayer(foreground) }
                     }
                 }
-                if (!sourceHasGlassBackground) drawSourceForeground(frame)
             }
-            // Draw the press light with the moving surface. Plain source pixels
-            // return outside its contour without acquiring a glass background.
+            // Draw the press light with the moving surface.
             .then(highlight.modifier),
     ) {
-        if (sourceHasGlassBackground && sourcePortal != null) {
+        if (sourcePortal != null) {
             Box(Modifier.fillMaxSize().drawWithContent {
                 drawSourceForeground(motion.frame)
             })
@@ -580,12 +567,13 @@ fun LiquidMenuMorphSurface(
         Column(
             Modifier.fillMaxSize().graphicsLayer {
                 val frame = motion.frame
-                val bounds = frame.bounds.translate(-screenOrigin)
+                val content = frame.contentBounds(size, motion.menuViewport)
                 this.transformOrigin = TransformOrigin(0f, 0f)
-                scaleX = bounds.width / size.width.coerceAtLeast(1f) * frame.contentZoom
-                scaleY = bounds.height / size.height.coerceAtLeast(1f) * frame.contentZoom
-                translationX = bounds.left + bounds.width * 0.5f * (1f - frame.contentZoom)
-                translationY = bounds.top + bounds.height * 0.5f * (1f - frame.contentZoom)
+                val scale = content.width / size.width.coerceAtLeast(1f)
+                scaleX = scale
+                scaleY = scale
+                translationX = content.left - screenOrigin.x
+                translationY = content.top - screenOrigin.y
                 alpha = frame.contentProgress
                 val blur = frame.contentBlur
                 clip = blur > 0.01f
@@ -597,6 +585,31 @@ fun LiquidMenuMorphSurface(
             ProvideGlassMaterialContext(context) { content(childBackdrop) }
         }
     }
+}
+
+/** The list is top-centered in the moving viewport before the common portal zoom. */
+internal fun LiquidMenuMorphFrame.contentBounds(menu: Size, viewport: Rect = bounds): Rect {
+    val width = viewport.width * contentZoom
+    val height = width * menu.height / menu.width.coerceAtLeast(1f)
+    val origin = viewport.center - Offset(width, viewport.height * contentZoom) * .5f
+    return Rect(origin, Size(width, height))
+}
+
+/** Plain and glass previews both participate in the field. Material opacity is independent. */
+internal fun LiquidMenuMorphFrame.surfaceContour(
+    screenOrigin: Offset,
+    hasPreview: Boolean,
+): LiquidMenuContour {
+    val incoming = bounds.translate(-screenOrigin)
+    val radii = Offset(radiusX, radiusY)
+    val source = sourceLobe?.takeIf { hasPreview }?.translate(-screenOrigin)
+    val outgoing = source?.takeUnless { isOutgoingBuried(it, incoming, radii.x, radii.y, smoothing) }
+    // V2 animates gaussianRadius on the whole union. CASDFLayer.smoothness
+    // stays zero, including the frames where both elements overlap.
+    return LiquidMenuContour(
+        incoming, radii, outgoing, Offset(sourceRadiusX, sourceRadiusY),
+        smoothing, unionSmoothness = 0f, ovalizedNormals = false,
+    )
 }
 
 /** Returns true when [outgoing] lies far enough inside [incoming] that union blending cannot reach it. */
