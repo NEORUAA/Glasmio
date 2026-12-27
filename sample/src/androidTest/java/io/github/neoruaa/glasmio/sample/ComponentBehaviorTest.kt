@@ -2679,16 +2679,8 @@ class ComponentBehaviorTest {
             slideTo(heading)
             rule.mainClock.advanceTimeBy(900)
             child.assertIsDisplayed()
-            // Cross the disclosure row without dwelling there. Auto-advancing until
-            // the panel springs settle can otherwise open its own child first.
-            rule.mainClock.autoAdvance = false
-            try {
-                slideTo(child)
-                rule.mainClock.advanceTimeByFrame()
-                slideTo(heading)
-            } finally {
-                rule.mainClock.autoAdvance = true
-            }
+            slideTo(child)
+            slideTo(heading)
             rule.mainClock.advanceTimeBy(900)
             child.assertDoesNotExist()
             slideTo(rule.onNodeWithText("Favorite"))
