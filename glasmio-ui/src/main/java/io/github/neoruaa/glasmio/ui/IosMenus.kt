@@ -126,7 +126,6 @@ import io.github.neoruaa.glasmio.glass.render.shadow.Shadow
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.glass.InteractiveHighlight
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -818,7 +817,7 @@ fun GlasmioMenu(
         }
     }
     var surfaceReady by remember { mutableStateOf(false) }
-    var pendingPreview by remember { mutableStateOf<CompletableDeferred<View>?>(null) }
+    var previewComposed by remember { mutableStateOf(false) }
     var measuredMorphTarget by remember { mutableStateOf<Rect?>(null) }
     var positionAnchorBounds by remember { mutableStateOf<Rect?>(null) }
     var sharedPlacementBounds by remember { mutableStateOf<IntRect?>(null) }
@@ -842,6 +841,7 @@ fun GlasmioMenu(
             transitionStarted = true
             if (!popupAlive) {
                 surfaceReady = false
+                previewComposed = false
                 measuredMorphTarget = null
                 if (usesAnchorMorph) sourceAnchor.retainOpeningPress()
                 positionAnchorBounds = if (usesLayoutAnchor) {
@@ -871,7 +871,7 @@ fun GlasmioMenu(
             }
             popupAlive = true
             if (morphSourceBounds[0] != null) {
-                if (!surfaceReady) snapshotFlow { surfaceReady }.first { it }
+                snapshotFlow { surfaceReady }.first { it }
                 // The previous close may have restored the button while its last frame
                 // was being submitted. Reacquire it before showing the popup again.
                 if (sourceAnchor.isAcquired && !sourceAnchor.isLiveSourceHidden) {
@@ -894,13 +894,11 @@ fun GlasmioMenu(
                             sourceHasGlassBackground = sourceAnchor.sourceHasGlassBackground,
                         )
                         if (sourceAnchor.isAcquired) {
-                            // A reversal during restoration can reuse the window but not its old preview.
-                            val preview = CompletableDeferred<View>()
-                            pendingPreview = preview
-                            showMenuAnchorPreview(hostView, preview.await(), sourceAnchor)
+                            snapshotFlow { previewComposed }.first { it }
+                            val view = snapshotFlow { popupView }.first { it != null }!!
+                            showMenuAnchorPreview(hostView, view, sourceAnchor)
                         }
                     } finally {
-                        pendingPreview = null
                         sourceAnchor.releaseOpeningPress()
                     }
                 }
@@ -940,6 +938,7 @@ fun GlasmioMenu(
             morphSourceBounds[0] = null
             usesMorph = false
             surfaceReady = false
+            previewComposed = false
             if (transitionStarted) {
                 transitionStarted = false
                 onClosed?.invoke()
@@ -1188,23 +1187,10 @@ fun GlasmioMenu(
                         ) {
                             // Separate the popup window size from its animation shell, which
                             // can exceed the window when a wide menu needs room for shadows.
-                            if (usesMorph || !resolvedFullScreen || resolvedFullScreenMenuOffset != null) {
-                                val shellOpensAbove = opensAbove
+                            if (!resolvedFullScreen || resolvedFullScreenMenuOffset != null) {
                                 GlasmioContextMenu(
                                     visible = true,
-                                    modifier = if (usesMorph) {
-                                        // Measure with the popup instead of waiting for its position to
-                                        // recompose. Only publish bounds once the shell faces the right edge.
-                                        Modifier.layout { measurable, constraints ->
-                                            val shell = measurable.measure(constraints)
-                                            layout(shell.width, shell.height) {
-                                                val offset = resolvedFullScreenMenuOffset
-                                                if (offset != null && shellOpensAbove == opensAbove) {
-                                                    shell.placeWithLayer(offset.x, offset.y)
-                                                }
-                                            }
-                                        }
-                                    } else if (resolvedFullScreen) {
+                                    modifier = if (resolvedFullScreen) {
                                         Modifier.absoluteOffset { resolvedFullScreenMenuOffset ?: IntOffset.Zero }
                                     } else Modifier,
                                     backdrop = backdrop,
@@ -1213,7 +1199,7 @@ fun GlasmioMenu(
                                     menuAlpha = if (usesMorph) 1f else visibilityProgress,
                                     contentAlpha = 1f,
                                     shadowAlpha = 1f,
-                                    opensAbove = shellOpensAbove,
+                                    opensAbove = opensAbove,
                                     itemCount = itemCount,
                                     heightOverride = menuHeight,
                                     menuScale = menuScale,
@@ -1251,10 +1237,8 @@ fun GlasmioMenu(
                                     content(childBackdrop) { dismissPopup() }
                                 }
                                 if (usesMorph && sourceAnchor.isAcquired && liquidMotion.initialized) {
-                                    // Signal this acquisition directly after apply, without waiting for
-                                    // another snapshot notification or a separate view lookup.
-                                    val preview = pendingPreview
-                                    if (preview != null) SideEffect { preview.complete(view) }
+                                    // The measurement host is gone and the initial preview is installed.
+                                    SideEffect { previewComposed = true }
                                 }
                             }
                             overlayContent { visibilityProgress }
