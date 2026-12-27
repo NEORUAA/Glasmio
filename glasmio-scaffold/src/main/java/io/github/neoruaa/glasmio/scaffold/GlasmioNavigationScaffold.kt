@@ -912,6 +912,15 @@ private fun HeaderSide(
     val ownerSlots = expandHeaderSlots(owner)
     var retainedRevision by remember { mutableIntStateOf(0) }
     val sideMotionRevision = remember { mutableIntStateOf(0) }
+    val lastSideTickNanos = remember { longArrayOf(0L) }
+    val notifySideMotion = remember(sideMotionRevision, lastSideTickNanos) {
+        { frameNanos: Long ->
+            if (lastSideTickNanos[0] != frameNanos) {
+                lastSideTickNanos[0] = frameNanos
+                sideMotionRevision.intValue++
+            }
+        }
+    }
     val states = remember { linkedMapOf<Any, HeaderGroupPresentation>() }
     val idToSlotKey = remember { mutableMapOf<Any, Any>() }
     val measured = remember { mutableMapOf<Any, GroupEndpointWidths>() }
@@ -1126,6 +1135,27 @@ private fun HeaderSide(
                     isDark = colors.isDark,
                     appearance = appearance,
                     layerBlock = {
+                        sideMotionRevision.intValue
+                        var anyMaterializing = false
+                        var maxMaterializePresence = 0f
+                        slotStatesSnapshot.forEach { (_, state) ->
+                            if (!state.initialized || !state.isMaterializing) return@forEach
+                            anyMaterializing = true
+                            val p = state.presence.value.coerceIn(0f, 1f)
+                            if (p > maxMaterializePresence) maxMaterializePresence = p
+                        }
+                        if (anyMaterializing) {
+                            alpha = maxMaterializePresence
+                            val shellBlur = if (!reduced.value) {
+                                HeaderMotionDefaults.BlurRadiusDp.dp.toPx() * (1f - maxMaterializePresence).coerceIn(0f, 1f)
+                            } else 0f
+                            renderEffect = if (shellBlur > .01f) {
+                                createAnimatedBlurComposeRenderEffect(shellBlur, Shader.TileMode.DECAL)
+                            } else null
+                        } else {
+                            alpha = 1f
+                            renderEffect = null
+                        }
                         outsets = LayerOutsets(64.dp, 64.dp, 64.dp, 64.dp)
                     },
                 ),
@@ -1155,7 +1185,7 @@ private fun HeaderSide(
                         incomingAnchorKey = incomingAnchor,
                         materializeSide = !hasAnyAnchor && (old == null || new == null),
                         usesSideUnion = usesSideUnion,
-                        sideMotionRevision = sideMotionRevision,
+                        notifySideMotion = notifySideMotion,
                         testTagKey = testTagKey,
                         reduced = reduced,
                         onEndpoints = { oldWidth, newWidth ->
@@ -1299,7 +1329,7 @@ private fun HeaderGroup(
     incomingAnchorKey: Any?,
     materializeSide: Boolean,
     usesSideUnion: Boolean,
-    sideMotionRevision: MutableIntState,
+    notifySideMotion: (Long) -> Unit,
     testTagKey: Any?,
     reduced: MutableState<Boolean>,
     onEndpoints: (Int, Int) -> Unit,
@@ -1412,7 +1442,7 @@ private fun HeaderGroup(
                 state.layers.values.forEach { prevXHash = prevXHash * 31 + it.x.value.roundToInt() }
                 val removed = state.tick(now, reduced.value)
                 motionRevision++
-                sideMotionRevision.intValue++
+                notifySideMotion(now)
                 if (state.width.value.roundToInt() != prevWidth) widthRevision++
                 var nextXHash = 1
                 state.layers.values.forEach { nextXHash = nextXHash * 31 + it.x.value.roundToInt() }
