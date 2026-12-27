@@ -605,6 +605,7 @@ fun GlasmioToolbarActionHost(
     separationProgress: Float? = null,
     presentationBounds: (() -> Rect)? = null,
     presentationTransform: (() -> ToolbarActionTransform)? = null,
+    renderBackground: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val appearance = LocalGlassAppearance.current
@@ -657,7 +658,7 @@ fun GlasmioToolbarActionHost(
     val luminance = materialContext.probe
     val materialDark = materialContext.isDark
     val darkFraction = materialContext.darkFraction
-    val sampleMaster = materialContext.luminanceState != null && runs.isNotEmpty()
+    val sampleMaster = renderBackground && materialContext.luminanceState != null && runs.isNotEmpty()
     val probeModifier = remember(backdrop, luminance, sampleMaster, group) {
         if (sampleMaster) Modifier.sampleBackdropLuminance(
             backdrop = backdrop, luminanceState = luminance,
@@ -698,7 +699,7 @@ fun GlasmioToolbarActionHost(
         group.updateCoordinates(it)
         contactMember?.updateCoordinates(it)
     }.then(probeModifier)) {
-        runs.forEach { run -> key(if (presentationBounds != null && isMerged) group else run.first() to run.last()) {
+        if (renderBackground) runs.forEach { run -> key(if (presentationBounds != null && isMerged) group else run.first() to run.last()) {
             val surfaceLayer = rememberGraphicsLayer()
             DisposableEffect(group, run, surfaceLayer) {
                 onDispose { group.clearMenuSurface(run, surfaceLayer) }

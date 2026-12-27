@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -15,6 +16,7 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -24,6 +26,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInWindow
@@ -36,6 +39,9 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.conditionalLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
@@ -707,6 +713,43 @@ fun GlasmioPageBody(
 }
 
 private data class LayerKey(val action: Any, val visual: Any)
+private data class SeparatedSlotKey(val group: Any, val action: Any)
+private data class HeaderSlotSpec(
+    val id: Any,
+    val groupKey: Any,
+    val actions: List<GlasmioHeaderAction>,
+    val search: GlasmioHeaderSearchState?,
+    val group: GlasmioHeaderGroup,
+    val isFirstInGroup: Boolean,
+)
+
+private fun expandHeaderSlots(groups: List<GlasmioHeaderGroup>): List<HeaderSlotSpec> = buildList {
+    groups.forEach { group ->
+        if (group.actions.isEmpty()) return@forEach
+        if (group.style == GlasmioToolbarActionStyle.Separated && group.actions.size > 1) {
+            group.actions.forEachIndexed { index, action ->
+                add(HeaderSlotSpec(
+                    id = SeparatedSlotKey(group.key, action.key),
+                    groupKey = group.key,
+                    actions = listOf(action),
+                    search = group.search,
+                    group = group,
+                    isFirstInGroup = index == 0,
+                ))
+            }
+        } else {
+            add(HeaderSlotSpec(
+                id = group.key,
+                groupKey = group.key,
+                actions = group.actions,
+                search = group.search,
+                group = group,
+                isFirstInGroup = true,
+            ))
+        }
+    }
+}
+
 private class HeaderLayer(var action: GlasmioHeaderAction, visible: Float) {
     var content = action.content
     var badge by mutableStateOf(action.badge)
@@ -715,13 +758,23 @@ private class HeaderLayer(var action: GlasmioHeaderAction, visible: Float) {
     var width = 0
     var positioned = false
 }
+
 private class HeaderGroupPresentation {
     val width = HeaderTrack(0f, positionTolerance = .1f, velocityTolerance = 1f)
+    val cx = HeaderTrack(0f, positionTolerance = .1f, velocityTolerance = 1f)
+    val droplet = HeaderTrack(1f)
     val presence = HeaderTrack(0f)
     val pulse = HeaderPulse()
     val kick = HeaderTrack(0f, positionTolerance = .1f, velocityTolerance = 1f)
     var kickRequested = false
     var returnIn = 0f
+    var cxInitialized = false
+    var isDropletExit = false
+    var isMaterializing = false
+    var pendingCxDepartDelay = false
+    var dropletAnchorId: Any? = null
+    var lastCx = 0f
+    var lastWidth = 0f
     val layers = linkedMapOf<LayerKey, HeaderLayer>()
     val measuredWidths = mutableMapOf<LayerKey, Int>()
     var initialized = false
@@ -734,11 +787,12 @@ private class HeaderGroupPresentation {
         val dt = (if (lastTick == 0L) 0f else (now - lastTick) / 1e9f / durationScale.coerceAtLeast(.01f)).coerceIn(0f, 1f)
         lastTick = now
         if (durationScale == 0f) {
-            (listOf(width, presence, kick) + layers.values.flatMap { listOf(it.visibility, it.x) }).forEach { it.snap(it.target) }
+            (listOf(width, cx, droplet, presence, kick) + layers.values.flatMap { listOf(it.visibility, it.x) }).forEach { it.snap(it.target) }
             pulse.snap()
             returnIn = 0f
         }
-        width.advance(dt, reduced); presence.advance(dt, reduced); pulse.advance(dt, reduced)
+        width.advance(dt, reduced); cx.advance(dt, reduced); droplet.advance(dt, reduced)
+        presence.advance(dt, reduced); pulse.advance(dt, reduced)
         kick.advance(dt, reduced)
         if (returnIn > 0f) {
             returnIn -= dt
@@ -747,7 +801,11 @@ private class HeaderGroupPresentation {
         layers.values.forEach { it.visibility.advance(dt, reduced); it.x.advance(dt, reduced) }
         return layers.entries.removeAll { it.value.visibility.target == 0f && it.value.visibility.settled }
     }
-    val settled get() = width.settled && presence.settled && pulse.settled && kick.settled && returnIn <= 0f && layers.values.all { it.visibility.settled && it.x.settled }
+    val settled get() = width.settled && cx.settled && droplet.settled && presence.settled &&
+        pulse.settled && kick.settled && returnIn <= 0f && layers.values.all { it.visibility.settled && it.x.settled }
+    val exitSettled get() =
+        (isDropletExit && droplet.target == 0f && droplet.settled && cx.settled) ||
+            (!isDropletExit && presence.target == 0f && presence.settled)
 }
 
 @Composable
@@ -764,8 +822,8 @@ private fun GlasmioNavigationHeader(
     val canceling = frame.phase == GlasmioNavigationPhase.Canceling
     val owner = if (tracking || canceling) source else target
     val progress = when { tracking -> frame.gestureProgress.coerceIn(0f, 1f); canceling -> 0f; else -> 1f }
-    val retainedLeading = remember { linkedMapOf<Any, GlasmioHeaderGroup>() }
-    val retainedTrailing = remember { linkedMapOf<Any, GlasmioHeaderGroup>() }
+    val retainedLeading = remember { linkedMapOf<Any, HeaderSlotSpec>() }
+    val retainedTrailing = remember { linkedMapOf<Any, HeaderSlotSpec>() }
     val leadingOverflow = remember { HeaderOverflowState() }
     val trailingOverflow = remember { HeaderOverflowState() }
     val overflowEnabled = hasTopBar && forceOverflow
@@ -840,113 +898,386 @@ private fun GlasmioNavigationHeader(
     }
 }
 
+private data class DisambiguatedSlotKey(val id: Any, val salt: Int)
+
 @Composable
 private fun HeaderSide(
     from: List<GlasmioHeaderGroup>, to: List<GlasmioHeaderGroup>, owner: List<GlasmioHeaderGroup>,
-    retained: MutableMap<Any, GlasmioHeaderGroup>, progress: Float, tracking: Boolean,
+    retained: MutableMap<Any, HeaderSlotSpec>, progress: Float, tracking: Boolean,
     modifier: Modifier, leading: Boolean, onEndpointWidths: (Int?, Int?) -> Unit,
 ) {
     require(from.map { it.key }.distinct().size == from.size && to.map { it.key }.distinct().size == to.size) { "Duplicate header group keys" }
+    val fromSlots = expandHeaderSlots(from)
+    val toSlots = expandHeaderSlots(to)
+    val ownerSlots = expandHeaderSlots(owner)
     var retainedRevision by remember { mutableIntStateOf(0) }
+    val sideMotionRevision = remember { mutableIntStateOf(0) }
+    val states = remember { linkedMapOf<Any, HeaderGroupPresentation>() }
+    val idToSlotKey = remember { mutableMapOf<Any, Any>() }
     val measured = remember { mutableMapOf<Any, GroupEndpointWidths>() }
-    val origins = remember { mutableMapOf<Any, Int>() }
+    val measuredSlotWidth = remember { mutableMapOf<Any, Float>() }
+    val lastSideWidth = remember { floatArrayOf(0f) }
     val density = LocalDensity.current
-    fun total(groups: List<GlasmioHeaderGroup>, old: Boolean): Int? {
+    val direction = LocalLayoutDirection.current
+    val heightPx = with(density) { 44.dp.toPx() }
+    val pointLimitPx = with(density) { 16.dp.toPx() }
+    val smoothnessPx = with(density) { HeaderMotionDefaults.SmoothnessDp.dp.toPx() }
+    val separatedGapPx = with(density) { HeaderMotionDefaults.SeparatedGapDp.dp.toPx() }
+    val reduced = remember { mutableStateOf(false) }
+
+    // Resolve stable live slot keys across endpoints using action-key overlap first,
+    // then outermost-edge pairing (matching iOS 27.2 CASDFLayer navigation transitions).
+    val morphPlan = remember(fromSlots.map { it.id to it.actions.map { a -> a.key } },
+        toSlots.map { it.id to it.actions.map { a -> a.key } }, leading) {
+        planHeaderSideMorph(
+            fromSlots.map { HeaderSlotPlanInput(it.id, it.actions.map { a -> a.key }) },
+            toSlots.map { HeaderSlotPlanInput(it.id, it.actions.map { a -> a.key }) },
+            leading,
+        )
+    }
+    val fromSlotKeys = ArrayList<Any>(fromSlots.size)
+    val assignedFrom = mutableSetOf<Any>()
+    fromSlots.forEach { slot ->
+        var key = idToSlotKey[slot.id]?.takeIf { it in states } ?: slot.id
+        if (key in assignedFrom) {
+            var salt = 1
+            while (DisambiguatedSlotKey(slot.id, salt) in assignedFrom) salt++
+            key = DisambiguatedSlotKey(slot.id, salt)
+        }
+        assignedFrom += key
+        fromSlotKeys += key
+    }
+    val toSlotKeys = ArrayList<Any>(toSlots.size)
+    val assignedTo = mutableSetOf<Any>()
+    toSlots.forEachIndexed { toIndex, slot ->
+        val matchedFromIndex = morphPlan.targetToSource[toIndex]
+        val preferred = if (matchedFromIndex != null) {
+            fromSlotKeys[matchedFromIndex]
+        } else {
+            val existing = idToSlotKey[slot.id]?.takeIf { it in states && it !in assignedTo }
+            existing ?: slot.id
+        }
+        var key = preferred
+        if (matchedFromIndex == null && (key in assignedTo || key in assignedFrom)) {
+            var salt = 1
+            while (DisambiguatedSlotKey(slot.id, salt).let { it in assignedTo || it in assignedFrom }) salt++
+            key = DisambiguatedSlotKey(slot.id, salt)
+        }
+        assignedTo += key
+        toSlotKeys += key
+    }
+    val fromByKey = linkedMapOf<Any, HeaderSlotSpec>()
+    fromSlots.forEachIndexed { i, slot -> fromByKey[fromSlotKeys[i]] = slot }
+    val toByKey = linkedMapOf<Any, HeaderSlotSpec>()
+    toSlots.forEachIndexed { i, slot -> toByKey[toSlotKeys[i]] = slot }
+    val ownerByKey = linkedMapOf<Any, HeaderSlotSpec>()
+    if (owner === from) {
+        fromByKey.forEach { (k, v) -> ownerByKey[k] = v }
+    } else if (owner === to) {
+        toByKey.forEach { (k, v) -> ownerByKey[k] = v }
+    } else {
+        ownerSlots.forEach { slot ->
+            val key = toByKey.entries.firstOrNull { it.value.id == slot.id }?.key
+                ?: fromByKey.entries.firstOrNull { it.value.id == slot.id }?.key
+                ?: idToSlotKey[slot.id] ?: slot.id
+            ownerByKey[key] = slot
+        }
+    }
+    val departingAnchorByKey = mutableMapOf<Any, Any>()
+    morphPlan.departingAnchors.forEach { (fi, ti) ->
+        departingAnchorByKey[fromSlotKeys[fi]] = toSlotKeys[ti]
+    }
+    val incomingAnchorByKey = mutableMapOf<Any, Any>()
+    morphPlan.incomingAnchors.forEach { (ti, anchorTi) ->
+        incomingAnchorByKey[toSlotKeys[ti]] = toSlotKeys[anchorTi]
+    }
+    SideEffect {
+        idToSlotKey.clear()
+        fromSlots.forEachIndexed { i, slot -> idToSlotKey[slot.id] = fromSlotKeys[i] }
+        toSlots.forEachIndexed { i, slot -> idToSlotKey[slot.id] = toSlotKeys[i] }
+    }
+
+    fun total(slots: List<HeaderSlotSpec>, slotKeys: List<Any>, old: Boolean): Int? {
         var width = 0
         var count = 0
-        for (group in groups) {
-            if (group.actions.isEmpty()) continue
-            val endpoint = measured[group.key] ?: return null
+        for (i in slots.indices) {
+            val slot = slots[i]
+            val slotKey = slotKeys[i]
+            if (slot.actions.isEmpty()) continue
+            val endpoint = measured[slotKey] ?: return null
             if (endpoint.density != density.density || endpoint.fontScale != density.fontScale) return null
             val keys = if (old) endpoint.oldKeys else endpoint.newKeys
-            if (keys.size != group.actions.size) return null
-            group.actions.forEachIndexed { index, action ->
+            if (keys.size != slot.actions.size) return null
+            slot.actions.forEachIndexed { index, action ->
                 if (keys[index].action != action.key || keys[index].visual != action.visualKey) return null
             }
             width += if (old) endpoint.oldWidth else endpoint.newWidth
             count++
         }
-        return if (count == 0) 0 else width + with(density) { 8.dp.roundToPx() } * (count - 1)
+        return if (count == 0) 0 else width + separatedGapPx.roundToInt() * (count - 1)
     }
-    fun publish() { onEndpointWidths(total(from, true), total(to, false)) }
+    fun publish() { onEndpointWidths(total(fromSlots, fromSlotKeys, true), total(toSlots, toSlotKeys, false)) }
     SideEffect { publish() }
     retainedRevision
-    from.forEach { retained[it.key] = it }
-    to.forEach { retained[it.key] = it }
+    fromByKey.forEach { (k, v) -> retained[k] = v }
+    toByKey.forEach { (k, v) -> retained[k] = v }
     val orderedKeys = buildSet {
-        owner.forEach { add(it.key) }
-        to.forEach { add(it.key) }
-        from.forEach { add(it.key) }
+        addAll(ownerByKey.keys)
+        addAll(toByKey.keys)
+        addAll(fromByKey.keys)
         addAll(retained.keys)
     }.toList()
-    Layout(modifier = modifier.fillMaxWidth(), content = {
-        orderedKeys.forEach { groupKey ->
-            val fallback = retained.getValue(groupKey)
-            key(groupKey) {
-                val old = from.firstOrNull { it.key == groupKey }
-                val new = to.firstOrNull { it.key == groupKey }
-                HeaderGroup(old, new, owner.firstOrNull { it.key == groupKey }, fallback, progress, tracking,
-                    onEndpoints = { oldWidth, newWidth ->
-                        measured[groupKey] = GroupEndpointWidths(
-                            old?.actions.orEmpty().map { LayerKey(it.key, it.visualKey) },
-                            new?.actions.orEmpty().map { LayerKey(it.key, it.visualKey) },
-                            oldWidth, newWidth, density.density, density.fontScale,
+    // Maintain a unique testTag per GlasmioHeaderGroup key.
+    val taggedSlotForGroup = mutableMapOf<Any, Any>()
+    orderedKeys.forEach { slotKey ->
+        val spec = ownerByKey[slotKey] ?: toByKey[slotKey] ?: fromByKey[slotKey] ?: retained.getValue(slotKey)
+        if (spec.isFirstInGroup || spec.groupKey !in taggedSlotForGroup) {
+            taggedSlotForGroup.putIfAbsent(spec.groupKey, slotKey)
+        }
+    }
+    val usesSideUnion = orderedKeys.size > 1
+    val colors = LocalGlassColors.current
+    val appearance = LocalGlassAppearance.current
+    val backdrop = LocalGlassBackdrop.current
+    val innerShadows = rememberNavigationInnerShadows(appearance.usesBackdrop)
+    val slotStatesSnapshot = orderedKeys.map { key -> key to states.getOrPut(key) { HeaderGroupPresentation() } }
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        if (usesSideUnion) {
+            val unionShapeProvider = remember(slotStatesSnapshot, heightPx, pointLimitPx, smoothnessPx, direction, reduced) {
+                {
+                    sideMotionRevision.intValue
+                    val sideW = lastSideWidth[0]
+                    val capsules = ArrayList<LiquidContactCapsule>(slotStatesSnapshot.size)
+                    slotStatesSnapshot.forEach { (_, state) ->
+                        if (!state.initialized || !state.cxInitialized) return@forEach
+                        val presence = state.presence.value.coerceIn(0f, 1f)
+                        if (presence <= .001f) return@forEach
+                        val baseW = state.width.value.coerceAtLeast(1f)
+                        val pulseX = if (reduced.value) 1f else state.pulse.scale(baseW, pointLimitPx, true)
+                        val pulseY = if (reduced.value) 1f else state.pulse.scale(heightPx, pointLimitPx, false)
+                        val appearScale = if (reduced.value) 1f else HeaderMotionDefaults.MaterializeScale -
+                            (HeaderMotionDefaults.MaterializeScale - 1f) * presence
+                        val d = if (reduced.value) (if (state.droplet.target > 0f) 1f else 0f) else state.droplet.value
+                        val dropletScale = HeaderMotionDefaults.DropletScale +
+                            (1f - HeaderMotionDefaults.DropletScale) * d
+                        val w = (baseW * pulseX * appearScale * dropletScale).coerceAtLeast(1f)
+                        val h = (heightPx * pulseY * appearScale * dropletScale).coerceAtLeast(1f)
+                        val rtlSign = if (direction == LayoutDirection.Rtl) -1f else 1f
+                        val logicalCx = state.cx.value + (if (reduced.value) 0f else state.kick.value * rtlSign)
+                        val physicalCx = if (direction == LayoutDirection.Rtl) sideW - logicalCx else logicalCx
+                        capsules += LiquidContactCapsule(
+                            Size(w, h),
+                            Rect(physicalCx - w / 2f, heightPx / 2f - h / 2f, physicalCx + w / 2f, heightPx / 2f + h / 2f),
                         )
-                        publish()
-                    },
-                    onGone = {
-                        retained.remove(groupKey)
-                        measured.remove(groupKey)
-                        origins.remove(groupKey)
-                        retainedRevision++
-                    },
-                )
-            }
-        }
-    }) { measurables, constraints ->
-        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
-        val children = Array(measurables.size) { measurables[it].measure(childConstraints) }
-        val widths = HashMap<Any, Int>(orderedKeys.size)
-        orderedKeys.forEachIndexed { index, key -> widths[key] = children[index].width }
-        val gap = 8.dp.roundToPx()
-        val width = constraints.maxWidth
-        fun positions(groups: List<GlasmioHeaderGroup>): Map<Any, Int> {
-            if (groups.isEmpty()) return emptyMap()
-            val positions = HashMap<Any, Int>(groups.size)
-            var start = if (leading) 0 else width
-            if (!leading) {
-                for (group in groups) {
-                    if (group.actions.isNotEmpty()) start -= (widths[group.key] ?: 0) + gap
+                    }
+                    if (capsules.isEmpty()) {
+                        CircleShape
+                    } else {
+                        val minLeft = floor(capsules.minOf { it.bounds.left })
+                        val local = capsules.map { c -> c.copy(bounds = c.bounds.translate(-minLeft, 0f)) }
+                        navigationGlassUnionShape(local, smoothnessPx, minimumDimension = heightPx) ?: CircleShape
+                    }
                 }
-                start += gap
             }
-            for (group in groups) {
-                if (group.actions.isEmpty()) continue
-                positions[group.key] = start
-                start += (widths[group.key] ?: 0) + gap
-            }
-            return positions
+            Box(
+                Modifier.fillMaxWidth().height(44.dp).layout { measurable, constraints ->
+                    sideMotionRevision.intValue
+                    val sideW = constraints.maxWidth.toFloat()
+                    lastSideWidth[0] = sideW
+                    var minLeft = Float.POSITIVE_INFINITY
+                    var maxRight = Float.NEGATIVE_INFINITY
+                    slotStatesSnapshot.forEach { (_, state) ->
+                        if (!state.initialized || !state.cxInitialized) return@forEach
+                        val presence = state.presence.value.coerceIn(0f, 1f)
+                        if (presence <= .001f) return@forEach
+                        val baseW = state.width.value.coerceAtLeast(1f)
+                        val pulseX = if (reduced.value) 1f else state.pulse.scale(baseW, pointLimitPx, true)
+                        val appearScale = if (reduced.value) 1f else HeaderMotionDefaults.MaterializeScale -
+                            (HeaderMotionDefaults.MaterializeScale - 1f) * presence
+                        val d = if (reduced.value) (if (state.droplet.target > 0f) 1f else 0f) else state.droplet.value
+                        val dropletScale = HeaderMotionDefaults.DropletScale +
+                            (1f - HeaderMotionDefaults.DropletScale) * d
+                        val w = (baseW * pulseX * appearScale * dropletScale).coerceAtLeast(1f)
+                        val rtlSign = if (direction == LayoutDirection.Rtl) -1f else 1f
+                        val logicalCx = state.cx.value + (if (reduced.value) 0f else state.kick.value * rtlSign)
+                        val physicalCx = if (direction == LayoutDirection.Rtl) sideW - logicalCx else logicalCx
+                        minLeft = minOf(minLeft, physicalCx - w / 2f)
+                        maxRight = maxOf(maxRight, physicalCx + w / 2f)
+                    }
+                    if (!minLeft.isFinite() || maxRight <= minLeft) {
+                        val placeable = measurable.measure(Constraints.fixed(0, 0))
+                        layout(constraints.maxWidth, heightPx.roundToInt()) { placeable.place(0, 0) }
+                    } else {
+                        val leftPx = floor(minLeft)
+                        val rightPx = ceil(maxRight)
+                        val widthPx = (rightPx - leftPx).roundToInt().coerceAtLeast(1)
+                        val placeable = measurable.measure(Constraints.fixed(widthPx, heightPx.roundToInt()))
+                        layout(constraints.maxWidth, heightPx.roundToInt()) {
+                            placeable.place(leftPx.roundToInt(), 0)
+                        }
+                    }
+                }.navigationGlassBackground(
+                    backdrop = backdrop,
+                    shape = unionShapeProvider,
+                    containerColor = colors.container,
+                    navigationMaterial = appearance.usesBackdrop,
+                    innerShadows = innerShadows,
+                    isDark = colors.isDark,
+                    appearance = appearance,
+                    layerBlock = {
+                        outsets = LayerOutsets(64.dp, 64.dp, 64.dp, 64.dp)
+                    },
+                ),
+            )
         }
-        val oldPositions = positions(from)
-        val destination = if (tracking) to else owner
-        val targetPositions = if (destination === from) oldPositions else positions(destination)
-        val height = children.maxOfOrNull { it.height } ?: constraints.minHeight
-        layout(width, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
-            orderedKeys.forEachIndexed { index, groupKey ->
-                val x = if (tracking) {
-                    val oldX = oldPositions[groupKey] ?: targetPositions[groupKey] ?: origins[groupKey] ?: 0
-                    val newX = targetPositions[groupKey] ?: oldX
-                    (oldX + (newX - oldX) * progress).roundToInt()
-                } else {
-                    // An outgoing group stays in its last screen position while fading.
-                    // It neither joins the target row nor consumes the target's space.
-                    targetPositions[groupKey] ?: origins[groupKey] ?: oldPositions[groupKey] ?: 0
+        Layout(modifier = Modifier.fillMaxWidth(), content = {
+            orderedKeys.forEach { slotKey ->
+                val fallback = retained.getValue(slotKey)
+                val state = states.getOrPut(slotKey) { HeaderGroupPresentation() }
+                key(slotKey) {
+                    val old = fromByKey[slotKey]
+                    val new = toByKey[slotKey]
+                    val ownerSpec = ownerByKey[slotKey]
+                    val departingAnchor = departingAnchorByKey[slotKey]
+                    val incomingAnchor = incomingAnchorByKey[slotKey]
+                    val hasAnyAnchor = morphPlan.hasAnyAnchor
+                    val testTagKey = if (taggedSlotForGroup[fallback.groupKey] == slotKey) fallback.groupKey else null
+                    HeaderGroup(
+                        state = state,
+                        from = old,
+                        to = new,
+                        owner = ownerSpec,
+                        fallback = fallback,
+                        progress = progress,
+                        tracking = tracking,
+                        departingAnchorKey = departingAnchor,
+                        incomingAnchorKey = incomingAnchor,
+                        materializeSide = !hasAnyAnchor && (old == null || new == null),
+                        usesSideUnion = usesSideUnion,
+                        sideMotionRevision = sideMotionRevision,
+                        testTagKey = testTagKey,
+                        reduced = reduced,
+                        onEndpoints = { oldWidth, newWidth ->
+                            measured[slotKey] = GroupEndpointWidths(
+                                old?.actions.orEmpty().map { LayerKey(it.key, it.visualKey) },
+                                new?.actions.orEmpty().map { LayerKey(it.key, it.visualKey) },
+                                oldWidth, newWidth, density.density, density.fontScale,
+                            )
+                            measuredSlotWidth[slotKey] = (newWidth.takeIf { new != null } ?: oldWidth).toFloat()
+                            publish()
+                        },
+                        onGone = {
+                            retained.remove(slotKey)
+                            states.remove(slotKey)
+                            measured.remove(slotKey)
+                            measuredSlotWidth.remove(slotKey)
+                            idToSlotKey.entries.removeAll { it.value == slotKey }
+                            retainedRevision++
+                        },
+                    )
                 }
-                origins[groupKey] = x
-                children[index].placeRelative(x, 0)
+            }
+        }) { measurables, constraints ->
+            sideMotionRevision.intValue
+            val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+            val children = Array(measurables.size) { measurables[it].measure(childConstraints) }
+            val widths = HashMap<Any, Int>(orderedKeys.size)
+            orderedKeys.forEachIndexed { index, key -> widths[key] = children[index].width }
+            val gap = separatedGapPx
+            val width = constraints.maxWidth.toFloat()
+            val widthChanged = abs(lastSideWidth[0] - width) > 1f && lastSideWidth[0] > 0f
+            lastSideWidth[0] = width
+            fun centers(slotKeys: List<Any>, byKey: Map<Any, HeaderSlotSpec>, old: Boolean): Map<Any, Float> {
+                if (slotKeys.isEmpty()) return emptyMap()
+                val result = HashMap<Any, Float>(slotKeys.size)
+                var cursor = if (leading) 0f else width
+                if (!leading) {
+                    for (key in slotKeys) {
+                        val spec = byKey[key] ?: continue
+                        if (spec.actions.isNotEmpty()) {
+                            val w = endpointWidth(key, old, measured, widths)
+                            cursor -= w + gap
+                        }
+                    }
+                    cursor += gap
+                }
+                for (key in slotKeys) {
+                    val spec = byKey[key] ?: continue
+                    if (spec.actions.isEmpty()) continue
+                    val w = endpointWidth(key, old, measured, widths)
+                    result[key] = cursor + w / 2f
+                    cursor += w + gap
+                }
+                return result
+            }
+            val oldCenters = centers(fromSlotKeys, fromByKey, old = true)
+            val newCenters = centers(toSlotKeys, toByKey, old = false)
+            val destinationCenters = if (tracking || owner !== from) newCenters else oldCenters
+            val height = children.maxOfOrNull { it.height } ?: constraints.minHeight
+            layout(constraints.maxWidth, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+                orderedKeys.forEachIndexed { index, slotKey ->
+                    val state = states[slotKey]
+                    val childW = children[index].width.toFloat()
+                    val restCx = when {
+                        tracking -> {
+                            val oldCx = oldCenters[slotKey] ?: destinationCenters[slotKey] ?: state?.lastCx ?: (childW / 2f)
+                            val newCx = destinationCenters[slotKey] ?: oldCx
+                            oldCx + (newCx - oldCx) * progress
+                        }
+                        else -> destinationCenters[slotKey] ?: state?.lastCx ?: oldCenters[slotKey] ?: (childW / 2f)
+                    }
+                    if (state != null) {
+                        val departAnchor = departingAnchorByKey[slotKey]
+                        val incomingAnchor = incomingAnchorByKey[slotKey]
+                        val anchorTargetCx = when {
+                            departAnchor != null -> destinationCenters[departAnchor] ?: states[departAnchor]?.lastCx ?: restCx
+                            incomingAnchor != null -> destinationCenters[incomingAnchor] ?: states[incomingAnchor]?.lastCx ?: restCx
+                            else -> restCx
+                        }
+                        val targetCx = if (departAnchor != null && !tracking) anchorTargetCx else if (departAnchor != null && tracking) {
+                            restCx + (anchorTargetCx - restCx) * progress
+                        } else restCx
+                        if (!state.cxInitialized || (widthChanged && state.cx.settled && !leading)) {
+                            val startCx = if (incomingAnchor != null && !state.cxInitialized) {
+                                states[incomingAnchor]?.cx?.value ?: anchorTargetCx
+                            } else targetCx
+                            state.cx.snap(startCx)
+                            state.cxInitialized = true
+                        }
+                        state.cx.target = targetCx
+                        state.cx.spring = if (tracking) HeaderSprings.interactive else HeaderSprings.geometry
+                        if (state.pendingCxDepartDelay) {
+                            state.cx.delay = HeaderMotionDefaults.DepartDelaySeconds
+                            state.pendingCxDepartDelay = false
+                        } else if (departAnchor == null || tracking) {
+                            state.cx.delay = 0f
+                        }
+                        state.lastCx = state.cx.value
+                        state.lastWidth = childW
+                        val placeLeft = (state.cx.value - childW / 2f).roundToInt()
+                        children[index].placeRelative(placeLeft, 0)
+                    } else {
+                        children[index].placeRelative((restCx - childW / 2f).roundToInt(), 0)
+                    }
+                }
             }
         }
     }
+}
+
+private fun endpointWidth(
+    slotKey: Any,
+    old: Boolean,
+    measured: Map<Any, GroupEndpointWidths>,
+    layoutWidths: Map<Any, Int>,
+): Float {
+    val ep = measured[slotKey]
+    if (ep != null) {
+        val w = if (old) ep.oldWidth else ep.newWidth
+        if (w > 0) return w.toFloat()
+    }
+    return (layoutWidths[slotKey] ?: 0).toFloat()
 }
 
 private data class GroupEndpointWidths(
@@ -957,10 +1288,23 @@ private data class GroupEndpointWidths(
 
 @Composable
 private fun HeaderGroup(
-    from: GlasmioHeaderGroup?, to: GlasmioHeaderGroup?, owner: GlasmioHeaderGroup?, fallback: GlasmioHeaderGroup,
-    progress: Float, tracking: Boolean, onEndpoints: (Int, Int) -> Unit, onGone: () -> Unit,
+    state: HeaderGroupPresentation,
+    from: HeaderSlotSpec?,
+    to: HeaderSlotSpec?,
+    owner: HeaderSlotSpec?,
+    fallback: HeaderSlotSpec,
+    progress: Float,
+    tracking: Boolean,
+    departingAnchorKey: Any?,
+    incomingAnchorKey: Any?,
+    materializeSide: Boolean,
+    usesSideUnion: Boolean,
+    sideMotionRevision: MutableIntState,
+    testTagKey: Any?,
+    reduced: MutableState<Boolean>,
+    onEndpoints: (Int, Int) -> Unit,
+    onGone: () -> Unit,
 ) {
-    val state = remember { HeaderGroupPresentation() }
     var structureRevision by remember { mutableIntStateOf(0) }
     var motionRevision by remember { mutableIntStateOf(0) }
     var widthRevision by remember { mutableIntStateOf(0) }
@@ -970,10 +1314,24 @@ private fun HeaderGroup(
     val fromKeys = from?.actions.orEmpty().map { LayerKey(it.key, it.visualKey) }
     val toKeys = if (from === to) fromKeys else to?.actions.orEmpty().map { LayerKey(it.key, it.visualKey) }
     val signature = if (progress == 0f && !tracking) fromKeys else toKeys
-    val reduced = remember { mutableStateOf(false) }
+    val isDepartingDroplet = departingAnchorKey != null && to == null
+    val isIncomingDroplet = incomingAnchorKey != null && from == null
+    val wasDropletExit = state.isDropletExit
+    state.isDropletExit = isDepartingDroplet
+    state.dropletAnchorId = departingAnchorKey ?: incomingAnchorKey
+    state.isMaterializing = materializeSide
+    val departDelay = if (isDepartingDroplet && !tracking && !wasDropletExit) HeaderMotionDefaults.DepartDelaySeconds else 0f
+    if (departDelay > 0f) {
+        state.pendingCxDepartDelay = true
+    } else if (!isDepartingDroplet) {
+        state.pendingCxDepartDelay = false
+    }
     val changed = state.signature != signature
     if (changed) {
-        if (state.signature != null) { state.pulse.trigger(); state.kickRequested = true }
+        if (state.signature != null && !isDepartingDroplet && !isIncomingDroplet && !materializeSide) {
+            state.pulse.trigger()
+            state.kickRequested = true
+        }
         state.signature = signature
     }
     (from?.actions.orEmpty() + targetActions).forEach { action ->
@@ -983,14 +1341,23 @@ private fun HeaderGroup(
         val existing = state.layers[identity]
         if (existing != null) existing.action = action
         else if (desiredVisibility > 0f || identity !in state.measuredWidths) {
-            state.layers[identity] = HeaderLayer(action, if (!state.initialized && identity in fromKeys) 1f else 0f)
+            val initialVis = when {
+                materializeSide -> 1f
+                !state.initialized && identity in fromKeys -> 1f
+                else -> 0f
+            }
+            state.layers[identity] = HeaderLayer(action, initialVis)
         }
     }
     state.measuredWidths.keys.retainAll((fromKeys + toKeys + state.layers.keys).toSet())
     state.layers.forEach { (identity, layer) ->
         val start = if (identity in fromKeys) 1f else 0f
         val end = if (identity in toKeys) 1f else 0f
-        val targetVisibility = start + (end - start) * progress
+        val targetVisibility = when {
+            materializeSide && from == null && identity in toKeys -> 1f
+            materializeSide && to == null && identity in fromKeys -> 1f
+            else -> start + (end - start) * progress
+        }
         if (targetVisibility > 0f) {
             // Stable visual identities still need the current owner's label, theme and state.
             // Only an exiting layer freezes its foreground while its recorded pixels fade.
@@ -1000,16 +1367,41 @@ private fun HeaderGroup(
             layer.content = liveAction.content
             layer.badge = liveAction.badge
         }
+        if (departDelay > 0f && layer.visibility.target > 0f && targetVisibility == 0f) {
+            layer.visibility.delay = departDelay
+        } else if (targetVisibility > 0f) {
+            layer.visibility.delay = 0f
+        }
         layer.visibility.target = targetVisibility
         layer.visibility.spring = if (tracking) HeaderSprings.interactive else HeaderSprings.geometry
     }
-    state.presence.target = (if (from != null) 1f else 0f) * (1f - progress) + (if (to != null) 1f else 0f) * progress
+    val targetDroplet = when {
+        isDepartingDroplet -> 1f - progress
+        isIncomingDroplet -> progress
+        else -> 1f
+    }
+    if (!state.initialized && isIncomingDroplet) {
+        state.droplet.snap(0f)
+    }
+    if (departDelay > 0f && state.droplet.target > 0f && targetDroplet < state.droplet.target) {
+        state.droplet.delay = departDelay
+    } else if (targetDroplet > state.droplet.target) {
+        state.droplet.delay = 0f
+    }
+    state.droplet.target = targetDroplet
+    state.droplet.spring = if (tracking) HeaderSprings.interactive else HeaderSprings.geometry
+
+    val targetPresence = when {
+        isDepartingDroplet || isIncomingDroplet -> 1f
+        else -> (if (from != null) 1f else 0f) * (1f - progress) + (if (to != null) 1f else 0f) * progress
+    }
+    state.presence.target = targetPresence
     // A closing menu can still draw this group's captured graphics layer after its page pops.
     val menuOwnsSource = fallback.actions.any { it.menuAnchor?.isAcquired == true }
     SideEffect {
-        if (!menuOwnsSource && state.initialized && state.settled && state.presence.target == 0f && from == null && to == null) onGone()
+        if (!menuOwnsSource && state.initialized && state.settled && from == null && to == null && state.exitSettled) onGone()
     }
-    LaunchedEffect(state, signature, progress, layoutRevision) {
+    LaunchedEffect(state, signature, progress, layoutRevision, isDepartingDroplet, isIncomingDroplet, materializeSide) {
         val scale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
         state.durationScale = scale
         reduced.value = scale == 0f
@@ -1020,11 +1412,12 @@ private fun HeaderGroup(
                 state.layers.values.forEach { prevXHash = prevXHash * 31 + it.x.value.roundToInt() }
                 val removed = state.tick(now, reduced.value)
                 motionRevision++
+                sideMotionRevision.intValue++
                 if (state.width.value.roundToInt() != prevWidth) widthRevision++
                 var nextXHash = 1
                 state.layers.values.forEach { nextXHash = nextXHash * 31 + it.x.value.roundToInt() }
                 if (removed || nextXHash != prevXHash) placementRevision++
-                if (removed || (state.initialized && state.settled && state.presence.target == 0f)) {
+                if (removed || (state.initialized && state.settled && from == null && to == null && state.exitSettled)) {
                     structureRevision++
                 }
             }
@@ -1054,7 +1447,8 @@ private fun HeaderGroup(
             val presence = state.presence.value.coerceIn(0f, 1f)
             val sx = if (reduced.value) 1f else state.pulse.scale(state.width.value, pointLimit, true)
             val sy = if (reduced.value) 1f else state.pulse.scale(height, pointLimit, false)
-            val appearScale = if (reduced.value) 1f else 1.2f - .2f * presence
+            val appearScale = if (reduced.value) 1f else HeaderMotionDefaults.MaterializeScale -
+                (HeaderMotionDefaults.MaterializeScale - 1f) * presence
             val xScale = sx * appearScale
             val yScale = sy * appearScale
             ToolbarActionTransform(
@@ -1065,20 +1459,30 @@ private fun HeaderGroup(
             )
         }
     }
+    val blurPadPx = with(density) { 32.dp.roundToPx() }
     GlasmioToolbarActionHost(
-        modifier = Modifier.testTag("GlasmioHeaderGroup:${fallback.key}")
+        modifier = Modifier
+            .then(if (testTagKey != null) Modifier.testTag("GlasmioHeaderGroup:$testTagKey") else Modifier)
             .onGloballyPositioned { coordinates -> search?.sourceBounds = coordinates.boundsInWindow() }
             .then(if (searchOwnsSurface) Modifier.clearAndSetSemantics {} else Modifier)
             .graphicsLayer {
                 motionRevision
-                alpha = if (searchOwnsSurface) 0f else state.presence.value.coerceIn(0f, 1f)
+                val presence = state.presence.value.coerceIn(0f, 1f)
+                alpha = if (searchOwnsSurface) 0f else presence
+                val shellBlur = if (!reduced.value && state.isMaterializing) {
+                    HeaderMotionDefaults.BlurRadiusDp.dp.toPx() * (1f - presence).coerceIn(0f, 1f)
+                } else 0f
+                renderEffect = if (shellBlur > .01f) {
+                    createAnimatedBlurComposeRenderEffect(shellBlur, Shader.TileMode.DECAL)
+                } else null
                 // Group opacity allocates an offscreen layer. Preserve the enlarged shell and
                 // its shadow outside the layout slot throughout appearance and disappearance.
                 outsets = LayerOutsets(64.dp, 64.dp, 64.dp, 64.dp)
             },
-        style = (owner ?: to ?: from ?: fallback).style,
+        style = GlasmioToolbarActionStyle.Merged,
         presentationBounds = presentationBoundsProvider,
         presentationTransform = presentationTransformProvider,
+        renderBackground = !usesSideUnion,
     ) {
     val toolbarGroup = LocalIosToolbarActionGroup.current
     val visualCount = layerEntries.size
@@ -1088,7 +1492,6 @@ private fun HeaderGroup(
                 key("vis", identity) {
                     val foreground = rememberGraphicsLayer()
                     val recorded = remember { booleanArrayOf(false) }
-                    val blurPadPx = with(density) { 32.dp.roundToPx() }
                     Box(Modifier
                         .defaultMinSize(minWidth = 44.dp).height(44.dp)
                         .graphicsLayer {
@@ -1102,13 +1505,14 @@ private fun HeaderGroup(
                         .graphicsLayer {
                             motionRevision
                             val p = layer.visibility.value
-                            scaleX = if (reduced.value) 1f else .2f + .8f * p
-                            scaleY = if (reduced.value) 1f else .2f + .8f * p
+                            val iconScale = if (reduced.value || state.isMaterializing) 1f else .2f + .8f * p
+                            scaleX = iconScale
+                            scaleY = iconScale
                         }.drawWithContent {
                             motionRevision
                             val p = layer.visibility.value
-                            val alpha = p.coerceIn(0f, 1f)
-                            val blur = if (reduced.value) 0f else 10.dp.toPx() * (1f - p).coerceIn(0f, 1f)
+                            val alpha = if (state.isMaterializing) 1f else p.coerceIn(0f, 1f)
+                            val blur = if (reduced.value || state.isMaterializing) 0f else HeaderMotionDefaults.BlurRadiusDp.dp.toPx() * (1f - p).coerceIn(0f, 1f)
                             val pad = if (blur > .01f) blurPadPx else 0
                             val targetSize = IntSize(
                                 size.width.roundToInt().coerceAtLeast(1) + pad * 2,
@@ -1202,7 +1606,7 @@ private fun HeaderGroup(
             keys.forEachIndexed { index, identity ->
                 positions[identity.action] = x
                 x += state.measuredWidths[identity] ?: 0
-                if (index < keys.lastIndex) x += 8.dp.toPx()
+                if (index < keys.lastIndex) x += HeaderMotionDefaults.MergedGapDp.dp.toPx()
             }
             return x to positions
         }
@@ -1239,9 +1643,15 @@ private fun HeaderGroup(
         }
         if (!state.initialized) {
             state.width.snap(width)
-            val targetPresence = state.presence.target
-            state.presence.snap(if (from == null) 0f else 1f)
-            state.presence.target = targetPresence
+            if (isIncomingDroplet) {
+                state.presence.snap(1f)
+                state.droplet.snap(0f)
+                state.droplet.target = progress
+            } else {
+                val desiredPresence = state.presence.target
+                state.presence.snap(if (from == null) 0f else 1f)
+                state.presence.target = desiredPresence
+            }
             state.initialized = true
         }
         if (layoutChanged) layoutRevision++

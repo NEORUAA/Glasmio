@@ -1059,4 +1059,113 @@ class NavigationHeaderTest {
         assertEquals(initial.center.y, end.center.y, .5f)
         rule.onAllNodes(hasClickAction() and hasContentDescription("Action 0")).assertCountEquals(1)
     }
+
+    @Test fun separatedTrailingGroupsFuseIntoSingleCircleAndSplitBackOnPop() {
+        var isDetail by mutableStateOf(false)
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        rule.setContent {
+            GlasmioTheme(isDark = true, appearance = GlassAppearance(reduceTransparency = false)) {
+                GlasmioNavigationScaffold(motion, header = { entry ->
+                    val detail = entry == "B"
+                    GlasmioHeaderSpec(
+                        title = if (detail) "备忘录" else "文件夹",
+                        leading = if (detail) listOf(
+                            GlasmioHeaderGroup("back", listOf(
+                                GlasmioHeaderAction("nav.back", "chevron.left", "Back", { isDetail = false }) {
+                                    SfIcon("chevron.left", null)
+                                },
+                            )),
+                        ) else emptyList(),
+                        trailing = if (detail) listOf(
+                            GlasmioHeaderGroup("more", listOf(
+                                GlasmioHeaderAction("more", "ellipsis", "More", {}) {
+                                    SfIcon("ellipsis", null)
+                                },
+                            )),
+                        ) else listOf(
+                            GlasmioHeaderGroup("new-folder", listOf(
+                                GlasmioHeaderAction("folder.plus", "folder.badge.plus", "New Folder", {}) {
+                                    SfIcon("folder.badge.plus", null)
+                                },
+                            )),
+                            GlasmioHeaderGroup("edit", listOf(
+                                GlasmioHeaderAction("edit", "edit.label", "Edit", {}) {
+                                    Text("编辑")
+                                },
+                            )),
+                        ),
+                    )
+                }) {
+                    Box(Modifier.fillMaxSize().background(Color.Black))
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        try {
+            val density = rule.density
+            val root = rule.onRoot()
+            val rootBounds = root.fetchSemanticsNode().boundsInRoot
+            val folderBounds = rule.onNodeWithContentDescription("New Folder").fetchSemanticsNode().boundsInRoot
+            val editBounds = rule.onNodeWithContentDescription("Edit").fetchSemanticsNode().boundsInRoot
+            val restGap = editBounds.left - folderBounds.right
+            assertEquals("Separated pills must use the native 12dp gap", with(density) { 12.dp.toPx() }, restGap, 2f)
+
+            val gapX = ((folderBounds.right + editBounds.left) / 2f - rootBounds.left).toInt()
+            val gapY = (editBounds.center.y - rootBounds.top).toInt()
+            val restGapPixel = root.captureToImage().toPixelMap()[gapX, gapY]
+            assertTrue("At rest the 12dp gap must remain separated (dark background): $restGapPixel",
+                restGapPixel.red < .05f && restGapPixel.green < .05f && restGapPixel.blue < .05f)
+
+            // Push Folders -> Notes
+            rule.runOnUiThread {
+                isDetail = true
+                motion.state.value = GlasmioNavigationFrame(1, "A", "B", operation = GlasmioNavigationOperation.Push, phase = GlasmioNavigationPhase.Settling)
+            }
+            var sawDepartBridge = false
+            var sawDepartWait = false
+            repeat(24) { step ->
+                rule.mainClock.advanceTimeByFrame()
+                val t = (step + 1) * 16
+                val map = root.captureToImage().toPixelMap()
+                if (t in 48..80) {
+                    val p = map[gapX, gapY]
+                    if (p.red < .05f && p.green < .05f && p.blue < .05f) sawDepartWait = true
+                }
+                if (t in 200..360) {
+                    // Sample halfway between departing droplet and trailing anchor edge
+                    val sampleX = ((folderBounds.right + editBounds.left) / 2f + with(density) { 8.dp.toPx() } - rootBounds.left).toInt()
+                    val bridgePixel = map[sampleX, gapY]
+                    val maxC = maxOf(bridgePixel.red, bridgePixel.green, bridgePixel.blue)
+                    if (maxC > .06f) sawDepartBridge = true
+                }
+            }
+            assertTrue("Departing droplet should wait briefly before shrinking into the anchor", sawDepartWait)
+            assertTrue("Departing droplet must bridge through the SDF union before disappearing", sawDepartBridge)
+
+            rule.mainClock.advanceTimeBy(1200)
+            val moreBounds = rule.onNodeWithContentDescription("More").fetchSemanticsNode().boundsInRoot
+            assertEquals("Trailing anchor edge must stay pinned", editBounds.right, moreBounds.right, 1f)
+            assertEquals("Single ellipsis button must be 44dp circle", with(density) { 44.dp.toPx() }, moreBounds.width, 1f)
+            rule.onAllNodesWithContentDescription("Back").assertCountEquals(1)
+            rule.onAllNodesWithContentDescription("New Folder").assertCountEquals(0)
+
+            // Pop Notes -> Folders
+            rule.runOnUiThread {
+                isDetail = false
+                motion.state.value = GlasmioNavigationFrame(2, "B", "A", operation = GlasmioNavigationOperation.Pop, phase = GlasmioNavigationPhase.Settling)
+            }
+            rule.mainClock.advanceTimeBy(1200)
+            val folderAfter = rule.onNodeWithContentDescription("New Folder").fetchSemanticsNode().boundsInRoot
+            val editAfter = rule.onNodeWithContentDescription("Edit").fetchSemanticsNode().boundsInRoot
+            assertEquals(folderBounds.center.x, folderAfter.center.x, 1f)
+            assertEquals(editBounds.right, editAfter.right, 1f)
+            val afterGapPixel = root.captureToImage().toPixelMap()[gapX, gapY]
+            assertTrue("After pop the pills must separate cleanly back to 12dp: $afterGapPixel",
+                afterGapPixel.red < .05f && afterGapPixel.green < .05f && afterGapPixel.blue < .05f)
+            rule.onAllNodesWithContentDescription("Back").assertCountEquals(0)
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
 }

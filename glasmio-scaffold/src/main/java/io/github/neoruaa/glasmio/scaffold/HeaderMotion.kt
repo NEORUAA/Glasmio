@@ -21,6 +21,103 @@ internal object HeaderSprings {
     val returning = HeaderSpring(.5f, .166f)
 }
 
+/** UIKit/SwiftUI GlassContainer constants verified on iOS 27.2 navigation bar transitions. */
+internal object HeaderMotionDefaults {
+    const val DepartDelaySeconds = .1155f
+    const val DropletScale = .2f
+    const val MaterializeScale = 1.2f
+    const val BlurRadiusDp = 10f
+    const val SmoothnessDp = 12f
+    const val SeparatedGapDp = 12f
+    const val MergedGapDp = 8f
+}
+
+internal data class HeaderSlotPlanInput(
+    val id: Any,
+    val actionKeys: List<Any>,
+)
+
+internal data class HeaderSideMorphPlan(
+    /** Maps destination slot index -> source slot index for matched/anchored pairs. */
+    val targetToSource: Map<Int, Int>,
+    /** Maps unmatched source slot index -> matched target slot index to shrink into. */
+    val departingAnchors: Map<Int, Int>,
+    /** Maps unmatched target slot index -> matched target slot index to emerge from. */
+    val incomingAnchors: Map<Int, Int>,
+) {
+    val hasAnyAnchor: Boolean get() = targetToSource.isNotEmpty()
+}
+
+/**
+ * Pairs header slots across navigation endpoints:
+ * 1. Exact action-key overlap keeps semantic buttons matched even when groups change.
+ * 2. Remaining unmatched slots pair from the outermost edge inward (trailing: right, leading: left).
+ * 3. Unmatched slots shrink into / emerge from the nearest matched anchor on the same side.
+ */
+internal fun planHeaderSideMorph(
+    from: List<HeaderSlotPlanInput>,
+    to: List<HeaderSlotPlanInput>,
+    leading: Boolean,
+): HeaderSideMorphPlan {
+    val usedFrom = mutableSetOf<Int>()
+    val usedTo = mutableSetOf<Int>()
+    val targetToSource = linkedMapOf<Int, Int>()
+
+    // Pass 1: exact semantic action-key overlap.
+    to.forEachIndexed { toIndex, target ->
+        if (target.actionKeys.isEmpty()) return@forEachIndexed
+        val targetKeys = target.actionKeys.toSet()
+        val matchIndex = from.indices.firstOrNull { fromIndex ->
+            fromIndex !in usedFrom && from[fromIndex].actionKeys.any { it in targetKeys }
+        }
+        if (matchIndex != null) {
+            usedFrom += matchIndex
+            usedTo += toIndex
+            targetToSource[toIndex] = matchIndex
+        }
+    }
+
+    // Pass 2: pair remaining slots from the outermost edge inward.
+    val remFrom = from.indices.filter { it !in usedFrom }.let { if (leading) it else it.asReversed() }
+    val remTo = to.indices.filter { it !in usedTo }.let { if (leading) it else it.asReversed() }
+    val pairCount = min(remFrom.size, remTo.size)
+    for (i in 0 until pairCount) {
+        val fi = remFrom[i]
+        val ti = remTo[i]
+        usedFrom += fi
+        usedTo += ti
+        targetToSource[ti] = fi
+    }
+
+    val matchedTargets = targetToSource.keys.sorted()
+    fun nearestTarget(index: Int, count: Int): Int? {
+        if (matchedTargets.isEmpty()) return null
+        val normalized = if (count <= 1) if (leading) 0f else 1f else index.toFloat() / (count - 1)
+        val anchorCount = to.size
+        return matchedTargets.minByOrNull { anchor ->
+            val anchorNorm = if (anchorCount <= 1) if (leading) 0f else 1f else anchor.toFloat() / (anchorCount - 1)
+            val dist = abs(normalized - anchorNorm)
+            // Break ties toward the outer edge anchor (matching UIKit trailing/leading stability).
+            val edgeBias = if (leading) anchorNorm * 1e-4f else (1f - anchorNorm) * 1e-4f
+            dist + edgeBias
+        }
+    }
+
+    val departingAnchors = linkedMapOf<Int, Int>()
+    for (fi in from.indices) {
+        if (fi !in usedFrom) {
+            nearestTarget(fi, from.size)?.let { departingAnchors[fi] = it }
+        }
+    }
+    val incomingAnchors = linkedMapOf<Int, Int>()
+    for (ti in to.indices) {
+        if (ti !in usedTo) {
+            nearestTarget(ti, to.size)?.let { incomingAnchors[ti] = it }
+        }
+    }
+    return HeaderSideMorphPlan(targetToSource, departingAnchors, incomingAnchors)
+}
+
 /** Exact damped oscillator integration; retargeting preserves both position and velocity. */
 internal class HeaderTrack(
     initial: Float,

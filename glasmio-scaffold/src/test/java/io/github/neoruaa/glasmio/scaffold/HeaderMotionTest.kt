@@ -15,6 +15,109 @@ import io.github.neoruaa.glasmio.scaffold.navigation.iosNavigationParallaxOffset
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
 
 class HeaderMotionTest {
+    @Test fun sideMorphPairsExactActionKeysBeforeOutermostEdgeFallback() {
+        // Case 1: Notes Folders -> Notes ([folder+, edit] -> [ellipsis], trailing side)
+        val pushNotes = planHeaderSideMorph(
+            from = listOf(
+                HeaderSlotPlanInput("new-folder", listOf("folder+")),
+                HeaderSlotPlanInput("edit", listOf("edit")),
+            ),
+            to = listOf(HeaderSlotPlanInput("more", listOf("ellipsis"))),
+            leading = false,
+        )
+        assertEquals(mapOf(0 to 1), pushNotes.targetToSource)
+        assertEquals(mapOf(0 to 0), pushNotes.departingAnchors)
+        assertTrue(pushNotes.incomingAnchors.isEmpty())
+        assertTrue(pushNotes.hasAnyAnchor)
+
+        // Case 2: Reversed item order ([edit, folder+] -> [ellipsis], trailing side)
+        val pushReversed = planHeaderSideMorph(
+            from = listOf(
+                HeaderSlotPlanInput("edit", listOf("edit")),
+                HeaderSlotPlanInput("new-folder", listOf("folder+")),
+            ),
+            to = listOf(HeaderSlotPlanInput("more", listOf("ellipsis"))),
+            leading = false,
+        )
+        assertEquals(mapOf(0 to 1), pushReversed.targetToSource)
+        assertEquals(mapOf(0 to 0), pushReversed.departingAnchors)
+
+        // Case 3: Pop Notes -> Folders ([ellipsis] -> [folder+, edit], trailing side)
+        val popNotes = planHeaderSideMorph(
+            from = listOf(HeaderSlotPlanInput("more", listOf("ellipsis"))),
+            to = listOf(
+                HeaderSlotPlanInput("new-folder", listOf("folder+")),
+                HeaderSlotPlanInput("edit", listOf("edit")),
+            ),
+            leading = false,
+        )
+        assertEquals(mapOf(1 to 0), popNotes.targetToSource)
+        assertTrue(popNotes.departingAnchors.isEmpty())
+        assertEquals(mapOf(0 to 1), popNotes.incomingAnchors)
+
+        // Case 4: Exact action-key overlap wins even when group key and position change
+        val sharedKey = planHeaderSideMorph(
+            from = listOf(
+                HeaderSlotPlanInput("g1", listOf("search")),
+                HeaderSlotPlanInput("g2", listOf("a")),
+            ),
+            to = listOf(
+                HeaderSlotPlanInput("g3", listOf("b")),
+                HeaderSlotPlanInput("g4", listOf("search")),
+            ),
+            leading = false,
+        )
+        assertEquals(mapOf(1 to 0, 0 to 1), sharedKey.targetToSource)
+        assertTrue(sharedKey.departingAnchors.isEmpty())
+        assertTrue(sharedKey.incomingAnchors.isEmpty())
+
+        // Case 5: Empty opposite side triggers materialize (no anchor)
+        val backAppear = planHeaderSideMorph(
+            from = emptyList(),
+            to = listOf(HeaderSlotPlanInput("back", listOf("nav.back"))),
+            leading = true,
+        )
+        assertFalse(backAppear.hasAnyAnchor)
+        assertTrue(backAppear.targetToSource.isEmpty())
+        assertTrue(backAppear.incomingAnchors.isEmpty())
+
+        // Case 6: Leading side pairs from leftmost edge inward
+        val leadingPair = planHeaderSideMorph(
+            from = listOf(
+                HeaderSlotPlanInput("l0", listOf("a")),
+                HeaderSlotPlanInput("l1", listOf("b")),
+            ),
+            to = listOf(HeaderSlotPlanInput("l2", listOf("c"))),
+            leading = true,
+        )
+        assertEquals(mapOf(0 to 0), leadingPair.targetToSource)
+        assertEquals(mapOf(1 to 0), leadingPair.departingAnchors)
+    }
+
+    @Test fun departingDropletDelaysThenShrinksToPointTwoAndReversesWithoutJump() {
+        val droplet = HeaderTrack(1f)
+        droplet.spring = HeaderSprings.geometry
+        droplet.delay = HeaderMotionDefaults.DepartDelaySeconds
+        droplet.target = 0f
+
+        // During the 115.5ms depart delay the droplet holds its full 1.0 scale.
+        droplet.advance(0.10f)
+        assertEquals(1f, droplet.value, 0.0001f)
+
+        // After the delay elapses it shrinks smoothly toward 0.0 (mapped to 0.2x shell scale).
+        droplet.advance(0.12f)
+        assertTrue("Expected droplet to be shrinking mid-flight, got ${droplet.value}", droplet.value in 0.1f..0.95f)
+
+        // Reversing mid-flight clears the delay and preserves the current value.
+        val beforeReverse = droplet.value
+        droplet.delay = 0f
+        droplet.target = 1f
+        assertEquals(beforeReverse, droplet.value, 0.0001f)
+        repeat(120) { droplet.advance(1f / 120f) }
+        assertTrue(droplet.settled)
+        assertEquals(1f, droplet.value, 0.001f)
+    }
+
     @Test fun navigationUsesHorizontalBottomBarInShortLandscapeWindows() {
         assertEquals(GlasmioNavigationLayout.BottomBar, adaptiveNavigationLayout(412, 915))
         assertEquals(GlasmioNavigationLayout.BottomBar, adaptiveNavigationLayout(600, 600))

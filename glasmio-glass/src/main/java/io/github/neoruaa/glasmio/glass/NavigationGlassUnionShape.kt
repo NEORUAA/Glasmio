@@ -10,6 +10,28 @@ import androidx.compose.ui.unit.LayoutDirection
 import io.github.neoruaa.glasmio.glass.render.optics.NativeGlassSdfFunctions
 
 /**
+ * Builds a compound glass shape whose clipping outline and optical SDF field share
+ * [capsules] and [smoothness]. All values are expressed in local physical pixels.
+ */
+fun navigationGlassUnionShape(
+    capsules: List<LiquidContactCapsule>,
+    smoothness: Float,
+    minimumDimension: Float = capsules.minOfOrNull { it.size.minDimension } ?: 1f,
+): Shape? {
+    val union = NavigationNativeUnion.create(capsules, smoothness, allowOffAxisDrag = true) ?: return null
+    val path = union.path
+    return NavigationGlassUnionShape(
+        outline = object : Shape {
+            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+                Outline.Generic(path)
+        },
+        capsules = capsules,
+        smoothness = smoothness,
+        minimumDimension = minimumDimension.coerceAtLeast(1f),
+    )
+}
+
+/**
  * A compound navigation surface whose material, refraction and shadow share its primitives.
  * Bounds, smoothness and [minimumDimension] use local physical pixels. The latter describes
  * the main control, excluding detached accessory lobes from its optical size calibration.

@@ -2,7 +2,10 @@ package io.github.neoruaa.glasmio.glass
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -78,6 +81,30 @@ class NavigationContactContourTest {
         val contour = NavigationContactContour(approximate(tiny))
         assertTrue(contour.edges.isEmpty())
         assertEquals(Rect.Zero, contour.bounds)
+    }
+
+    @Test
+    fun nativeUnionSeparatesAtTwelvePtBridgesCloserAndAbsorbsContainedDroplet() {
+        val smoothness = 12f
+        val folder = LiquidContactCapsule(Size(44f, 44f), Rect(0f, 0f, 44f, 44f))
+        val editAtRest = LiquidContactCapsule(Size(66f, 44f), Rect(56f, 0f, 122f, 44f))
+        val separated = NavigationNativeUnion.create(listOf(folder, editAtRest), smoothness, allowOffAxisDrag = true)
+        assertNotNull(separated)
+        assertFalse("12pt gap with smoothness=12pt must remain disconnected at rest", separated!!.isConnected)
+        assertTrue("Midpoint SDF at 12pt gap must be positive", separated.field(50f, 22f)[0] > 0f)
+
+        val editApproaching = LiquidContactCapsule(Size(56f, 44f), Rect(48f, 0f, 104f, 44f))
+        val bridging = NavigationNativeUnion.create(listOf(folder, editApproaching), smoothness, allowOffAxisDrag = true)
+        assertNotNull(bridging)
+        assertTrue("4pt gap with smoothness=12pt must bridge smoothly", bridging!!.isConnected)
+        assertTrue("Midpoint SDF at 4pt gap must be negative (inside liquid bridge)", bridging.field(46f, 22f)[0] < 0f)
+
+        val droplet = LiquidContactCapsule(Size(8.8f, 8.8f), Rect(21.6f, 17.6f, 30.4f, 26.4f))
+        val anchor = LiquidContactCapsule(Size(44f, 44f), Rect(4f, 0f, 48f, 44f))
+        val contained = NavigationNativeUnion.create(listOf(droplet, anchor), smoothness, allowOffAxisDrag = true)
+        assertNotNull(contained)
+        assertTrue("Contained droplet must merge cleanly into the anchor", contained!!.isConnected)
+        assertTrue(contained.field(26f, 22f)[0] < 0f)
     }
 
     @Test
