@@ -10,7 +10,8 @@ import android.graphics.fonts.FontVariationAxis
 import android.graphics.text.PositionedGlyphs
 import android.graphics.text.TextRunShaper
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
@@ -48,7 +49,6 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -84,7 +84,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.lerp
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -153,6 +155,30 @@ internal fun menuItemColumns(items: List<GlasmioCascadingMenuItem>, header: Glas
     return MenuItemColumns(checks, icons)
 }
 
+/** Keep both presentation values and their velocities when a panel reverses mid-spring. */
+internal class SubmenuMotion {
+    val geometry = AnimationState(0f)
+    val appearance = AnimationState(0f)
+
+    suspend fun animateTo(opened: Boolean) = coroutineScope {
+        val target = if (opened) 1f else 0f
+        // On interruption use the last sample as time zero, not another idle frame.
+        // A settled channel starts a new clock, independent of the user's dwell time.
+        if (geometry.value != target || geometry.velocity != 0f) launch(start = CoroutineStart.UNDISPATCHED) {
+            geometry.animateTo(
+                target, if (opened) SubmenuOpenGeometry else SubmenuCloseGeometry,
+                sequentialAnimation = geometry.velocity != 0f,
+            )
+        }
+        if (appearance.value != target || appearance.velocity != 0f) {
+            appearance.animateTo(
+                target, if (opened) SubmenuOpenAppearance else SubmenuCloseAppearance,
+                sequentialAnimation = appearance.velocity != 0f,
+            )
+        }
+    }
+}
+
 /** Prefer the original row. A unique title also survives callers rebuilding their entry objects. */
 private class OpenSubmenu(
     val item: GlasmioCascadingMenuItem,
@@ -160,8 +186,7 @@ private class OpenSubmenu(
     val source: Rect? = null,
 ) {
     var expanded by mutableStateOf(true)
-    val geometry = Animatable(0f)
-    val appearance = Animatable(0f)
+    val motion = SubmenuMotion()
 
     fun indexIn(items: List<GlasmioCascadingMenuItem>): Int? {
         var index = items.indexOfFirst { it === item }
@@ -253,23 +278,23 @@ fun GlasmioCascadingMenu(
         }
     }
     // Put the regular title into the popup before the disclosure starts moving.
-    val childTarget = if (childExpanded && childHeadingPlaced) 1f else 0f
-    val geometry by animateFloatAsState(
-        childTarget,
-        if (childExpanded) SubmenuOpenGeometry else SubmenuCloseGeometry,
-        visibilityThreshold = 0.001f,
-        label = "Submenu geometry",
-    )
-    val appearance by animateFloatAsState(
-        childTarget,
-        if (childExpanded) SubmenuOpenAppearance else SubmenuCloseAppearance,
-        visibilityThreshold = 0.001f,
-        label = "Submenu appearance",
-    )
+    val childMotion = remember { SubmenuMotion() }
+    val geometry by childMotion.geometry
+    val appearance by childMotion.appearance
     val openingPivot = remember { Animatable(1f) }
-    LaunchedEffect(submenu != null) {
-        if (submenu == null) openingPivot.snapTo(1f)
-        else openingPivot.animateTo(0f, SubmenuOpenGeometry)
+    LaunchedEffect(childHeadingPlaced) {
+        if (childHeadingPlaced) openingPivot.animateTo(0f, SubmenuOpenGeometry)
+        else openingPivot.snapTo(1f)
+    }
+    LaunchedEffect(childExpanded, childHeadingPlaced) {
+        val opening = childExpanded
+        if (opening && !childHeadingPlaced) return@LaunchedEffect
+        childMotion.animateTo(opening)
+        if (!opening && !childExpanded) {
+            submenu = null
+            descendantPath = emptyList()
+            childHeadingPlaced = false
+        }
     }
     val menuScale = remember {
         MenuScaleMotion(
@@ -368,17 +393,6 @@ fun GlasmioCascadingMenu(
             .coerceAtMost((windowWidth - 24.dp).coerceAtLeast(1.dp))
     }
 
-    LaunchedEffect(childExpanded) {
-        if (!childExpanded) {
-            snapshotFlow { geometry == 0f && appearance == 0f }.first { it }
-            if (!childExpanded) {
-                submenu = null
-                descendantPath = emptyList()
-                childHeadingPlaced = false
-            }
-        }
-    }
-
     fun close(action: (() -> Unit)? = null) {
         if (!open) return
         pendingAction = action
@@ -455,19 +469,13 @@ fun GlasmioCascadingMenu(
                         val opened = childExpanded && entry?.expanded != false
                         if (entry != null) {
                             LaunchedEffect(opened) {
-                                entry.geometry.animateTo(if (opened) 1f else 0f, if (opened) SubmenuOpenGeometry else SubmenuCloseGeometry)
-                            }
-                            LaunchedEffect(opened) {
-                                entry.appearance.animateTo(if (opened) 1f else 0f, if (opened) SubmenuOpenAppearance else SubmenuCloseAppearance)
-                            }
-                            if (!opened) {
-                                LaunchedEffect(entry) {
-                                    snapshotFlow { entry.geometry.value == 0f && entry.appearance.value == 0f }.first { it }
-                                    if (descendantPath.lastOrNull() === entry) descendantPath = descendantPath.dropLast(1)
+                                entry.motion.animateTo(opened)
+                                if (!opened && descendantPath.lastOrNull() === entry) {
+                                    descendantPath = descendantPath.dropLast(1)
                                 }
                             }
                         }
-                        val p = entry?.geometry?.value ?: geometry
+                        val p = entry?.motion?.geometry?.value ?: geometry
                         val revealProgress = p.coerceIn(0f, 1f)
                         val reachedFront = panelDepth == panels.lastIndex
                         val childItemsInteractive = reachedFront && opened && p > 0.95f
@@ -475,7 +483,7 @@ fun GlasmioCascadingMenu(
                         val selectedRowHeight = itemHeights[index]
                         val headingHeight = if (panelDepth == 0) selectedRowHeight else
                             menuItemHeight(itemHeight, activePanel.title, activePanel.subtitle)
-                        val appearanceProgress = (entry?.appearance?.value ?: appearance).coerceIn(0f, 1f)
+                        val appearanceProgress = (entry?.motion?.appearance?.value ?: appearance).coerceIn(0f, 1f)
                         val onePixel = with(density) { 1.toDp() }
                         val viewportHeight = with(density) { safeViewport.height.toDp() }
                         val viewportWidth = with(density) { safeViewport.width.toDp() }
@@ -541,10 +549,10 @@ fun GlasmioCascadingMenu(
                                 highlightAlpha = appearanceProgress,
                                 itemCount = childRows.size + 1,
                             ) { childBackdrop ->
+                                // The disclosure remains a live target as it moves back to the parent.
+                                // Only its children and drag-to-navigate need a fully revealed panel.
                                 CompositionLocalProvider(
-                                    LocalIosPopupMenuInteractive provides (
-                                        LocalIosPopupMenuInteractive.current && childItemsInteractive
-                                    ),
+                                    LocalIosPopupMenuInteractive provides (LocalIosPopupMenuInteractive.current && reachedFront),
                                     LocalMenuItemDragSelectionEnabled provides childItemsInteractive,
                                     LocalMenuItemAutoNavigationDelayMillis provides SubmenuNavigationDelayMillis,
                                 ) {
@@ -556,7 +564,7 @@ fun GlasmioCascadingMenu(
                                             backdrop = childBackdrop,
                                             iconTint = if (selected.destructive) colors.destructive else if (useAccentIcons) colors.accent else colors.content,
                                             disclosureDescription = if (childExpanded) expandedDescription else collapsedDescription,
-                                            onClick = ::navigateUp,
+                                            onClick = { childExpanded = !childExpanded },
                                             modifier = Modifier
                                                 .wrapContentHeight(align = Alignment.Top, unbounded = true)
                                                 .offset(y = headerOffset)
@@ -573,7 +581,7 @@ fun GlasmioCascadingMenu(
                                             backdrop = childBackdrop,
                                             iconTint = if (activePanel.destructive) colors.destructive else if (useAccentIcons) colors.accent else colors.content,
                                             disclosureDescription = if (opened) expandedDescription else collapsedDescription,
-                                            onClick = ::navigateUp,
+                                            onClick = { entry?.let { it.expanded = !it.expanded } },
                                             progress = appearanceProgress,
                                         )
                                         CascadingMenuRow(row)
@@ -583,7 +591,7 @@ fun GlasmioCascadingMenu(
                                 Column(
                                     Modifier.weight(1f)
                                         .graphicsLayer {
-                                            val childAppearance = nextEntry?.appearance?.value?.coerceIn(0f, 1f) ?: 0f
+                                            val childAppearance = nextEntry?.motion?.appearance?.value?.coerceIn(0f, 1f) ?: 0f
                                             alpha = appearanceProgress * (1f - childAppearance * 0.5f)
                                         }
                                         .verticalScroll(childScroll, enabled = childItemsInteractive && childScroll.maxValue > 0),

@@ -15,6 +15,10 @@ import io.github.neoruaa.glasmio.glass.NativeGlassAtlasBackingCopy
 import io.github.neoruaa.glasmio.glass.NativeGlassAtlasPasses
 import io.github.neoruaa.glasmio.glass.RetainedBackingSize
 import io.github.neoruaa.glasmio.glass.SharedStaticMipPyramid
+import io.github.neoruaa.glasmio.glass.NavigationGlassOutlineShape
+import io.github.neoruaa.glasmio.glass.OutlineCaptureScale
+import io.github.neoruaa.glasmio.glass.StationaryBackdrop
+import io.github.neoruaa.glasmio.glass.StationaryMipTransform
 import io.github.neoruaa.glasmio.glass.hasDeferredSharedCapture
 import io.github.neoruaa.glasmio.glass.observeDetachedSharedBackdrop
 import androidx.compose.runtime.getValue
@@ -449,6 +453,7 @@ private class DrawBackdropNode(
 
     private var graphicsLayer: GraphicsLayer? = null
     private var atlasPasses: NativeGlassAtlasPasses? = null
+    private var stationaryFrame: StationaryMipTransform? = null
     private var atlasProducerLayer: GraphicsLayer? = null
     private var atlasBackingLayer: GraphicsLayer? = null
     private val consumerBacking = RetainedBackingSize()
@@ -627,7 +632,11 @@ private class DrawBackdropNode(
     private fun DrawScope.drawSource(source: GraphicsLayer?) {
         if (source == null) {
             with(backdrop) {
-                drawBackdrop(density = effectScope.sourceDensity, coordinates = coordinatesForSource(backdrop), layerBlock = layerBlock)
+                drawBackdrop(
+                    density = effectScope.sourceDensity,
+                    coordinates = coordinatesForSource(backdrop),
+                    layerBlock = if (stationaryFrame == null) layerBlock else null,
+                )
             }
         } else {
             val canvas = drawContext.canvas
@@ -696,6 +705,19 @@ private class DrawBackdropNode(
         fun last(edge: Float, limit: Int) = ceil(edge.toDouble() * scale + padding + 2.0).toInt().coerceIn(0, limit)
         return IntRect(first(region.left, size.width), first(region.top, size.height),
             last(region.right, size.width), last(region.bottom, size.height))
+    }
+
+    private fun stationaryMipTransform(): StationaryMipTransform? {
+        val stationary = backdrop as? StationaryBackdrop ?: return null
+        val transform = layerBlock ?: return null
+        val atlas = effectScope.materializedMipAtlas ?: return null
+        if (!effectScope.nativeGlassHardwareRendering || !effectScope.nativeMaterialCompleted ||
+            effectScope.samplingScale != OutlineCaptureScale || shapeProvider.innerShape !is NavigationGlassOutlineShape ||
+            atlas.hasControlPlanes || atlas.sparseLevels != null || atlas.consumerRegions != null ||
+            atlas.composeTextureSource != null || effectScope.materializedInputEffects.isNotEmpty() ||
+            effectScope.auxiliaryBackdrop != null || onDrawBackdrop !== DefaultOnDrawBackdrop
+        ) return null
+        return stationary.mipTransform(effectScope.sourceDensity, transform, padding)
     }
 
     private val drawBackdropLayer: DrawScope.() -> Unit = {
@@ -781,6 +803,7 @@ private class DrawBackdropNode(
                         sharedPyramid = sharedPyramid,
                         sharedTranslation = sharedTranslation,
                         sharedPadding = padding,
+                        stationary = stationaryFrame,
                     )
                     null
                 } else if (mipAtlas != null && sharedPyramid != null && android.os.Build.VERSION.SDK_INT >= 33) {
@@ -796,6 +819,7 @@ private class DrawBackdropNode(
                     )
                 } else if (mipAtlas != null) passes.recordPyramid(
                     mipAtlas,
+                    stationary = stationaryFrame,
                     recordingScope = this,
                     privateCapture = privateCapture,
                     inputEffects = producerEffects,
@@ -879,9 +903,9 @@ private class DrawBackdropNode(
                 luminanceLogicalDensity = Density(density, fontScale)
             }
             luminanceLayoutDirection = layoutDirection
-            updateLuminanceRegion()
         }
         if (luminanceOnly) {
+            updateLuminanceRegion()
             recordStandaloneLuminanceProbe()
             drawContent()
             return
@@ -915,6 +939,11 @@ private class DrawBackdropNode(
             appliedEffectRevision = revision
         }
 
+        val frame = stationaryMipTransform()
+        if (luminanceState != null && frame?.sharesCapture(stationaryFrame) != true) {
+            updateLuminanceRegion()
+        }
+        stationaryFrame = frame
         if (effectScope.nativeMaterialCompleted) {
             onDrawBehind?.invoke(this)
             drawBackdropLayer()
@@ -1394,6 +1423,7 @@ private class DrawBackdropNode(
         foregroundClipRoundRect = null
 
         effectScope.reset()
+        stationaryFrame = null
         completedLayout = false
         recordedSourceSignature = null
         layoutCoordinates = null

@@ -106,10 +106,15 @@ class LiquidMenuMorphMotion {
     private val sourceContent = LiquidMenuSpring(0.001f, 0.01f)
     private val lens = LiquidMenuSpring(0.001f, 0.01f)
     private val portalBlur = LiquidMenuSpring(0.001f, 0.01f)
-    private val lensDepth = LiquidMenuSpring(0.001f, 0.01f)
+    private val lensHeight = LiquidMenuSpring(0.05f, 1f)
+    private val displacement = LiquidMenuSpring(0.05f, 1f)
+    private val menuFit = LiquidMenuSpring(.0005f, .01f)
+    private val sourceFit = LiquidMenuSpring(.0005f, .01f)
+    internal val contentFit get() = menuFit.value
+    internal val sourceContentScale get() = button.scale.value * sourceFit.value
     private val smoothing = LiquidMenuSpring(0.05f, 1f)
     private val channels = menu.channels + button.channels +
-        listOf(content, sourceContent, lens, lensDepth, portalBlur, smoothing)
+        listOf(content, sourceContent, lens, lensHeight, displacement, menuFit, sourceFit, portalBlur, smoothing)
 
     private class Element {
         val x = LiquidMenuSpring()
@@ -195,7 +200,11 @@ class LiquidMenuMorphMotion {
         content.reset(0f)
         sourceContent.reset(1f)
         lens.reset(0f)
-        lensDepth.reset(0f)
+        // The displacement map starts neutral with a nonzero falloff height.
+        lensHeight.reset(20f * density)
+        displacement.reset(0f)
+        menuFit.reset(1f)
+        sourceFit.reset(1f)
         portalBlur.reset(0f)
         smoothing.reset(0f)
         elapsed = 0f
@@ -316,7 +325,14 @@ class LiquidMenuMorphMotion {
                 button = previousMenu
             }
             largerIsButton = nextLargerIsButton
-            if (atRest && sharedForeground == null) resetHiddenElement()
+            if (atRest && sharedForeground == null) {
+                resetHiddenElement()
+                if (expanded) {
+                    menuFit.reset(1f)
+                    lensHeight.reset(20f * density)
+                    displacement.reset(0f)
+                }
+            }
         }
         this.expanded = expanded
         isExpandedSettled = false
@@ -332,7 +348,11 @@ class LiquidMenuMorphMotion {
         portalBlur.target(1f, BlurInSpring)
         val mainSpring = if (ejecting) EjectSpring else AbsorbSpring
         lens.target(1f, mainSpring)
-        lensDepth.target(relativeLensDepth(if (expanded) destination else closingBounds), mainSpring)
+        val arriving = if (expanded) destination else closingBounds
+        val depth = .3f * minOf(arriving.size.minDimension, 250f * density)
+        lensHeight.target(depth, mainSpring)
+        displacement.target(depth, mainSpring)
+        sourceFit.target(1f, mainSpring)
         sourceContent.target(if (expanded || removedButton != null) 0f else 1f, mainSpring)
         content.target(if (expanded) 1f else 0f, mainSpring)
         smoothing.target(20f * density, SmoothingSpring)
@@ -351,6 +371,7 @@ class LiquidMenuMorphMotion {
         if (ejecting) {
             val side = smallBounds.size.minDimension
             smaller.reset(collapsedPivot(), Size(side, side), side / 2f, .25f)
+            if (smaller === button) sourceFit.reset(side / closingBounds.width)
         } else {
             val side = largeBounds.width
             larger.reset(previewCenter(), Size(side, side), side / 2f, previewScale())
@@ -358,6 +379,12 @@ class LiquidMenuMorphMotion {
     }
 
     private fun configureGeometry() {
+        // Only a list returning through the square base needs aspect compensation.
+        val fit = if (!expanded && larger === menu && sharedForeground == null) {
+            val menuAspect = destination.width / destination.height
+            maxOf(1f, menuAspect / (closingBounds.width / closingBounds.height))
+        } else 1f
+        menuFit.target(fit, if (ejecting) EjectSpring else AbsorbSpring)
         // Both local bounds and scale animate. Multiplying them happens only
         // when reading an element's presentation frame.
         if (ejecting) {
@@ -453,7 +480,8 @@ class LiquidMenuMorphMotion {
             lensReleased = true
             val release = if (ejecting) EjectLensOffSpring else AbsorbLensOffSpring
             lens.target(0f, release)
-            lensDepth.target(0f, release)
+            lensHeight.target(0f, release)
+            displacement.target(0f, release)
         }
         if (!ejecting) {
             if (!largeKickReleased && time >= AbsorbLargeUnkickDelay) {
@@ -552,7 +580,6 @@ class LiquidMenuMorphMotion {
         val radius = menu.visibleRadius(incoming)
         val sourceBounds = button.bounds()
         val sourceRadius = button.visibleRadius(sourceBounds)
-        val lensHeight = 75f * density * lensDepth.value.coerceIn(0f, 1f)
         return LiquidMenuMorphFrame(
             bounds = incoming,
             radiusX = radius,
@@ -569,13 +596,10 @@ class LiquidMenuMorphMotion {
             contentBlur = 4f * density * (1f - content.value.coerceIn(0f, 1f)),
             contentZoom = 1f + (portalZoomScale() - 1f) * portalBlur.value,
             portalBlur = 4f * density * portalBlur.value.coerceAtLeast(0f),
-            lensHeight = lensHeight,
-            lensAmount = minOf(-lensHeight, -0.001f * density),
+            lensHeight = lensHeight.value.coerceAtLeast(0f),
+            lensAmount = -maxOf(displacement.value, .001f * density),
         )
     }
-
-    private fun relativeLensDepth(bounds: Rect) =
-        (bounds.size.minDimension / (250f * density)).coerceAtMost(1f)
 
     private fun opticalReleaseDelay(): Float = if (ejecting) EjectOpticalReleaseDelay else AbsorbOpticalReleaseDelay
 

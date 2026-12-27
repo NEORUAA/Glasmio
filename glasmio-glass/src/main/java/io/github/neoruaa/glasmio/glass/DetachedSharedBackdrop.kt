@@ -29,6 +29,7 @@ internal class DetachedSharedBackdrop(
 ) {
     // Read at the draw node, outside nested GraphicsLayer recordings.
     private val publication = mutableIntStateOf(0)
+    internal val captureRevision: Int get() = if (eligible) publication.intValue else -1
     private var sourceGeneration = 0L
     private var sourceChangedAt = SystemClock.uptimeMillis()
     private var consumerView: View? = null

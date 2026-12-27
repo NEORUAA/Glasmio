@@ -789,7 +789,11 @@ internal fun Modifier.navigationGlassBackgroundResolved(
             else -> false
         }
         val minDimension = outline.navigationOpticalDimension ?: size.minDimension
-        if (eligible) navigationGlassCaptureScale(minDimension / density.density) else 1f
+        when {
+            outline is NavigationGlassOutlineShape && completeNativeMaterial && allowContactSamplingScale -> OutlineCaptureScale
+            eligible -> navigationGlassCaptureScale(minDimension / density.density)
+            else -> 1f
+        }
     }
     val sampledPressRenderer = if (isRuntimeShaderSupported() && Build.VERSION.SDK_INT < 36 && sampledPressHighlight != null) PressHighlightRenderer() else null
     // Shared material hosts can fold the glow into their contour before drawing the icons.
@@ -832,7 +836,7 @@ internal fun Modifier.navigationGlassBackgroundResolved(
                 val storage = this as? io.github.neoruaa.glasmio.glass.render.BackdropEffectScopeImpl
                 val surfaceShape = shape()
                 val outlineShape = surfaceShape as? NavigationGlassOutlineShape
-                val extent = outlineShape?.bodyDimension(size, this)
+                val extent = outlineShape?.bodyDimension(storage?.fullSize ?: size, storage?.sourceDensity ?: this)
                     ?: surfaceShape.navigationOpticalDimension?.let {
                         it / (storage?.sourceDensity?.density ?: density)
                     }
@@ -876,7 +880,10 @@ internal fun Modifier.navigationGlassBackgroundResolved(
                     is ToolbarActionShape -> if (surfaceShape.isSingleMergedCapsule(unscaledSize)) null
                         else navigationToolbarGlassField(surfaceShape, completionBand, samplingScale = effectSamplingScale)
                     is NavigationGlassUnionShape -> surfaceShape.nativeField(samplingScale = effectSamplingScale)
-                    is NavigationGlassOutlineShape -> surfaceShape.nativeField(size, layoutDirection, this, completionBand)
+                    is NavigationGlassOutlineShape -> surfaceShape.nativeField(
+                        unscaledSize, layoutDirection, storage?.sourceDensity ?: this,
+                        completionBand / effectSamplingScale, effectSamplingScale,
+                    )
                     else -> null
                 } else null
                 if (nativeOptics) {

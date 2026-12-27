@@ -13,6 +13,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
+internal const val OutlineCaptureScale = 0.5f
+
 /**
  * Gives a static outline with a single closed contour the same optics as regular navigation glass.
  * [bodyInset] excludes reserved space around the main body from material size calibration.
@@ -29,11 +31,17 @@ class NavigationGlassOutlineShape(
     )
 
     private data class FieldKey(val outline: Shape, val geometry: Geometry, val band: Float)
-    private data class RetainedField(val field: NativeGlassFilterField, val textureBytes: Int)
+    private class RetainedField(
+        val full: NativeGlassFilterField,
+        val sampled: NativeGlassFilterField,
+        val textureBytes: Int,
+    ) {
+        fun resolve(scale: Float) = if (scale == OutlineCaptureScale) sampled else full
+    }
 
     private var geometry: Geometry? = null
     private var builtBand = 0f
-    private var field: NativeGlassFilterField? = null
+    private var field: RetainedField? = null
 
     internal fun bodyDimension(size: Size, density: Density): Float = with(density) {
         (size.minDimension - 2f * bodyInset.roundToPx()).coerceAtLeast(0f) / this.density
@@ -45,12 +53,13 @@ class NavigationGlassOutlineShape(
         layoutDirection: LayoutDirection,
         density: Density,
         minimumBand: Float,
+        samplingScale: Float = 1f,
     ): NativeGlassFilterField? {
         if (!size.width.isFinite() || !size.height.isFinite() || size.minDimension <= 0f) return null
         val next = Geometry(size, layoutDirection, density.density, density.fontScale)
-        if (next == geometry && minimumBand <= builtBand) return field
+        if (next == geometry && minimumBand <= builtBand) return field?.resolve(samplingScale)
         val key = FieldKey(outline, next, minimumBand)
-        field = recentFields.get(key)?.field ?: run {
+        field = recentFields.get(key) ?: run {
             val path = when (val result = createOutline(size, layoutDirection, density)) {
                 is Outline.Generic -> result.path
                 is Outline.Rectangle -> Path().apply { addRect(result.rect) }
@@ -60,15 +69,19 @@ class NavigationGlassOutlineShape(
             if (contour.edges.isEmpty()) return null
             val storage = NavigationContactField()
             val grid = storage.grid(contour, minimumBand)
-            val result = navigationContourGlassField(grid, storage.input(grid))
-            val bytes = requireNotNull(grid.bitmap).byteCount
-            // Only the immutable shader input survives. The rasterizer's staging buffers do not.
-            if (bytes <= recentFields.maxSize()) recentFields.put(key, RetainedField(result, bytes))
+            // Shadow and optics use different coordinate systems but share one physical SDF.
+            val input = storage.input(grid)
+            val result = RetainedField(
+                navigationContourGlassField(grid, input),
+                navigationContourGlassField(grid, input, OutlineCaptureScale),
+                requireNotNull(grid.bitmap).byteCount,
+            )
+            if (result.textureBytes <= recentFields.maxSize()) recentFields.put(key, result)
             result
         }
         geometry = next
         builtBand = minimumBand
-        return field
+        return field?.resolve(samplingScale)
     }
 
     private companion object {
