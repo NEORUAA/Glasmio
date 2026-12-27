@@ -42,8 +42,7 @@ class LiquidMenuMorphMotionTest {
             requireNotNull(frame.sourceLobe), .02f)
         assertRectEquals(Rect(Offset(183.9915f, 22.2469f), Size(31.814f, 20.5508f)), frame.bounds, .02f)
         assertEquals(.174093f, frame.contentProgress, .0001f)
-        assertEquals(-2.8211f, frame.lensAmount, .005f)
-        assertEquals(19.3384f, frame.lensHeight, .005f)
+        assertEquals(2.8211f, frame.lensHeight, .005f)
         motion.retarget(false)
         assertEquals(frame, motion.frame)
         motion.advanceBy(.02f)
@@ -297,88 +296,17 @@ class LiquidMenuMorphMotionTest {
     }
 
     @Test
-    fun lensHeightAndDisplacementMatchTheSameNativeFrameAndSurviveReversal() {
-        // Simultaneous 26C62 effect.height and displacementMap.inputAmount reads.
-        for (density in listOf(1f, 3f)) {
-            fun Rect.scaled() = Rect(topLeft * density, size * density)
-            val motion = LiquidMenuMorphMotion()
-            motion.initialize(Rect(339f, 8f, 383f, 52f).scaled(), Rect(168f, 8f, 392f, 176f).scaled(),
-                26f * density, density)
-            motion.setOpeningDirection(false)
-            motion.retarget(true)
-            motion.advanceBy(.05467754f)
-            val opening = motion.frame
-            assertEquals(80.6148f, opening.bounds.width / density, .002f)
-            assertEquals(28.8212f, opening.lensHeight / density, .002f)
-            assertEquals(-14.6254f, opening.lensAmount / density, .002f)
-            motion.retarget(false)
-            assertEquals(opening, motion.frame)
-            motion.advanceBy(.001f)
-            assertTrue(motion.frame.lensHeight > opening.lensHeight)
-            assertTrue(motion.frame.lensAmount < opening.lensAmount)
-            motion.advanceBy(2f)
-            assertEquals(0f, motion.frame.lensHeight, 0f)
-            assertEquals(-.001f * density, motion.frame.lensAmount, .00001f)
-        }
-    }
-
-    @Test
-    fun wideSourceRestoresItsOwnPortalWithoutStretchingTheMenu() {
-        val button = Rect(282f, 104f, 382f, 148f)
-        val motion = LiquidMenuMorphMotion()
-        motion.initialize(button, Rect(132f, 104f, 382f, 292f), 34f)
-        motion.retarget(true)
-        motion.advanceBy(2f)
-        motion.retarget(false)
-        motion.advanceBy(.122323f)
-        assertEquals(47.2362f, requireNotNull(motion.frame.sourceLobe).width, .01f)
-        assertEquals(47.2362f, motion.sourceContentScale * button.width, .01f)
-        assertEquals(1f, motion.contentFit, 0f)
-    }
-
-    @Test
-    fun shortListFitsTheReturningControlWithoutChangingTheGlass() {
-        for (density in listOf(1f, 3f)) {
-            val motion = LiquidMenuMorphMotion()
-            fun Rect.scaled() = Rect(topLeft * density, size * density)
-            val panel = Rect(132f, 104f, 382f, 292f).scaled()
-            motion.initialize(Rect(338f, 104f, 382f, 148f).scaled(), panel, 34f * density, density)
-            motion.setOpeningDirection(false)
-            motion.retarget(true)
-            motion.advanceBy(2f)
-            motion.retarget(false)
-            motion.advanceBy(.072419f)
-            val frame = motion.frame
-            val portal = frame.contentBounds(panel.size, motion.menuViewport, motion.contentFit)
-            assertEquals(206.925f, portal.width / frame.contentZoom / density, .01f)
-            val fit = motion.contentFit
-            motion.retarget(true)
-            assertEquals(fit, motion.contentFit, 0f)
-            assertEquals(frame, motion.frame)
-            motion.advanceBy(2f)
-            assertEquals(1f, motion.contentFit, 0f)
-            motion.retarget(false)
-            motion.advanceBy(2f)
-            motion.retarget(true)
-            assertEquals(1f, motion.contentFit, 0f)
-            assertEquals(20f * density, motion.frame.lensHeight, 0f)
-        }
-    }
-
-    @Test
     fun returningPreviewHasItsOwnKickAndTheLensFollowsTheReceivingLayer() {
         val motion = LiquidMenuMorphMotion().apply {
             initialize(Rect(339f, 155f, 383f, 199f), Rect(168f, 8f, 392f, 138f), 26f)
             setDestinationAnchorY(0f)
         }
-        assertEquals(20f, motion.frame.lensHeight, 0f)
-        assertEquals(-.001f, motion.frame.lensAmount, .00001f)
+        assertEquals(0f, motion.frame.lensHeight, 0f)
         motion.retarget(true)
         motion.advanceBy(.05753f)
         val open = motion.frame
         // 26C62, 44 x 44 glass preview and 224 x 130 compact menu.
-        assertEquals(-12.194f, open.lensAmount, .01f)
-        assertEquals(25.9404f, open.lensHeight, .01f)
+        assertEquals(12.194f, open.lensHeight, .01f)
         assertEquals(2.0534f, open.portalBlur, .01f)
         assertEquals(.31265f, open.contentProgress, .0001f)
         assertEquals(.68735f, open.sourceOpacity, .0001f)

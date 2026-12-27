@@ -201,12 +201,11 @@ fun LiquidMenuMorphSurface(
             )
         } else null
         sourceContents.alpha = frame.sourceOpacity
-        val fit = motion.sourceContentScale * motion.sourceBounds.width / crop.width
+        val contentScale = minOf(target.width / crop.width, target.height / crop.height) * frame.sourceZoom
         withTransform({
             translate(target.center.x, target.center.y)
-            scale(frame.sourceZoom, frame.sourceZoom, Offset.Zero)
-            translate(-target.width / 2f, -target.height / 2f)
-            scale(fit, fit, Offset.Zero)
+            scale(contentScale, contentScale, Offset.Zero)
+            translate(-crop.width / 2f, -crop.height / 2f)
         }) {
             drawLayer(sourceContents)
         }
@@ -568,7 +567,7 @@ fun LiquidMenuMorphSurface(
         Column(
             Modifier.fillMaxSize().graphicsLayer {
                 val frame = motion.frame
-                val content = frame.contentBounds(size, motion.menuViewport, motion.contentFit)
+                val content = frame.contentBounds(size, motion.menuViewport)
                 this.transformOrigin = TransformOrigin(0f, 0f)
                 val scale = content.width / size.width.coerceAtLeast(1f)
                 scaleX = scale
@@ -589,10 +588,10 @@ fun LiquidMenuMorphSurface(
 }
 
 /** The list is top-centered in the moving viewport before the common portal zoom. */
-internal fun LiquidMenuMorphFrame.contentBounds(menu: Size, viewport: Rect = bounds, fit: Float = 1f): Rect {
-    val width = viewport.width * contentZoom * fit
+internal fun LiquidMenuMorphFrame.contentBounds(menu: Size, viewport: Rect = bounds): Rect {
+    val width = viewport.width * contentZoom
     val height = width * menu.height / menu.width.coerceAtLeast(1f)
-    val origin = viewport.center - Offset(viewport.width, viewport.height) * (.5f * contentZoom)
+    val origin = viewport.center - Offset(width, viewport.height * contentZoom) * .5f
     return Rect(origin, Size(width, height))
 }
 
