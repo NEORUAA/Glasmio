@@ -3967,6 +3967,27 @@ class SampleNavigationBehaviorTest {
         rule.onNode(entry).assertIsDisplayed().performClick()
     }
 
+    @Test fun sheetExamplesReopenAtTheTopWithoutLeavingTheDemo() {
+        awaitSampleHome()
+        openCatalogEntry("Sheets")
+        val list = hasAnyAncestor(isDialog()) and SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)
+        fun range() = rule.onNode(list).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        for (title in listOf("Full Sheet", "Sheet", "Non-Draggable Sheet")) {
+            repeat(2) {
+                awaitDisplayed(hasText(title) and hasClickAction()).performClick()
+                awaitDisplayed(list)
+                assertEquals(title, 0f, range().value(), 0f)
+                // The fixed sheet can fit both cards without scrolling on a tall display.
+                if (range().maxValue() > 0f) {
+                    rule.onNode(list).performScrollToIndex(1)
+                    assertTrue(title, range().value() > 0f)
+                }
+                rule.onNode(hasText("Done") and hasAnyAncestor(isDialog())).performClick()
+                rule.waitUntil(10_000) { rule.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+            }
+        }
+    }
+
     @Test fun syncProgressUsesItsThinTrackAndCompactCardSpacing() {
         awaitSampleHome()
         openCatalogEntry("Indicators")

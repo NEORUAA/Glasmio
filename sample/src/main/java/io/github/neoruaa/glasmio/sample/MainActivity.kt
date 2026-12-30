@@ -2446,54 +2446,86 @@ private fun MenusDemo(bottomPadding: Dp, dark: Boolean, onDark: (Boolean) -> Uni
     }
 }
 
-private enum class SheetDemoMode(val title: String) {
-    Resizable("Sheet"),
-    Large("Full Sheet"),
-    Fixed("Non-Draggable Sheet"),
-}
-
 @Composable
 private fun SheetsDemo(layout: SamplePageLayout) {
     var sheet by rememberSaveable { mutableStateOf(false) }
-    var mode by rememberSaveable { mutableStateOf(SheetDemoMode.Resizable) }
+    var sheetList by remember { mutableStateOf(LazyListState()) }
+    var fullSheet by rememberSaveable { mutableStateOf(false) }
+    var fullSheetList by remember { mutableStateOf(LazyListState()) }
+    var fixedSheet by rememberSaveable { mutableStateOf(false) }
+    var fixedSheetList by remember { mutableStateOf(LazyListState()) }
     var actionSheet by rememberSaveable { mutableStateOf(false) }
-    var checked by rememberSaveable { mutableStateOf(true) }
-    var sheetText by rememberSaveable { mutableStateOf("") }
-    var inputSheetText by rememberSaveable { mutableStateOf("") }
-    var inputSheetNotifications by rememberSaveable { mutableStateOf(true) }
-    val sheetListState = rememberLazyListState()
-    val fixed = mode == SheetDemoMode.Fixed
-    val fixedListState = rememberLazyListState()
-    val activeListState = if (fixed) fixedListState else sheetListState
-    val sheetEdgeProgress = rememberGlasmioHeaderScrollEdge(activeListState)
     DemoList(layout) {
         item {
             GlasmioGroupedList {
-                SheetDemoMode.entries.forEachIndexed { index, entry ->
-                    GlasmioListRow(entry.title, showTopSeparator = index > 0, onClick = {
-                        mode = entry
-                        sheet = true
-                    })
-                }
+                GlasmioListRow("Sheet", showTopSeparator = false, onClick = {
+                    sheetList = LazyListState()
+                    sheet = true
+                })
+                GlasmioListRow("Full Sheet", onClick = {
+                    fullSheetList = LazyListState()
+                    fullSheet = true
+                })
+                GlasmioListRow("Non-Draggable Sheet", onClick = {
+                    fixedSheetList = LazyListState()
+                    fixedSheet = true
+                })
                 GlasmioListRow("Action Sheet", onClick = { actionSheet = true })
             }
         }
     }
-    GlasmioBottomSheet(
+    SheetDemoPanel(
+        title = "Sheet",
         visible = sheet,
-        skipPartiallyExpanded = mode == SheetDemoMode.Large,
-        sheetState = rememberGlasmioSheetState(
-            skipPartiallyExpanded = mode == SheetDemoMode.Large,
-            mediumHeight = 360.dp.takeUnless { mode == SheetDemoMode.Large },
-            dragEnabled = !fixed,
-            showsGrabber = mode == SheetDemoMode.Resizable,
-        ),
-        onDismissRequest = { sheet = false },
-        title = mode.title,
-        topBarBlurProgress = sheetEdgeProgress,
+        sheetState = rememberGlasmioSheetState(skipPartiallyExpanded = false, mediumHeight = 360.dp, dragEnabled = true),
+        listState = sheetList,
+        onDismiss = { sheet = false },
+    )
+    SheetDemoPanel(
+        title = "Full Sheet",
+        visible = fullSheet,
+        sheetState = rememberGlasmioSheetState(skipPartiallyExpanded = true, dragEnabled = true, showsGrabber = false),
+        listState = fullSheetList,
+        onDismiss = { fullSheet = false },
+    )
+    SheetDemoPanel(
+        title = "Non-Draggable Sheet",
+        visible = fixedSheet,
+        sheetState = rememberGlasmioSheetState(skipPartiallyExpanded = false, mediumHeight = 360.dp, dragEnabled = false),
+        listState = fixedSheetList,
+        showItems = false,
+        onDismiss = { fixedSheet = false },
+    )
+    GlasmioBottomSheet(visible = actionSheet, fitContent = true, onDismissRequest = { actionSheet = false }) {
+        GlasmioActionSheetContent("Actions", message = "Choose an action") {
+            GlasmioListRow("Share", systemName = "square.and.arrow.up", showTopSeparator = false, onClick = { actionSheet = false })
+            GlasmioListRow("Duplicate", systemName = "plus.square.on.square", onClick = { actionSheet = false })
+            GlasmioListRow("Cancel", onClick = { actionSheet = false })
+        }
+    }
+}
+
+@Composable
+private fun SheetDemoPanel(
+    title: String,
+    visible: Boolean,
+    sheetState: GlasmioSheetState,
+    listState: LazyListState,
+    showItems: Boolean = true,
+    onDismiss: () -> Unit,
+) {
+    var checked by rememberSaveable { mutableStateOf(true) }
+    var sheetText by rememberSaveable { mutableStateOf("") }
+    GlasmioBottomSheet(
+        visible = visible,
+        skipPartiallyExpanded = sheetState.skipPartiallyExpanded,
+        sheetState = sheetState,
+        onDismissRequest = onDismiss,
+        title = title,
+        topBarBlurProgress = rememberGlasmioHeaderScrollEdge(listState, distance = 8.dp),
         topBar = {
-            GlasmioSheetTopToolbar(mode.title, actions = {
-                GlasmioSheetToolbarButton(onClick = { sheet = false }) { SfIcon("xmark", "Close") }
+            GlasmioSheetTopToolbar(title, actions = {
+                GlasmioSheetToolbarButton(onClick = onDismiss) { SfIcon("xmark", "Close") }
             })
         },
     ) {
@@ -2504,7 +2536,7 @@ private fun SheetsDemo(layout: SamplePageLayout) {
         Box(Modifier.fillMaxWidth().weight(1f)) {
             GlasmioSheetCardList(
                 Modifier.fillMaxSize(),
-                state = activeListState,
+                state = listState,
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     top = sheetPadding.calculateTopPadding() + 8.dp,
@@ -2515,17 +2547,16 @@ private fun SheetsDemo(layout: SamplePageLayout) {
                 item {
                     GlasmioGroupedList {
                         GlasmioTextField(
-                            value = if (fixed) inputSheetText else sheetText,
-                            onValueChange = { if (fixed) inputSheetText = it else sheetText = it },
+                            value = sheetText,
+                            onValueChange = { sheetText = it },
                             placeholder = "Enter text",
                         )
                     }
                 }
                 item {
-                    if (fixed) SheetDemoOptions(inputSheetNotifications, { inputSheetNotifications = it })
-                    else SheetDemoOptions(checked, { checked = it })
+                    SheetDemoOptions(checked) { checked = it }
                 }
-                if (!fixed) item {
+                if (showItems) item {
                     GlasmioGroupedList {
                         repeat(20) { index ->
                             GlasmioListRow("Item ${index + 1}", subtitle = if (index % 5 == 0) "Subtitle" else null,
@@ -2535,7 +2566,7 @@ private fun SheetsDemo(layout: SamplePageLayout) {
                 }
             }
             GlasmioButton(
-                onClick = { sheet = false },
+                onClick = onDismiss,
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .padding(bottom = bottomInset + footerPadding)
                     .padding(horizontal = footerPadding)
@@ -2545,13 +2576,6 @@ private fun SheetsDemo(layout: SamplePageLayout) {
             ) {
                 Text("Done")
             }
-        }
-    }
-    GlasmioBottomSheet(visible = actionSheet, fitContent = true, onDismissRequest = { actionSheet = false }) {
-        GlasmioActionSheetContent("Actions", message = "Choose an action") {
-            GlasmioListRow("Share", systemName = "square.and.arrow.up", showTopSeparator = false, onClick = { actionSheet = false })
-            GlasmioListRow("Duplicate", systemName = "plus.square.on.square", onClick = { actionSheet = false })
-            GlasmioListRow("Cancel", onClick = { actionSheet = false })
         }
     }
 }
