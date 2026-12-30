@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.8
+
+### Navigation and scrolling
+
+- Use UIKit-style scroll edges by default on pages and sheets. Keep progressive blur available in Appearance settings.
+- Support per-item bottom bar icons and stabilize retained tabs and sidebar placement during back navigation.
+- Add search scopes and removable tokens. Keep search results above the keyboard.
+
+### Menus, sheets, and controls
+
+- Refine pop-up anchor transitions, cascading submenu motion and sheet detents. Release touch input when dismissal begins.
+- Add toast banners, an activity indicator, a button loading state and a list section index.
+- Support unbounded editable text with parent scrolling during selection. Keep wheel gestures and rebound local to the picker.
+- Improve adaptive slider handoff, tick placement, switches, segmented controls, date selection, page controls and color magnification.
+
+### Liquid Glass and distribution
+
+- Add single-pass fused control glass, static backdrop caching and reusable highlight and artwork rendering. Preserve live backdrop updates.
+- Fuse separated header groups, reuse popover backdrop levels, stabilize HDR highlights and skip idle slider captures.
+- Add a workflow to mirror signed Maven Central bundles to GitHub Packages.
+
+**[Full Changelog](https://github.com/NEORUAA/Glasmio/compare/v0.1.7...v0.1.8)**
+
 ## 0.1.7
 
 ### Navigation and scrolling
