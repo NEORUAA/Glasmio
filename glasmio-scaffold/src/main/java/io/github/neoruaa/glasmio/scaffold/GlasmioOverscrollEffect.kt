@@ -18,8 +18,10 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ObserverModifierNode
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidatePlacement
+import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -44,8 +46,15 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
     internal val x = Axis()
     internal val y = Axis()
 
-    // Injected by the node when attached.
     internal var headerOverscroll: GlasmioHeaderOverscroll? = null
+        set(value) {
+            if (field === value) return
+            field?.update(y, 0f)
+            field = value
+            value?.update(y, -round(y.offset))
+        }
+
+    // Injected by the node when attached.
     internal var invalidateNodePlacement: (() -> Unit)? = null
     internal var launchAnimation: ((suspend CoroutineScope.() -> Unit) -> Job)? = null
     internal var framePeriodSeconds = 1f / 60f
@@ -193,10 +202,10 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
 
 private class GlasmioOverscrollNode(
     val effect: GlasmioOverscrollEffect,
-) : Modifier.Node(), CompositionLocalConsumerModifierNode, LayoutModifierNode {
+) : Modifier.Node(), CompositionLocalConsumerModifierNode, LayoutModifierNode, ObserverModifierNode {
 
     override fun onAttach() {
-        effect.headerOverscroll = currentValueOf(LocalGlasmioHeaderOverscroll)
+        observeHeaderOverscroll()
         updateEnvironment()
         // Undispatched: a spring started inside a frame awaits the very next frame.
         effect.launchAnimation = { block -> coroutineScope.launch(start = CoroutineStart.UNDISPATCHED, block = block) }
@@ -204,6 +213,14 @@ private class GlasmioOverscrollNode(
     }
 
     override fun onDetach() = effect.detach()
+
+    override fun onObservedReadsChanged() = observeHeaderOverscroll()
+
+    private fun observeHeaderOverscroll() {
+        var header: GlasmioHeaderOverscroll? = null
+        observeReads { header = currentValueOf(LocalGlasmioHeaderOverscroll) }
+        effect.headerOverscroll = header
+    }
 
     private fun updateEnvironment() {
         val density = currentValueOf(LocalDensity)

@@ -16,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -65,7 +64,7 @@ class GlasmioHeaderOverscroll {
 }
 
 @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-val LocalGlasmioHeaderOverscroll = staticCompositionLocalOf<GlasmioHeaderOverscroll?> { null }
+val LocalGlasmioHeaderOverscroll = compositionLocalOf<GlasmioHeaderOverscroll?> { null }
 
 // Normalize a critically damped response to finish at the requested duration.
 private val HeaderRevealEasing = Easing { fraction ->

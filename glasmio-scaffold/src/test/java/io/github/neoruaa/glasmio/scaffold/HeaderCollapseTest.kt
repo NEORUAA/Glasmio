@@ -90,6 +90,25 @@ class HeaderCollapseTest {
         assertFalse(edge.visible)
     }
 
+    @Test fun activeOverscrollFollowsTheNewHeaderOwner() {
+        val previous = GlasmioHeaderOverscroll()
+        val current = GlasmioHeaderOverscroll()
+        val effect = GlasmioOverscrollEffect().apply {
+            headerOverscroll = previous
+            y.range = 1200f
+        }
+        effect.y.drag(-60f)
+        val raised = previous.raisedPx
+        assertTrue(raised > 0f)
+
+        effect.headerOverscroll = current
+        assertFalse(previous.visible)
+        assertEquals(raised, current.raisedPx, 0f)
+
+        effect.detach()
+        assertFalse(current.visible)
+    }
+
     @Test fun enterBreakpointNeedsADeeperScrollThanExit() {
         assertFalse(nextCollapsed(false, 0, 55, enter, exit))
         assertTrue(nextCollapsed(false, 0, 56, enter, exit))
