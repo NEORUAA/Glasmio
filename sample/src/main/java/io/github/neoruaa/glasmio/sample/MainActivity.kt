@@ -1760,13 +1760,15 @@ private fun PickersDemo(layout: SamplePageLayout) {
             GlasmioGroupedList {
                 GlasmioPickerView(
                     components = listOf(
-                        GlasmioPickerComponent(List(12) { if (it == 1) "1 hour" else "$it hours" }, hours, "Hours"),
-                        GlasmioPickerComponent(List(12) { "${it * 5} min" }, minutes, "Minutes"),
+                        GlasmioPickerComponent(List(12) { it.toString() }, hours, "Hours", unitLabel = if (hours == 1) "hour" else "hours"),
+                        GlasmioPickerComponent(List(12) { (it * 5).toString() }, minutes, "Minutes", unitLabel = "min"),
                     ),
                     onSelectedRowChange = { component, row ->
                         if (component == 0) hours = row else minutes = row
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(216.dp),
+                    rowHeight = 32.dp,
+                    visibleRowCount = 7,
                 )
             }
         }

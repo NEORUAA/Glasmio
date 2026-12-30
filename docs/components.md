@@ -289,7 +289,14 @@ accessibility. `labels`, `showLabels`, and `captionOverride` provide captions.
 
 Use `GlasmioPickerView` for one or more wheel columns. Give each
 `GlasmioPickerComponent` its localized labels, selected row and accessibility
-name. The callback gives the component and row indices.
+name. The callback gives the component and row indices. Each enabled wheel owns its
+vertical drag and snap, including unused distance and velocity at either end. This also
+applies to date, time and countdown wheels inside a scrolling page or sheet.
+Each wheel rebounds independently at its bounds. Set the optional unitLabel on a
+component to keep one unit beside the selected value while its numeric rows move.
+The selection capsule stays centered across all columns. Countdown uses localized
+hour and minute units with bounded rows and a configurable minute interval.
+See the [local UIKit notes](../.local-research/toast-topbar-20261230/README.md#picker-wheels).
 
 `GlasmioDatePicker` uses `LocalDateTime` for date and time and `Duration` for
 countdown. The date picker supports `Wheels`, `Compact`, and `Inline` presentations,

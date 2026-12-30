@@ -20,6 +20,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -38,6 +41,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.neoruaa.glasmio.core.GlassAppearance
@@ -48,6 +52,7 @@ import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.ui.GlasmioAdaptiveSlider
 import io.github.neoruaa.glasmio.ui.GlasmioContextualAction
 import io.github.neoruaa.glasmio.ui.GlasmioContextualActionStyle
+import io.github.neoruaa.glasmio.ui.GlasmioDatePicker
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioListSwipeActions
@@ -63,6 +68,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import io.github.neoruaa.glasmio.ui.GlasmioTabBar
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import io.github.neoruaa.glasmio.ui.GlasmioVolumeSlider
+import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -431,6 +437,55 @@ class ControlGestureOwnershipTest {
             count = 1
         }
         control.assertDoesNotExist()
+    }
+
+    @Test fun pickerAndCountdownKeepEdgeDragsAndFlingsOutOfThePage() {
+        var countdown by mutableStateOf(false)
+        var last by mutableStateOf(false)
+        var pageEvents = 0
+        val observer = object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y != 0f) pageEvents++
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (available.y != 0f) pageEvents++
+                return Velocity.Zero
+            }
+        }
+        show { modifier ->
+            val wheel = modifier.width(280.dp).nestedScroll(observer)
+            if (countdown) {
+                GlasmioDatePicker(
+                    if (last) Duration.ofMinutes(1435) else Duration.ZERO,
+                    { changes++ }, modifier = wheel, minuteInterval = 5,
+                )
+            } else {
+                GlasmioPickerView(
+                    listOf(GlasmioPickerComponent(listOf("A", "B", "C"), if (last) 2 else 0)),
+                    { _, _ -> changes++ }, modifier = wheel,
+                )
+            }
+        }
+        val initial = rule.runOnIdle { scroll.value }
+        for (timer in listOf(false, true)) {
+            for (end in listOf(false, true)) {
+                rule.runOnIdle { countdown = timer; last = end }
+                rule.waitForIdle()
+                for (fraction in listOf(.25f, .75f)) {
+                    control.performTouchInput {
+                        val y = if (end) height * .85f else height * .15f
+                        swipe(Offset(width * fraction, y), Offset(width * fraction, height - y), 120)
+                    }
+                    rule.runOnIdle {
+                        assertEquals(initial, scroll.value)
+                        assertEquals(0, pageEvents)
+                        assertEquals(0, changes)
+                    }
+                }
+            }
+        }
     }
 
     @Test fun pickerWheelSettlesIndependentlyAndTracksExternalSelection() {
