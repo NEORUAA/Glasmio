@@ -5733,6 +5733,75 @@ half4 main(half4 src, half4 dst) {
     }
 
     @Test
+    fun customBottomBarIconsPreserveRefractedArtworkAndSiblingBadgeOverflow() {
+        org.junit.Assume.assumeTrue(io.github.neoruaa.glasmio.core.supportsLiquidGlassShaders())
+        val selected = mutableStateOf("favorites")
+        val compact = mutableFloatStateOf(0f)
+        val colors = defaultGlassColors(false).copy(accent = Color(0xFF007AFF), content = Color(0xFF1C1C1E))
+        val badge = GlasmioBarButtonItemBadge.badgeWithCount(
+            count = 99,
+            contentDescription = "99 updates",
+            backgroundColor = Color(0xFFFF3B30),
+        )
+        val artworkIcon: GlasmioNavigationIcon = { modifier, size, _ ->
+            Row(modifier.size(size)) {
+                Box(Modifier.size(size / 2, size).background(Color(0xFFFFCC00)))
+                Box(Modifier.size(size / 2, size).background(Color(0xFF34C759)))
+            }
+        }
+        compose.setContent {
+            GlasmioTheme(isDark = false, colors = colors) {
+                GlasmioBackdropHost(
+                    modifier = Modifier.size(320.dp, 120.dp),
+                    sampledContent = { Box(Modifier.fillMaxSize().background(Color.White)) },
+                    overlayContent = {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            GlasmioNavigationBar(
+                                items = listOf(
+                                    GlasmioTabItem("home", "Home", SfSymbol.House),
+                                    GlasmioTabItem("favorites", "Favorites", SfSymbol.Heart, badge = badge),
+                                    GlasmioTabItem("search", "Search", SfSymbol.Search),
+                                ),
+                                selectedKey = selected.value,
+                                onSelected = { selected.value = it },
+                                onExpand = { compact.floatValue = 0f },
+                                compactProgress = compact,
+                                compactSize = CompactBottomControlSize,
+                                iconOverrides = mapOf("home" to artworkIcon, "search" to artworkIcon),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                                    .testTag("refracted-custom-navigation"),
+                            )
+                        }
+                    },
+                )
+            }
+        }
+        fun pixelMatches(predicate: (Color) -> Boolean): Int {
+            val pixels = compose.onNodeWithTag("refracted-custom-navigation").captureToImage().toPixelMap()
+            var hits = 0
+            for (y in 0 until pixels.height) {
+                for (x in 0 until pixels.width) {
+                    if (predicate(pixels[x, y])) hits++
+                }
+            }
+            return hits
+        }
+        assertTrue(
+            "The sibling SF-Symbol tab must keep its red badge unclipped and untinted",
+            pixelMatches { it.red > 0.75f && it.green < 0.45f && it.blue < 0.45f } > 20,
+        )
+        compose.runOnIdle { selected.value = "home" }
+        assertTrue(
+            "The full-color custom icon keeps its yellow half",
+            pixelMatches { it.red > 0.75f && it.green > 0.6f && it.blue < 0.25f } > 10,
+        )
+        assertTrue(
+            "The full-color custom icon keeps its green half",
+            pixelMatches { it.green > 0.6f && it.red < 0.4f && it.blue < 0.5f } > 10,
+        )
+    }
+
+    @Test
     fun toolbarSeparationKeepsItsNativeMaterialOnTheMovingContour() {
         val progress = mutableFloatStateOf(0f)
         val drivenByStyle = mutableStateOf(false)
