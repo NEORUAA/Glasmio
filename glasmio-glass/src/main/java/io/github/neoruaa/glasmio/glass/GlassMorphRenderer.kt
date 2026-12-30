@@ -255,6 +255,7 @@ class GlassMorphRenderer(
         )
     } else null
     private var sourceEffectRadius = blurRadius
+    private var menuRefraction: LiquidMenuRefraction? = null
     private var sourceUsesNativeMaterial = false
     private var sourceUsesNativeFilter = false
     private var sourceEffect = createSourceEffect(blurRadius)
@@ -366,7 +367,8 @@ class GlassMorphRenderer(
     }
 
     /** Keep the recorded source and native shader objects while its material frost changes. */
-    internal fun updateBlurRadius(blurRadius: Dp) {
+    internal fun updateMenuMaterial(blurRadius: Dp, refraction: LiquidMenuRefraction) {
+        menuRefraction = refraction
         if (sourceEffectRadius == blurRadius) return
         sourceEffectRadius = blurRadius
         sourceEffect = createSourceEffect(blurRadius)
@@ -639,8 +641,9 @@ class GlassMorphRenderer(
         val extent = bounds.size.minDimension / scope.density
         val anchorExtent = sourceNativeMaterial?.minimumDimension?.takeIf(Float::isFinite) ?: extent
         val opticalExtent = anchorExtent + (extent - anchorExtent) * menuStyle
-        val geometry = if (sourceFilterProgress == null) navigationGlassGeometryProfile(extent, materialPreset)
+        val profile = if (sourceFilterProgress == null) navigationGlassGeometryProfile(extent, materialPreset)
         else navigationGlassMorphProfile(opticalExtent, sourceFilterMaterial, materialPreset, sourceFilterProgress)
+        val geometry = menuRefraction?.let { profile.copy(innerHeight = it.height, innerAmount = it.amount) } ?: profile
         val lensHeight = if (refractionHeight.value.isFinite()) with(scope) { refractionHeight.toPx() } else geometry.innerHeight * scope.density
         val lensAmount = if (refractionAmount.value.isFinite()) with(scope) { refractionAmount.toPx() } else geometry.innerAmount * scope.density
         val nativeBackgroundEffect = if (nativeBackgroundFilter) {

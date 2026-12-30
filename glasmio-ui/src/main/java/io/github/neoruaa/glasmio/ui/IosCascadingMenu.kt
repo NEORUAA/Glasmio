@@ -87,6 +87,7 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 private fun submenuSpring(dampingRatio: Float, responseSeconds: Float) = spring<Float>(
@@ -105,6 +106,80 @@ private val HeaderActionIconSpacing = 6.dp
 private val HeaderActionLabelPadding = 8.dp
 private val HeaderActionVerticalPadding = 8.dp
 private const val SubmenuExpandedLabelWeight = 600f
+
+/** The selected row is local to its unscaled parent list. */
+internal data class SubmenuLevel(val source: Rect, val height: Float)
+internal data class SubmenuFrame(val bounds: Rect, val scale: Float)
+
+/** Interpolate the two complete list stacks, including the moving container anchor. */
+internal fun submenuLayout(
+    root: Rect,
+    levels: List<SubmenuLevel>,
+    anchor: Offset,
+    above: Boolean,
+    availableHeight: Float,
+    density: Float,
+    progress: Float,
+    entering: Boolean,
+): List<SubmenuFrame> {
+    if (levels.isEmpty() || root.isEmpty) return listOf(SubmenuFrame(root, 1f))
+    val step = 12f * density
+    fun stack(depth: Int): List<SubmenuFrame> = buildList {
+        var panel = root
+        val limit = maxOf(availableHeight, root.height * .97f.pow(depth).coerceAtLeast(.5f), 1f)
+        for (i in 0..depth) {
+            val scale = .97f.pow(depth - i).coerceIn(.5f, 1f)
+            add(SubmenuFrame(panel, scale))
+            if (i == depth) break
+            val level = levels[i]
+            val inset = minOf((i + 1) * step, (limit - 1f).coerceAtLeast(0f))
+            val height = level.height.coerceAtMost(limit - inset)
+            val minY = if (above) root.bottom - limit else root.top + inset
+            val maxY = (if (above) root.bottom - inset else root.top + limit) - height
+            val row = if (above) panel.bottom - (panel.height - level.source.top) * scale
+                else panel.top + level.source.top * scale
+            val y = (row - step).coerceIn(minY, maxOf(minY, maxY))
+            panel = Rect(root.left, y, root.right, y + height)
+        }
+    }
+    val from = stack(levels.lastIndex)
+    val to = stack(levels.size)
+    val start = levels.last().source.translate(from.last().bounds.topLeft)
+    fun encompassingHeight(layers: List<SubmenuFrame>) = layers.maxOf { layer ->
+        val inset = if (above) root.bottom - layer.bounds.bottom else layer.bounds.top - root.top
+        inset + layer.bounds.height * layer.scale
+    }
+    val fromHeight = encompassingHeight(from)
+    val toHeight = encompassingHeight(to)
+    fun pivotY(height: Float): Float {
+        val top = if (above) root.bottom - height else root.top
+        return ((anchor.y - top) / height).coerceIn(0f, 1f)
+    }
+    val pivot = Offset(
+        ((anchor.x - root.left) / root.width).coerceIn(0f, 1f),
+        pivotY(fromHeight),
+    )
+    // Position and anchorPoint animate independently. Expanding their product
+    // leaves this cross term in the screen-space origin of the list.
+    val cross = progress * (1f - progress)
+    val hostShift = (toHeight - fromHeight) * (pivotY(toHeight) - pivot.y) * cross
+    val targetX = submenuPivotX(pivot.x)
+    val targetY = if (above) 1f else 0f
+    return to.mapIndexed { i, target ->
+        val initial = from.getOrNull(i) ?: SubmenuFrame(start, 1f)
+        val a = initial.bounds
+        val b = target.bounds
+        val drift = if (entering && i == levels.size) cross else 0f
+        val x = lerp(a.left, b.left, progress) + (b.width - a.width) * (targetX - pivot.x) * drift
+        val y = lerp(a.top, b.top, progress) + (b.height - a.height) * (targetY - pivot.y) * drift + hostShift
+        SubmenuFrame(Rect(Offset(x, y), Size(
+            lerp(a.width, b.width, progress).coerceAtLeast(1f),
+            lerp(a.height, b.height, progress).coerceAtLeast(1f),
+        )), lerp(initial.scale, target.scale, progress))
+    }
+}
+
+internal fun submenuPivotX(fraction: Float) = (fraction.coerceIn(0f, 1f) * 2f).roundToInt() * .5f
 
 /** Data adapter for the shared popup components; it does not own another menu style. */
 data class GlasmioCascadingMenuItem(
@@ -266,21 +341,15 @@ fun GlasmioCascadingMenu(
         visibilityThreshold = 0.001f,
         label = "Submenu appearance",
     )
-    val openingPivot = remember { Animatable(1f) }
-    LaunchedEffect(submenu != null) {
-        if (submenu == null) openingPivot.snapTo(1f)
-        else openingPivot.animateTo(0f, SubmenuOpenGeometry)
-    }
     val menuScale = remember {
-        MenuScaleMotion(
-            scale = { 1f - 0.03f * geometry.coerceIn(0f, 1f) },
-            isSettled = {
-                val target = if (childExpanded) 1f else 0f
-                geometry == target && appearance == target
-            },
-        )
+        MenuScaleMotion {
+            val target = if (childExpanded) 1f else 0f
+            geometry == target && appearance == target &&
+                descendantPath.none { it.geometry.isRunning || it.appearance.isRunning }
+        }
     }
-    fun parentContentAlpha() = 1f - 0.5f * geometry.coerceIn(0f, 1f)
+    fun parentContentAlpha() = if (open) 1f - 0.5f * geometry.coerceIn(0f, 1f) else 1f
+    var hostWindowScreenOrigin by remember { mutableStateOf(Offset.Zero) }
     var menuBounds by remember { mutableStateOf<Rect?>(null) }
     var popupScreenOrigin by remember { mutableStateOf<Offset?>(null) }
     val density = LocalDensity.current
@@ -321,8 +390,9 @@ fun GlasmioCascadingMenu(
         }
     }
     val menuHeight = with(density) {
-        paddedMenuHeight(headerHeightPx + itemHeights.sumOf { it.roundToPx() } +
+        val requested = paddedMenuHeight(headerHeightPx + itemHeights.sumOf { it.roundToPx() } +
             items.count { it.separatorBefore } * separatorHeight.roundToPx())
+        if (popoverMotion) requested else limitedMenuHeight(requested)
     }
     val visibleParentHeightPx = with(density) { minOf(menuHeight, safeViewport.height.toDp()).roundToPx() }
     val selectedBounds = selectedIndex?.let { index ->
@@ -346,6 +416,33 @@ fun GlasmioCascadingMenu(
     }
     val movedIndex = selectedIndex.takeIf { visibleSource?.isEmpty == false && popupScreenOrigin?.isFinite == true }
     if (visibleSource?.isEmpty == true) LaunchedEffect(Unit) { childExpanded = false }
+    // Use row coordinates in their own lists. Screen coordinates move as the rear
+    // lists shrink, including when a third or fourth level is being presented.
+    val root = menuBounds
+    val anchorPoint = (menuAnchorState?.layoutBounds ?: anchorBounds)?.center?.plus(hostWindowScreenOrigin)
+    val stack = if (root != null && movedIndex != null && visibleSource != null && panels.isNotEmpty()) with(density) {
+        val levels = panels.mapIndexed { depth, item ->
+            val row = if (depth == 0) visibleSource.translate(-root.topLeft)
+                else requireNotNull(descendantPath[depth - 1].source)
+            val heading = if (depth == 0) itemHeights[movedIndex] else menuItemHeight(itemHeight, item.title, item.subtitle)
+            val rows = item.children.sumOf { menuItemHeight(itemHeight, it.title, it.subtitle).roundToPx() }
+            val separators = 1 + item.children.count { it.separatorBefore }
+            val height = paddedMenuHeight(heading.roundToPx() + rows + separators * separatorHeight.roundToPx())
+            SubmenuLevel(row, limitedMenuHeight(height).toPx())
+        }
+        val front = descendantPath.getOrNull(panels.lastIndex - 1)
+        val available = if (menuScale.opensAbove) root.bottom - safeViewport.top - hostWindowScreenOrigin.y
+            else safeViewport.bottom + hostWindowScreenOrigin.y - root.top
+        submenuLayout(root, levels, anchorPoint ?: root.topCenter, menuScale.opensAbove,
+            minOf(available, MenuMaximumHeight.toPx()), this.density, front?.geometry?.value ?: geometry,
+            childExpanded && front?.expanded != false)
+    } else emptyList()
+    SideEffect {
+        menuScale.scale = stack.firstOrNull()?.scale ?: 1f
+        menuScale.shift = if (root != null && stack.isNotEmpty()) stack.first().bounds.top - root.top else 0f
+        menuScale.pivotX = if (root != null && !root.isEmpty && anchorPoint != null)
+            submenuPivotX((anchorPoint.x - root.left) / root.width) else .5f
+    }
     val windowWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
     val columns = menuItemColumns(items)
     val extraCheckWidth = if (columns.checks && columns.icons) MenuItemCheckWidth + MenuItemCheckSpacing else 0.dp
@@ -382,7 +479,8 @@ fun GlasmioCascadingMenu(
     fun close(action: (() -> Unit)? = null) {
         if (!open) return
         pendingAction = action
-        childExpanded = false
+        // Dismissing the presentation hands off the rear list as it is, without
+        // first navigating up through every visible child.
         open = false
     }
 
@@ -426,7 +524,6 @@ fun GlasmioCascadingMenu(
         },
         // Both placements of the trigger live in the same Popup composition.
         overlayContent = { menuAlpha ->
-            var hostWindowScreenOrigin by remember { mutableStateOf(Offset.Zero) }
             val hostScreenLocation = remember { IntArray(2) }
             val hostWindowLocation = remember { IntArray(2) }
             Box(
@@ -441,11 +538,11 @@ fun GlasmioCascadingMenu(
                 }.semantics { paneTitle = title },
                 contentAlignment = AbsoluteAlignment.TopLeft,
             ) {
+                if (!open || stack.isEmpty()) return@Box
                 val index = movedIndex ?: return@Box
                 val selected = selectedItem ?: return@Box
                 val parent = menuBounds ?: return@Box
                 val origin = popupScreenOrigin?.takeIf { it.isFinite } ?: return@Box
-                val popupOriginInHost = origin - hostWindowScreenOrigin
                 Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { close() })
                 panels.forEachIndexed { panelDepth, activePanel ->
                     val entry = descendantPath.getOrNull(panelDepth - 1)
@@ -477,44 +574,13 @@ fun GlasmioCascadingMenu(
                             menuItemHeight(itemHeight, activePanel.title, activePanel.subtitle)
                         val appearanceProgress = (entry?.appearance?.value ?: appearance).coerceIn(0f, 1f)
                         val onePixel = with(density) { 1.toDp() }
-                        val viewportHeight = with(density) { safeViewport.height.toDp() }
-                        val viewportWidth = with(density) { safeViewport.width.toDp() }
-                        val verticalMargin = minOf(12.dp, (viewportHeight - onePixel).coerceAtLeast(0.dp) / 2)
-                        val topLimit = with(density) { (safeViewport.top - popupOriginInHost.y).toDp() } + verticalMargin
-                        val bottomLimit = with(density) { (safeViewport.bottom - popupOriginInHost.y).toDp() } - verticalMargin
-                        val sourceHeight = with(density) { source.height.toDp() }
                         val childRows = activePanel.children
                         val childColumns = menuItemColumns(childRows, activePanel)
                         val separatorInset = if (childColumns.checks) MenuItemHorizontalInset else 12.dp
-                        val childHeight by remember(density, childRows, headingHeight, itemHeight, separatorHeight) {
-                            derivedStateOf {
-                                with(density) {
-                                    val rows = childRows.sumOf { menuItemHeight(itemHeight, it.title, it.subtitle).roundToPx() }
-                                    val separators = 1 + childRows.count { it.separatorBefore }
-                                    paddedMenuHeight(headingHeight.roundToPx() + rows + separators * separatorHeight.roundToPx())
-                                }
-                            }
-                        }
-                        val availableHeight = (bottomLimit - topLimit).coerceAtLeast(onePixel)
-                        val targetHeight = minOf(childHeight, availableHeight)
-                        val sourceTop = with(density) { (source.top - origin.y).toDp() }
-                        val targetTop = (sourceTop - 10.dp).coerceIn(topLimit, (bottomLimit - targetHeight).coerceAtLeast(topLimit))
-                        val sourceLeft = with(density) { (source.left - origin.x).toDp() }
-                        val sourceWidth = with(density) { source.width.toDp() }
-                        val targetWidth = (with(density) { bounds.width.toDp() } + 20.dp)
-                            .coerceIn(onePixel, viewportWidth.coerceAtLeast(onePixel))
-                        val horizontalMargin = minOf(12.dp, (viewportWidth - targetWidth).coerceAtLeast(0.dp) / 2)
-                        val leftLimit = with(density) { (safeViewport.left - popupOriginInHost.x).toDp() } + horizontalMargin
-                        val rightLimit = with(density) { (safeViewport.right - popupOriginInHost.x).toDp() } - horizontalMargin
-                        val targetLeft = (sourceLeft - 10.dp).coerceIn(leftLimit, (rightLimit - targetWidth).coerceAtLeast(leftLimit))
-                        // Retain the horizontal pivot transfer. Align the vertical motion to the
-                        // selected row so growth cannot pull the heading above its destination.
-                        val anchorCenter = anchorBounds?.center
-                        val pivotX = anchorCenter?.let { ((it.x - parent.left) / parent.width).coerceIn(0f, 1f) } ?: 0.5f
-                        val movingPivot = if (entry == null) openingPivot.value.coerceIn(0f, 1f) * p else 0f
-                        val top = sourceTop + (targetTop - sourceTop) * revealProgress
-                        val left = sourceLeft + (targetLeft - sourceLeft) * p -
-                            (targetWidth - sourceWidth) * ((pivotX - 0.5f) * movingPivot)
+                        val layer = stack[panelDepth + 1]
+                        val top = with(density) { (layer.bounds.top - origin.y).toDp() }
+                        val left = with(density) { (layer.bounds.left - origin.x).toDp() }
+                        val targetWidth = with(density) { parent.width.toDp() }
                         val surfaceOutset = 10.dp * (1f - maxOf(revealProgress, appearanceProgress))
                         val headerOffset = with(density) { (bounds.top - source.top).toDp() } * (1f - revealProgress)
                         CompositionLocalProvider(
@@ -530,13 +596,26 @@ fun GlasmioCascadingMenu(
                         ) {
                             GlasmioContextMenu(
                                 visible = true,
-                                modifier = Modifier.absoluteOffset(left, top).graphicsLayer { alpha = menuAlpha() }
+                                modifier = Modifier.absoluteOffset(left, top).graphicsLayer {
+                                    alpha = menuAlpha()
+                                    transformOrigin = menuScale.origin
+                                    // Compose lays out whole pixels. Keep the animated frame and
+                                    // its fixed edge at their subpixel positions.
+                                    val x = layer.bounds.left - origin.x
+                                    val y = layer.bounds.top - origin.y
+                                    translationX = x - x.roundToInt() +
+                                        (layer.bounds.width - size.width) * transformOrigin.pivotFractionX
+                                    translationY = y - y.roundToInt() +
+                                        (layer.bounds.height - size.height) * transformOrigin.pivotFractionY
+                                    scaleX = layer.scale * layer.bounds.width / size.width.coerceAtLeast(1f)
+                                    scaleY = layer.scale * layer.bounds.height / size.height.coerceAtLeast(1f)
+                                }
                                     .then(if (reachedFront) Modifier else Modifier.semantics { hideFromAccessibility() }),
                                 backdrop = backdrop,
                                 exportChildBackdrop = false,
                                 compact = true,
-                                menuWidth = (sourceWidth + (targetWidth - sourceWidth) * p).coerceAtLeast(onePixel),
-                                heightOverride = (sourceHeight + (targetHeight - sourceHeight) * revealProgress).coerceAtLeast(onePixel),
+                                menuWidth = with(density) { layer.bounds.width.toDp() },
+                                heightOverride = with(density) { layer.bounds.height.toDp() },
                                 shadowAlpha = appearanceProgress,
                                 highlightAlpha = appearanceProgress,
                                 itemCount = childRows.size + 1,
@@ -629,7 +708,7 @@ fun GlasmioCascadingMenu(
                                                                     descendantPath += OpenSubmenu(
                                                                         item,
                                                                         childRows.count { it.title == item.title } == 1,
-                                                                        Rect(start, Size(size.width.toFloat(), size.height.toFloat())),
+                                                                        Rect(start - layer.bounds.topLeft, Size(size.width.toFloat(), size.height.toFloat())),
                                                                     )
                                                                 }
                                                             }
@@ -687,7 +766,7 @@ fun GlasmioCascadingMenu(
                 val iconTint = if (item.destructive) colors.destructive else if (useAccentIcons) colors.accent else colors.content
                 val rowModifier = Modifier.graphicsLayer { alpha = parentContentAlpha() }
                     .then(if (selectedIndex != null) Modifier.semantics { hideFromAccessibility() } else Modifier)
-                if (movedIndex == index) {
+                if (open && movedIndex == index) {
                     // Keep the original list geometry while the only copy of this row moves to the overlay.
                     Spacer(Modifier.height(rowHeight))
                 } else CompositionLocalProvider(

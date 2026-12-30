@@ -1,9 +1,9 @@
 # Native menu motion reference
 
-The menu branches are based on IDA Professional 9.4 and Hex-Rays analysis of the
-iOS 27.0 simulator image, build 24A434. The original images are read-only. Extracted
-UIKitCore and AnimationKit retain their virtual addresses; SpringBoard.framework
-uses image base zero.
+The [V2 reference](../.local-research/glass-audit-20261230/README.md) pairs the iOS
+24B156 firmware with the 26C62 iOSSupport framework. The historical entry points
+below refer to the 24A434 simulator. UIKitCore and AnimationKit retain their virtual
+addresses. SpringBoard.framework uses image base zero.
 
 | Owning implementation | Entry | Behavior |
 | --- | --- | --- |
@@ -55,7 +55,20 @@ The weighted pivot uses 75% of that center and 25% of the larger surface's cente
 Area determines which element expands from a scaled square. The smaller element
 animates its local bounds and scale separately. On equal areas the departing
 element contracts. Both elements retain their current geometry and velocity on
-reversal. A menu's list content follows the panel width and is clipped vertically.
+reversal. A new presentation creates two portals. An interrupted transfer can
+reuse a portal and briefly keep the previous content on its original layer.
+
+The list and control have independent clips. Each uses one uniform content
+scale, choosing the axis with the smaller relative size change. Ties use width.
+The comparison for a grouped control uses the activating item's preview. The
+receiving clip has continuous corners when its source provides a rounded
+configuration. A raw, unstyled trigger starts with zero corner radius. Pop-up
+Buttons supply the configured 17 pt radius, capped at half the short side.
+
+The [action queue](../.local-research/glass-audit-20261230/clock-model.csv)
+checks deadlines every 16 ms after setup. Springs run on display time.
+The first presentation after a target change uses the current animated values
+and velocities. Interrupting a transition discards its queued deadlines.
 
 Plain and glass previews contribute geometry to the same distance field. A plain
 preview starts with transparent material and zero background blur. The Gaussian
@@ -63,6 +76,8 @@ pass follows the union, whose smoothness stays at zero. Material and foreground
 share the same boundary with gradient ovalization of 0 and 0.5 respectively.
 The clip follows the filtered field through narrow joins and separate contours.
 Selection changes retarget the closing preview without restarting the animation.
+The foreground lens starts at 20 pt with a neutral displacement of −0.001 pt.
+The backdrop separately animates the receiving material's inner refraction.
 
 Plain-source material opacity records into an explicit graphics layer that includes
 the material's shadow support, rather than a menu-sized canvas alpha layer. The
@@ -77,13 +92,23 @@ Regular Medium. Backdrop frost follows the same material progress between the so
 radius and the menu's 5 dp radius without recreating the source capture. The native
 source, foreground and portal blur channels remain independent.
 
-Source anchors also retain their actual ordered material-paint operations. Their tint
-contributes with `1 - contentProgress` while the menu tint contributes with
-`contentProgress`. Each fill keeps its original blend mode against the sampled
-backing, including Plus, Luminosity, custom tints and Prominent overlays; no
-transparent alpha layer changes those operations at the handoff.
+Source anchors retain their ordered material-paint operations. Ordinary tints
+share a single pass. Prominent tint matrices use two groups on the runtime
+shader path. The departing material keeps a sharp union and the receiving
+material follows the Gaussian field. Their premultiplied results are weighted
+by the corresponding content opacities.
 
 The source also declares whether its static surface uses shadow lifting and inner
 shadows. Their coverage interpolates to the menu rather than switching at the last
 frame. Prominent and custom surfaces therefore retain their own optical backing
 instead of inheriting navigation-only treatment before the live anchor returns.
+
+## Cascading lists
+
+Each list behind the front one uses a scale of `max(0.5, 0.97^depth)` about the
+attachment edge. [Stacked layout](../.local-research/glass-audit-20261230/evidence/ios-hierarchy.txt)
+measures a child relative to its selected row in the transformed parent.
+The host encloses the scaled frames. The opening anchor and bounds interpolate
+together. A back step returns the heading to its row. Dismissing the whole stack
+hands the visible rear-list transform to the root morph, keeping the button in
+window coordinates.

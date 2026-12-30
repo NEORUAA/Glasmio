@@ -149,6 +149,9 @@ internal val LocalMenuItemTitleStyle = compositionLocalOf<MenuLabelStyle?> { nul
 
 internal val LocalMenuItemLongPressEnabled = compositionLocalOf { false }
 
+// Unstyled content has no glass corners. Configured controls can supply their preview radius.
+private val LocalMenuPreviewRadius = staticCompositionLocalOf { 0.dp }
+
 @Composable
 internal fun MenuLabel(text: String, style: MenuLabelStyle, color: Color, maxLines: Int = 1) {
     val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -194,11 +197,28 @@ internal val LocalIosPopupMenuInteractive = staticCompositionLocalOf { true }
 internal class MenuBackdropHost(val view: View, val isSettled: () -> Boolean)
 
 internal class MenuScaleMotion(
-    private val scale: () -> Float,
     val isSettled: () -> Boolean,
 ) : () -> Float {
-    override fun invoke(): Float = scale()
+    var opensAbove by mutableStateOf(false)
+    var pivotX by mutableFloatStateOf(.5f)
+    var scale by mutableFloatStateOf(1f)
+    var shift by mutableFloatStateOf(0f)
+    private var transferred by mutableStateOf(false)
+    val origin get() = TransformOrigin(pivotX, if (opensAbove) 1f else 0f)
+    val offsetY get() = if (transferred) 0f else shift
+    override fun invoke(): Float = if (transferred) 1f else scale
+
+    fun transferTo(motion: LiquidMenuMorphMotion) {
+        if (transferred || scale == 1f && shift == 0f) return
+        motion.adoptMenuTransform(invoke(), Offset(origin.pivotFractionX, origin.pivotFractionY), offsetY)
+        transferred = true
+    }
 }
+
+internal val MenuMaximumHeight = 520.dp
+
+internal fun limitedMenuHeight(height: Dp): Dp =
+    if (height > MenuMaximumHeight + 24.dp) MenuMaximumHeight else height
 
 internal val LocalMenuBackdropHost = staticCompositionLocalOf<MenuBackdropHost?> { null }
 
@@ -509,7 +529,7 @@ fun GlasmioContextMenu(
         pivotFractionY = startOrigin.pivotFractionY +
             (0.5f - startOrigin.pivotFractionY) * originProgress,
     )
-    val menuScaleOrigin = if (menuScale is MenuScaleMotion) TransformOrigin(0.5f, 0f) else startOrigin
+    val menuScaleOrigin = (menuScale as? MenuScaleMotion)?.origin ?: startOrigin
     val appearance = LocalGlassAppearance.current
     val innerShadows = rememberNavigationInnerShadows(true)
     val pressProgress = remember(interactiveHighlight) {
@@ -640,7 +660,10 @@ fun GlasmioContextMenu(
                         highlight = interactiveHighlight,
                         contentModifier = selection?.modifier ?: Modifier,
                         panelTransform = panel?.let { flex ->
-                            { flex.applyTo(this, morphMotion.frame.contentProgress) }
+                            {
+                                flex.applyTo(this, morphMotion.frame.contentProgress)
+                                if (menuScale is MenuScaleMotion) translationY += menuScale.offsetY / menuScale()
+                            }
                         },
                         content = { childBackdrop -> retainedContent(this, childBackdrop) },
                     )
@@ -780,6 +803,7 @@ fun GlasmioMenu(
     var anchorFractionX by remember { mutableFloatStateOf(1f) }
     val progress = remember { Animatable(0f) }
     val localMenuAnchor = rememberGlasmioMenuAnchorState()
+    val previewRadius = LocalMenuPreviewRadius.current
     val sourceAnchor = menuAnchorState ?: localMenuAnchor
     val localTopBarSide = LocalGlasmioTopBarAnchorSide.current
     val alignToToolbarEdge = LocalGlasmioAlignMenusToToolbarEdge.current
@@ -891,7 +915,8 @@ fun GlasmioMenu(
                             with(density) { GlassMenuCornerRadius.toPx() },
                             density.density,
                             through = through?.translate(windowScreenOffset) ?: morphSourceBounds[0]!!,
-                            sourceHasGlassBackground = sourceAnchor.sourceHasGlassBackground,
+                            sourceCornerRadius = if (sourceAnchor.sourceHasGlassBackground) Float.POSITIVE_INFINITY
+                                else with(density) { previewRadius.toPx() },
                         )
                         if (sourceAnchor.isAcquired) {
                             snapshotFlow { previewComposed }.first { it }
@@ -924,6 +949,7 @@ fun GlasmioMenu(
                         closingAnchorBounds()?.let { updateClosingSource(it, sourceAnchor.previewBounds) }
                     }
                     liquidMotion.setOpeningDirection(opensAbove && !forceBelowAnchor)
+                    (menuScale as? MenuScaleMotion)?.transferTo(liquidMotion)
                     liquidMotion.animateTo(false)
                 }
             }
@@ -1096,6 +1122,7 @@ fun GlasmioMenu(
                     onAnchorOriginResolved = { anchorFractionX = it },
                 ) { resolved ->
                     opensAbove = resolved
+                    if (menuScale is MenuScaleMotion) menuScale.opensAbove = resolved && !forceBelowAnchor
                 }
             }
             var resolvedFullScreenMenuOffset by remember(resolvedFullScreen) {
@@ -1342,13 +1369,17 @@ fun <T> GlasmioPopUpButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     backdrop: Backdrop = LocalBlurBackdrop.current,
-) {
+) = CompositionLocalProvider(LocalMenuPreviewRadius provides 17.dp) {
     var expanded by remember { mutableStateOf(false) }
     val trailingIconInset = LocalOptionTrailingIconInset.current
+    val listHeight = with(LocalDensity.current) {
+        limitedMenuHeight(paddedMenuHeight(DefaultMenuItemHeight.roundToPx() * items.size))
+    }
     GlasmioMenu(
         expanded = expanded,
         onExpandedChange = { if (enabled || !it) expanded = it },
         itemCount = items.size,
+        heightOverride = listHeight,
         modifier = Modifier.offset(x = -trailingIconInset).then(modifier),
         backdrop = backdrop,
         anchorEnabled = enabled,

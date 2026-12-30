@@ -44,6 +44,29 @@ data class LiquidMenuMorphFrame(
     val lensAmount: Float = 0f,
 )
 
+/** The portal clips its own contents before the shared blur and displacement pass. */
+internal class LiquidMenuForeground(
+    val viewport: Rect,
+    val radius: Float,
+    val continuous: Boolean,
+    val scale: Float,
+    val opacity: Float,
+    val previous: LiquidMenuForeground? = null,
+)
+
+/** Inner refraction in points. The renderer applies display density and the sampling sign. */
+internal class LiquidMenuRefraction(val height: Float, val amount: Float)
+
+internal class LiquidMenuMaterial(val opacity: Float, val panelWeight: Float, val refraction: LiquidMenuRefraction)
+internal class LiquidMenuMaterials(val departing: LiquidMenuMaterial, val receiving: LiquidMenuMaterial)
+
+/** MorphTimeline uses DispatchTime.now() after the initial actions, repeating every 16 ms. */
+internal fun menuTimelineTime(elapsed: Float, timerStart: Float): Float {
+    if (elapsed < timerStart) return 0f
+    val interval = .016f
+    return timerStart + floor((elapsed - timerStart) / interval) * interval
+}
+
 /**
  * Independent spring channels for the two liquid envelopes, their pivot, and the optical field.
  * Parameters follow AnimationKit V2. Its geometry helper applies withSpeed(0.7),
@@ -73,7 +96,10 @@ class LiquidMenuMorphMotion {
     private var portalZoomReferenceHeight = 0f
     private var density = 1f
     private var expanded = false
+    private var startsAtRest = true
     private var elapsed = 0f
+    private var pendingActionTime = 0f
+    private var previousDisplayStep = 0f
     private var correctionApplied = false
     private var smoothingReleased = false
     private var lensReleased = false
@@ -88,11 +114,52 @@ class LiquidMenuMorphMotion {
     // selects the roles in the transaction, independently of the trigger type.
     private var menu = Element()
     private var button = Element()
+    private var presentedMenu = menu
     private var sharedForeground: Element? = null
     internal val menuViewport: Rect
-        get() = if (sharedForeground === button) requireNotNull(frame.sourceLobe) else frame.bounds
+        get() = viewport(sharedForeground ?: menu)
     internal val buttonViewport: Rect?
-        get() = if (sharedForeground === menu) frame.bounds else frame.sourceLobe
+        get() = if (frame.sourceLobe == null) null else viewport(sharedForeground ?: button)
+
+    private fun viewport(element: Element) =
+        if (element === presentedMenu) frame.bounds else requireNotNull(frame.sourceLobe)
+
+    internal fun menuForeground(size: Size) =
+        foreground(menu, size, frame.contentZoom, frame.contentProgress, panelGlass.value)
+
+    internal fun buttonForeground(size: Size) =
+        foreground(button, size, frame.sourceZoom, frame.sourceOpacity, buttonGlass.value)
+
+    private fun foreground(item: Element, size: Size, zoom: Float, opacity: Float, weight: Float): LiquidMenuForeground {
+        val shared = sharedForeground
+        val current = shared ?: item
+        // A reused portal accepts the incoming item while its old copy finishes
+        // fading on the other layer. Their weights add up to the item's opacity.
+        val incoming = if (shared == null) opacity else weight.coerceIn(0f, opacity)
+        val previous = if (incoming < opacity) {
+            val other = if (current === menu) button else menu
+            project(other, size, zoom, opacity - incoming, continuous = false)
+        } else null
+        val receiving = shared != null || (item === menu) == expanded
+        return project(current, size, zoom, incoming,
+            continuous = receiving && (item === menu || sourceRadiusLimit > 0f), previous = previous)
+    }
+
+    private fun project(
+        element: Element, size: Size, zoom: Float, opacity: Float, continuous: Boolean,
+        previous: LiquidMenuForeground? = null,
+    ): LiquidMenuForeground {
+        val bounds = viewport(element)
+        val radius = if (element === presentedMenu) frame.radiusX else frame.sourceRadiusX
+        val extent = bounds.size * zoom
+        val scale = if (element.fitHeight) extent.height / size.height.coerceAtLeast(1f)
+            else extent.width / size.width.coerceAtLeast(1f)
+        return LiquidMenuForeground(
+            Rect(bounds.center - Offset(extent.width, extent.height) * .5f, extent),
+            radius * zoom, continuous, scale, opacity, previous,
+        )
+    }
+
     private var largerIsButton = false
     private val ejecting get() = expanded != largerIsButton
     private val larger get() = if (largerIsButton) button else menu
@@ -104,14 +171,41 @@ class LiquidMenuMorphMotion {
     private val smallRadius get() = if (largerIsButton) destinationRadius else buttonRadius
     private val content = LiquidMenuSpring(0.001f, 0.01f)
     private val sourceContent = LiquidMenuSpring(0.001f, 0.01f)
+    private val panelGlass = LiquidMenuSpring(.001f, .01f)
+    private val buttonGlass = LiquidMenuSpring(.001f, .01f)
     private val lens = LiquidMenuSpring(0.001f, 0.01f)
     private val portalBlur = LiquidMenuSpring(0.001f, 0.01f)
-    private val lensDepth = LiquidMenuSpring(0.001f, 0.01f)
+    // QuartzCore stores the displacement profile and sampling offset independently, in points.
+    private val lensHeight = LiquidMenuSpring(.01f, .1f)
+    private val lensDisplacement = LiquidMenuSpring(.01f, .1f)
     private val smoothing = LiquidMenuSpring(0.05f, 1f)
     private val channels = menu.channels + button.channels +
-        listOf(content, sourceContent, lens, lensDepth, portalBlur, smoothing)
+        listOf(content, sourceContent, panelGlass, buttonGlass, lens, lensHeight, lensDisplacement, portalBlur, smoothing)
+
+    internal fun backdropRefraction(source: NavigationGlassGeometryProfile?): LiquidMenuRefraction {
+        val target = navigationGlassGeometryProfile(destination.size.minDimension / density)
+        val plate = if (removedButton == null) source else null
+        return LiquidMenuRefraction(
+            (target.innerHeight * panelGlass.value + (plate?.innerHeight ?: 0f) * buttonGlass.value).coerceAtLeast(0f),
+            (target.innerAmount * panelGlass.value + (plate?.innerAmount ?: 0f) * buttonGlass.value).coerceAtLeast(0f),
+        )
+    }
+
+    internal fun prominentMaterials(source: NavigationGlassGeometryProfile): LiquidMenuMaterials {
+        val target = if (expanded) navigationGlassGeometryProfile(destination.size.minDimension / density) else source
+        val endpoint = LiquidMenuRefraction(target.innerHeight, target.innerAmount)
+        val opacity = frame.contentProgress
+        return if (expanded) LiquidMenuMaterials(
+            LiquidMenuMaterial(1f - opacity, 0f, backdropRefraction(source)),
+            LiquidMenuMaterial(opacity, 1f, endpoint),
+        ) else LiquidMenuMaterials(
+            LiquidMenuMaterial(opacity, 1f, endpoint),
+            LiquidMenuMaterial(1f - opacity, 0f, endpoint),
+        )
+    }
 
     private class Element {
+        var fitHeight = false
         val x = LiquidMenuSpring()
         val y = LiquidMenuSpring()
         val width = LiquidMenuSpring()
@@ -122,6 +216,7 @@ class LiquidMenuMorphMotion {
         val channels = listOf(x, y, width, height, radius, scale, kick)
 
         fun reset(center: Offset, size: Size, cornerRadius: Float, transform: Float) {
+            fitHeight = false
             x.reset(center.x)
             y.reset(center.y)
             width.reset(size.width)
@@ -129,6 +224,13 @@ class LiquidMenuMorphMotion {
             radius.reset(cornerRadius)
             scale.reset(transform)
             kick.reset(0f)
+        }
+
+        fun fitTo(target: Size, from: Size = Size(width.value, height.value)) {
+            // MagicMorphLayer chooses the smaller relative change. Ties use width.
+            val dx = abs(target.width.toDouble() - from.width) / from.width
+            val dy = abs(target.height.toDouble() - from.height) / from.height
+            fitHeight = dy < dx
         }
 
         fun target(
@@ -172,10 +274,22 @@ class LiquidMenuMorphMotion {
         density: Float,
         through: Rect,
         sourceHasGlassBackground: Boolean,
+    ) = initialize(source, target, targetRadius, density, through,
+        sourceCornerRadius = if (sourceHasGlassBackground) Float.POSITIVE_INFINITY else 17f * density)
+
+    @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
+    fun initialize(
+        source: Rect,
+        target: Rect,
+        targetRadius: Float,
+        density: Float,
+        through: Rect,
+        sourceCornerRadius: Float,
     ) {
         require(source.isFiniteAndPositive() && target.isFiniteAndPositive() && through.isFiniteAndPositive())
         require(targetRadius.isFinite() && targetRadius >= 0f)
         require(density.isFinite() && density > 0f)
+        require(sourceCornerRadius >= 0f)
         this.source = source
         this.through = through
         destinationAnchorY = 0.5f
@@ -184,9 +298,7 @@ class LiquidMenuMorphMotion {
         destinationRadius = targetRadius.coerceAtMost(target.size.minDimension / 2f)
         portalZoomReferenceHeight = target.height
         this.density = density
-        // UIButtonConfiguration's default plain preview has a 17 pt corner.
-        // A glass plate supplies its full capsule, including in a button group.
-        sourceRadiusLimit = if (sourceHasGlassBackground) Float.POSITIVE_INFINITY else 17f * density
+        sourceRadiusLimit = sourceCornerRadius
         expanded = false
         sharedForeground = null
         largerIsButton = buttonIsLarger(opening = true)
@@ -194,11 +306,16 @@ class LiquidMenuMorphMotion {
         resetHiddenElement()
         content.reset(0f)
         sourceContent.reset(1f)
+        panelGlass.reset(0f)
+        buttonGlass.reset(0f)
         lens.reset(0f)
-        lensDepth.reset(0f)
+        lensHeight.reset(20f)
+        lensDisplacement.reset(NeutralDisplacement)
         portalBlur.reset(0f)
         smoothing.reset(0f)
         elapsed = 0f
+        pendingActionTime = 0f
+        previousDisplayStep = 0f
         correctionApplied = false
         smoothingReleased = false
         lensReleased = false
@@ -232,6 +349,16 @@ class LiquidMenuMorphMotion {
         setDestinationAnchorY(if (opensAbove) 1f else 0f)
     }
 
+    /** Transfer the visible rear list into the closing scene without scaling the button. */
+    @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
+    fun adoptMenuTransform(scale: Float, pivot: Offset, offsetY: Float) {
+        if (!initialized || !expanded || scale <= 0f || !scale.isFinite()) return
+        menu.x.transform(scale, destination.left + destination.width * pivot.x)
+        menu.y.transform(scale, destination.top + destination.height * pivot.y, offsetY)
+        menu.scale.transform(scale, 0f)
+        frame = calculateFrame()
+    }
+
     @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
     fun setDestinationAnchorY(fraction: Float) {
         require(fraction in 0f..1f)
@@ -240,8 +367,9 @@ class LiquidMenuMorphMotion {
 
     suspend fun animateTo(expanded: Boolean) {
         if (!initialized) return
+        val start = System.nanoTime()
         retarget(expanded)
-        animateCurrentTargets()
+        animateCurrentTargets(start)
     }
 
     /** Resize the destination without replaying the eject, blur or lens actions. */
@@ -263,7 +391,7 @@ class LiquidMenuMorphMotion {
         animateCurrentTargets()
     }
 
-    private suspend fun animateCurrentTargets() {
+    private suspend fun animateCurrentTargets(start: Long = System.nanoTime()) {
         val currentRequest = ++request
         runningRequest = currentRequest
         val context = currentCoroutineContext()
@@ -273,7 +401,8 @@ class LiquidMenuMorphMotion {
             // AnimationKit starts the action clock when the transaction is
             // registered. The spring clock starts on its first display frame.
             var previousActionTime = System.nanoTime()
-            var actionTime = elapsed
+            val timerStart = elapsed + ((previousActionTime - start) / 1_000_000_000.0).toFloat()
+            var actionTime = timerStart
             var previousFrame = withFrameNanos { it }
             while (currentRequest == request) {
                 val factor = durationScale?.scaleFactor ?: 1f
@@ -289,7 +418,7 @@ class LiquidMenuMorphMotion {
                 actionTime += ((now - previousActionTime) / 1_000_000_000.0).toFloat() / factor
                 previousActionTime = now
                 previousFrame = currentFrame
-                if (advanceDisplayFrame(seconds, maxOf(actionTime, elapsed + seconds))) return
+                if (advanceTimedFrame(seconds, maxOf(actionTime, elapsed + seconds), timerStart)) return
             }
         } finally {
             if (runningRequest == currentRequest) {
@@ -303,26 +432,28 @@ class LiquidMenuMorphMotion {
     fun retarget(expanded: Boolean) {
         if (!initialized) return
         if (expanded) removedButton = null
+        startsAtRest = isExpandedSettled || (!this.expanded && channels.all { it.isSettled })
         if (this.expanded != expanded) {
-            val atRest = isExpandedSettled || (!this.expanded && channels.all { it.isSettled })
             val nextLargerIsButton = buttonIsLarger(opening = expanded)
-            if (atRest) sharedForeground = null
-            if (largerIsButton != nextLargerIsButton && (isExpandedSettled || sharedForeground != null)) {
-                // When the area order flips, UIKit reuses the existing two
-                // physical elements and crossfades both contents on the live one.
-                if (sharedForeground == null) sharedForeground = menu
+            if (startsAtRest) {
+                sharedForeground = null
+            } else if (largerIsButton != nextLargerIsButton) {
+                // Only a live transaction has a portal to reuse when area order flips.
+                if (sharedForeground == null) sharedForeground = if (this.expanded) menu else button
                 val previousMenu = menu
                 menu = button
                 button = previousMenu
             }
             largerIsButton = nextLargerIsButton
-            if (atRest && sharedForeground == null) resetHiddenElement()
+            if (startsAtRest && sharedForeground == null) resetHiddenElement()
         }
         this.expanded = expanded
         isExpandedSettled = false
         // An interrupted resize must not change the gain of a running blur spring.
         if (portalBlur.isSettled) portalZoomReferenceHeight = destination.height
         elapsed = 0f
+        pendingActionTime = 0f
+        previousDisplayStep = 0f
         correctionApplied = false
         smoothingReleased = false
         lensReleased = false
@@ -331,13 +462,25 @@ class LiquidMenuMorphMotion {
         portalBlurReleased = false
         portalBlur.target(1f, BlurInSpring)
         val mainSpring = if (ejecting) EjectSpring else AbsorbSpring
+        // A fresh backdrop starts neutral in either direction. Reversing a live
+        // transaction keeps the existing material and both spring velocities.
+        if (startsAtRest) {
+            panelGlass.reset(0f)
+            buttonGlass.reset(0f)
+        }
+        panelGlass.target(if (expanded) 1f else 0f, mainSpring)
+        buttonGlass.target(if (expanded) 0f else 1f, mainSpring)
         lens.target(1f, mainSpring)
-        lensDepth.target(relativeLensDepth(if (expanded) destination else closingBounds), mainSpring)
+        val receiver = if (expanded) destination else closingBounds
+        val depth = minOf(75f, .3f * receiver.size.minDimension / density)
+        lensHeight.target(depth, mainSpring)
+        lensDisplacement.target(depth, mainSpring)
         sourceContent.target(if (expanded || removedButton != null) 0f else 1f, mainSpring)
         content.target(if (expanded) 1f else 0f, mainSpring)
         smoothing.target(20f * density, SmoothingSpring)
         configureGeometry()
-        frame = calculateFrame()
+        // Reassigning roles must not republish the same physical frame in reverse order.
+        if (startsAtRest) frame = calculateFrame()
     }
 
     private fun buttonIsLarger(opening: Boolean): Boolean {
@@ -384,11 +527,24 @@ class LiquidMenuMorphMotion {
         }
     }
 
-    /** Dispatch due actions at the current presentation state, retaining velocity. */
+    internal fun advanceTimedFrame(seconds: Float, actionTime: Float, timerStart: Float): Boolean {
+        // The timer continues to run between callbacks. A missed callback must not
+        // postpone a transaction which was already due at the preceding refresh.
+        if (previousDisplayStep > 0f && seconds > previousDisplayStep) {
+            pendingActionTime = maxOf(pendingActionTime, menuTimelineTime(actionTime - previousDisplayStep, timerStart))
+        }
+        if (seconds > 0f) previousDisplayStep = seconds
+        return advanceDisplayFrame(seconds, menuTimelineTime(actionTime, timerStart))
+    }
+
+    /** A model update becomes visible on the following display transaction. */
     internal fun advanceDisplayFrame(seconds: Float, actionTime: Float): Boolean {
         if (!initialized) return true
         advanceSprings(seconds)
-        applyTimelineActions(actionTime)
+        // Finish this frame with the old springs, then hand their live positions
+        // and velocities to the targets queued by the previous display callback.
+        applyTimelineActions(pendingActionTime)
+        pendingActionTime = actionTime
         return publishFrame()
     }
 
@@ -421,6 +577,22 @@ class LiquidMenuMorphMotion {
     }
 
     private fun advanceSprings(seconds: Float) {
+        if (elapsed == 0f && seconds > 0f) {
+            // Choose axes from the presentation geometry on the first moving frame.
+            // The tapped preview can occupy only part of the returning glass plate.
+            if (sharedForeground != null) {
+                sharedForeground?.fitTo(if (expanded) destination.size else through.size)
+            } else if (ejecting) {
+                larger.fitTo(largeBounds.size)
+                if (!startsAtRest && smaller === menu) smaller.fitTo(through.size)
+                else smaller.fitHeight = false
+            } else {
+                larger.fitTo(through.size)
+                // A new portal uses the original item pair. A live one keeps its presentation size.
+                if (startsAtRest) smaller.fitTo(smallBounds.size, through.size)
+                else smaller.fitTo(smallBounds.size)
+            }
+        }
         channels.forEach { it.advance(seconds, snapWhenSettled = expanded) }
         elapsed += seconds
     }
@@ -453,7 +625,8 @@ class LiquidMenuMorphMotion {
             lensReleased = true
             val release = if (ejecting) EjectLensOffSpring else AbsorbLensOffSpring
             lens.target(0f, release)
-            lensDepth.target(0f, release)
+            lensHeight.target(0f, release)
+            lensDisplacement.target(NeutralDisplacement, release)
         }
         if (!ejecting) {
             if (!largeKickReleased && time >= AbsorbLargeUnkickDelay) {
@@ -472,6 +645,8 @@ class LiquidMenuMorphMotion {
         }
         if (!correctionApplied && time >= CorrectionDelay) {
             correctionApplied = true
+            val side = smallBounds.size.minDimension
+            smaller.fitTo(Size(side, side))
             // Overrounding settles independently after the eject has already gained momentum.
             larger.radius.target(largeRadius, EjectSpring)
             larger.kick.target(0f, EjectSpring)
@@ -548,11 +723,11 @@ class LiquidMenuMorphMotion {
     }
 
     private fun calculateFrame(): LiquidMenuMorphFrame {
+        presentedMenu = menu
         val incoming = menu.bounds()
         val radius = menu.visibleRadius(incoming)
         val sourceBounds = button.bounds()
         val sourceRadius = button.visibleRadius(sourceBounds)
-        val lensHeight = 75f * density * lensDepth.value.coerceIn(0f, 1f)
         return LiquidMenuMorphFrame(
             bounds = incoming,
             radiusX = radius,
@@ -569,13 +744,10 @@ class LiquidMenuMorphMotion {
             contentBlur = 4f * density * (1f - content.value.coerceIn(0f, 1f)),
             contentZoom = 1f + (portalZoomScale() - 1f) * portalBlur.value,
             portalBlur = 4f * density * portalBlur.value.coerceAtLeast(0f),
-            lensHeight = lensHeight,
-            lensAmount = minOf(-lensHeight, -0.001f * density),
+            lensHeight = lensHeight.value.coerceAtLeast(0f) * density,
+            lensAmount = -lensDisplacement.value.coerceAtLeast(NeutralDisplacement) * density,
         )
     }
-
-    private fun relativeLensDepth(bounds: Rect) =
-        (bounds.size.minDimension / (250f * density)).coerceAtMost(1f)
 
     private fun opticalReleaseDelay(): Float = if (ejecting) EjectOpticalReleaseDelay else AbsorbOpticalReleaseDelay
 
@@ -587,6 +759,7 @@ class LiquidMenuMorphMotion {
     }
 
     private companion object {
+        const val NeutralDisplacement = .001f
         const val GeometrySpeed = 0.7f
         const val CorrectionDelay = 0.1f * GeometrySpeed
         const val SmoothingReleaseDelay = 0.3f * GeometrySpeed
@@ -650,6 +823,12 @@ class LiquidMenuSpring(
     fun finish() {
         value = destination
         velocity = 0f
+    }
+
+    internal fun transform(scale: Float, pivot: Float, offset: Float = 0f) {
+        value = pivot + (value - pivot) * scale + offset
+        destination = pivot + (destination - pivot) * scale + offset
+        velocity *= scale
     }
 
     fun advance(seconds: Float) = advance(seconds, snapWhenSettled = true)

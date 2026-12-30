@@ -10,6 +10,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AnchoredPlacementTest {
+    @Test fun aStaleTimeoutCannotDismissANewerToastEvenWithIdenticalText() {
+        val host = GlasmioToastHostState()
+        host.show("Saved")
+        val first = checkNotNull(host.current)
+        host.show("Saved")
+        host.dismiss(first)
+        assertEquals("Saved", host.current?.title)
+        host.show("Copied", "Two items")
+        assertEquals("Two items", host.current?.body)
+        host.dismiss()
+        assertEquals(null, host.current)
+    }
+
     @Test fun controlPreviewChoosesItsAttachmentBeforeClampingTheMenu() {
         val window = IntSize(402, 874)
         fun position(anchor: IntRect, control: Boolean = true, forced: Boolean = false): IntOffset {

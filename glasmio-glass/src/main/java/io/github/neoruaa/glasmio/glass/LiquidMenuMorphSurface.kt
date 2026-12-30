@@ -28,14 +28,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -53,6 +56,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
+import com.kyant.capsule.ContinuousRoundedRectangle
 import kotlin.math.ceil
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.GlassMaterialContext
@@ -111,6 +115,17 @@ fun LiquidMenuMorphSurface(
         programs = shaderPrograms, materialPreset = NavigationGlassMaterial.RegularMedium, isDark = context.isDark,
         darkFraction = context.darkFraction,
     )
+    // Prominent glass keeps the departing tint on a sharp material group.
+    // Only the receiving group follows the Gaussian field. Ordinary tints share one pass.
+    val departing = if (sourceHasGlassBackground && sourceNativeMaterial?.recipe?.hasTintMatrix() == true &&
+        appearance.usesBackdrop && isRuntimeShaderSupported()
+    ) {
+        val mirror = rememberGlassMorphRenderer(
+            source, active = true, materialPreset = NavigationGlassMaterial.RegularMedium,
+            isDark = context.isDark, darkFraction = context.darkFraction,
+        )
+        remember(mirror) { DepartingMenuMaterial(mirror) }
+    } else null
     val sourceShadow = remember(sourceMaterial, context.isDark) {
         NavigationDropShadowRenderer(
             renderScale = 1f,
@@ -138,6 +153,9 @@ fun LiquidMenuMorphSurface(
     val childBackdrop = rememberLayerBackdrop()
     val contourWorkspace = remember { LiquidMenuContourWorkspace() }
     val contourPath = remember { Path() }
+    val buttonClip = remember { Path() }
+    val menuClip = remember { Path() }
+    val foregroundPaint = remember { Paint() }
     val samplingLayer = remember { GraphicsLayerBlockScope() }
     val fieldTexture = remember { LiquidMenuFieldTexture() }
     val portalField = remember { LiquidMenuGaussianField() }
@@ -147,6 +165,25 @@ fun LiquidMenuMorphSurface(
     val materialOpacity = rememberGraphicsLayer()
     val sourceGroupPaint = remember { Paint() }
     val sourceBlendPaint = remember { Paint() }
+    fun DrawScope.mixSurfaces(band: Rect, fraction: Float, from: () -> Unit, to: () -> Unit) {
+        if (fraction <= 0f) return from()
+        if (fraction >= 1f) return to()
+        val canvas = drawContext.canvas
+        fun drawPart(alpha: Float, mode: BlendMode, draw: () -> Unit) {
+            sourceBlendPaint.alpha = alpha
+            sourceBlendPaint.blendMode = mode
+            canvas.saveLayer(band, sourceBlendPaint)
+            try { draw() } finally { canvas.restore() }
+        }
+        // Mix premultiplied surfaces in isolation from the popup's backdrop.
+        canvas.saveLayer(band, sourceGroupPaint)
+        try {
+            drawPart(1f - fraction, BlendMode.SrcOver, from)
+            drawPart(fraction, BlendMode.Plus, to)
+        } finally {
+            canvas.restore()
+        }
+    }
     val drawCache = remember(motion) { LiquidMenuDrawCache() }
     val hasPreview = sourceHasGlassBackground || sourcePortal != null
     val luminanceModifier = remember(source, context.luminanceState, motion, screenOrigin, hasPreview) {
@@ -183,8 +220,8 @@ fun LiquidMenuMorphSurface(
     fun DrawScope.drawSourceForeground(frame: LiquidMenuMorphFrame) {
         val retainedPortal = sourcePortal ?: return
         if (frame.sourceOpacity <= 0f) return
-        val target = motion.buttonViewport?.translate(-screenOrigin) ?: return
         val crop = retainedPortal.currentSourceBounds
+        val target = motion.buttonForeground(crop.size)
         if (drawCache.recordedSource !== retainedPortal || drawCache.recordedSourceBounds != crop) {
             sourceContents.clip = true
             sourceContents.record(IntSize(ceil(crop.width).toInt(), ceil(crop.height).toInt())) {
@@ -201,12 +238,7 @@ fun LiquidMenuMorphSurface(
             )
         } else null
         sourceContents.alpha = frame.sourceOpacity
-        val contentScale = minOf(target.width / crop.width, target.height / crop.height) * frame.sourceZoom
-        withTransform({
-            translate(target.center.x, target.center.y)
-            scale(contentScale, contentScale, Offset.Zero)
-            translate(-crop.width / 2f, -crop.height / 2f)
-        }) {
+        drawForeground(target, buttonClip, screenOrigin, foregroundPaint) {
             drawLayer(sourceContents)
         }
     }
@@ -238,22 +270,7 @@ fun LiquidMenuMorphSurface(
                     val menu = frame.bounds.translate(-screenOrigin)
                     val band = Rect(minOf(target.left, menu.left), minOf(target.top, menu.top),
                         maxOf(target.right, menu.right), maxOf(target.bottom, menu.bottom)).inflate(56.dp.toPx())
-                    val canvas = drawContext.canvas
-                    fun drawPart(alpha: Float, mode: BlendMode, draw: () -> Unit) {
-                        sourceBlendPaint.alpha = alpha
-                        sourceBlendPaint.blendMode = mode
-                        canvas.saveLayer(band, sourceBlendPaint)
-                        try { draw() } finally { canvas.restore() }
-                    }
-                    // Mix the two premultiplied surfaces inside the contour's capture band.
-                    // The popup stays visible and the exact source owns the entire last frame.
-                    canvas.saveLayer(band, sourceGroupPaint)
-                    try {
-                        drawPart(1f - blend, BlendMode.SrcOver) { drawContent() }
-                        drawPart(blend, BlendMode.Plus) { drawRenderedSource(retained, frame, target) }
-                    } finally {
-                        canvas.restore()
-                    }
+                    mixSurfaces(band, blend, { drawContent() }, { drawRenderedSource(retained, frame, target) })
                 }
             }
             .graphicsLayer(menuLayerBlock)
@@ -264,10 +281,14 @@ fun LiquidMenuMorphSurface(
                 val frame = motion.frame
                 val lensHeight = frame.lensHeight
                 val lensAmount = frame.lensAmount
+                val displacing = -lensAmount > .001f * density
                 val portalBlur = frame.portalBlur
                 val atSource = sourceHasGlassBackground && frame.contentProgress == 0f &&
                     frame.sourceOpacity == 1f && frame.lensProgress == 0f && frame.portalBlur == 0f
-                if (atSource && !drawCache.atSource) renderer.invalidateRecording()
+                if (atSource && !drawCache.atSource) {
+                    renderer.invalidateRecording()
+                    departing?.renderer?.invalidateRecording()
+                }
                 drawCache.atSource = atSource
                 val sourceExtent = motion.sourceBounds.size.minDimension
                 val knownSourceMaterial = sourceNativeMaterial ?: standardSourceMaterial?.takeIf { sourceExtent > 0f }
@@ -275,9 +296,10 @@ fun LiquidMenuMorphSurface(
                 val sourceFrost = if (sourceHasGlassBackground) {
                     sourceFrostRadius ?: sourceMaterial?.frostRadius ?: 5.dp
                 } else 0.dp
-                val hasMenuRefraction = !sourceHasGlassBackground || lensHeight > 0.01f
-                renderer.updateBlurRadius(sourceFrost +
-                    (NavigationGlassMaterial.RegularMedium.frostRadius - sourceFrost) * frame.contentProgress)
+                val sourceGeometry = if (sourceHasGlassBackground) navigationGlassGeometryProfile(
+                    knownSourceMaterial?.minimumDimension?.takeIf(Float::isFinite) ?: (sourceExtent / density),
+                    sourceMaterial,
+                ) else null
                 val worldContour = frame.surfaceContour(screenOrigin, hasPreview)
                 val incoming = worldContour.incoming
                 if (incoming.isEmpty) return@drawWithContent
@@ -301,7 +323,7 @@ fun LiquidMenuMorphSurface(
                     // UIKit's lens and backdrop have equal distances and Gaussian
                     // radii but ovalize only the foreground displacement normals.
                     if (portal != null) {
-                        val lens = if (lensHeight > .01f || portalBlur > .01f) {
+                        val lens = if (displacing || portalBlur > .01f) {
                             portalField.update(shape.copy(ovalizedNormals = true))
                         } else {
                             portalField.clear()
@@ -343,10 +365,7 @@ fun LiquidMenuMorphSurface(
                     maxOf(required.right, previousCapture.right), maxOf(required.bottom, previousCapture.bottom),
                 ) else previousCapture
                 drawCache.viewport = captureBounds
-                val sourceGeometry = knownSourceMaterial?.let {
-                    navigationGlassGeometryProfile(it.minimumDimension.takeIf(Float::isFinite) ?: (sourceExtent / density), sourceMaterial)
-                }
-                val capture = if (appearance.usesBackdrop && sourceGeometry?.captureScale == 0.5f) {
+                val capture = if (appearance.usesBackdrop && knownSourceMaterial != null && sourceGeometry?.captureScale == 0.5f) {
                     val frost = sourceFrost.toPx() * sourceGeometry.captureScale
                     val clear = sourceMaterial == NavigationGlassMaterial.Clear
                     val maximumLod = nativeNavigationGlassLod(if (clear) frost else frost * (8f / 5f))
@@ -361,17 +380,32 @@ fun LiquidMenuMorphSurface(
                     sourceShadow.draw(this, sourceShape, outgoing, alpha = 1f - frame.contentProgress, field = null, cutout = path)
                 }
                 fun DrawScope.drawMaterial(
+                    material: LiquidMenuMaterial? = null,
+                    sharp: DepartingMenuMaterial? = null,
                     outputAlpha: Float = 1f,
                     directDropShadowAlpha: Float? = null,
                 ) {
+                    val progress = material?.panelWeight ?: frame.contentProgress
+                    val surfaceRenderer = sharp?.renderer ?: renderer
+                    // The foreground displacement map never samples the backdrop.
+                    surfaceRenderer.updateMenuMaterial(
+                        sourceFrost + (NavigationGlassMaterial.RegularMedium.frostRadius - sourceFrost) * progress,
+                        material?.refraction ?: motion.backdropRefraction(sourceGeometry),
+                    )
+                    val contour = if (sharp == null) shape else shape.copy(smoothing = 0f, workspace = sharp.workspace)
+                    val outline = if (sharp == null) path else sharp.path.apply {
+                        rewind()
+                        addPath(contour.path(bounds.size))
+                        translate(bounds.topLeft)
+                    }
                     val glowPosition = highlight.highlightPosition(size)
                     val retainedMaterialEffect = if (knownSourceMaterial == null && Build.VERSION.SDK_INT < 36 && sourceHasGlassBackground &&
                         sourceMaterialEffect != null && appearance.usesBackdrop && isRuntimeShaderSupported()) {
-                        val sourceEffect = sourceMaterialEffect(1f - frame.contentProgress)
-                        val targetEffect = renderer.materialEffect(context.isDark, frame.contentProgress)
+                        val sourceEffect = sourceMaterialEffect(1f - progress)
+                        val targetEffect = surfaceRenderer.materialEffect(context.isDark, progress)
                         RenderEffect.createChainEffect(targetEffect, sourceEffect)
                     } else null
-                    renderer.draw(
+                    surfaceRenderer.draw(
                         scope = this,
                         coordinates = host,
                         viewport = capture,
@@ -383,19 +417,17 @@ fun LiquidMenuMorphSurface(
                         secondaryLensBounds = outgoing,
                         secondaryLensRadii = Offset(frame.sourceRadiusX, frame.sourceRadiusY),
                         lensSmoothing = effectiveSmoothing,
-                        menuField = fieldTexture,
-                        shape = shape,
-                        outlinePath = path,
+                        menuField = sharp?.field ?: fieldTexture,
+                        shape = contour,
+                        outlinePath = outline,
                         tint = colors.container,
                         highlightAlpha = 1f,
-                        refractionHeight = if (hasMenuRefraction) lensHeight.toDp() else Dp.Unspecified,
-                        refractionAmount = if (hasMenuRefraction) (-lensAmount).toDp() else Dp.Unspecified,
                         additionalOptics = true,
                         navigationMaterial = true,
-                        shadowLiftProgress = if (sourceHasGlassBackground && !sourceUsesShadowLift) frame.contentProgress else 1f,
-                        innerShadowProgress = if (sourceHasGlassBackground && !sourceUsesInnerShadows) frame.contentProgress else 1f,
+                        shadowLiftProgress = if (sourceHasGlassBackground && !sourceUsesShadowLift) progress else 1f,
+                        innerShadowProgress = if (sourceHasGlassBackground && !sourceUsesInnerShadows) progress else 1f,
                         sourceFilterMaterial = sourceMaterial,
-                        sourceFilterProgress = frame.contentProgress.takeIf { sourceHasGlassBackground },
+                        sourceFilterProgress = progress.takeIf { sourceHasGlassBackground },
                         sourceNativeMaterial = knownSourceMaterial.takeIf { sourceHasGlassBackground },
                         pressHighlight = GlassPressHighlight(
                             highlight.pressProgress,
@@ -407,18 +439,18 @@ fun LiquidMenuMorphSurface(
                         pressTint = highlight.materialTint,
                         pressClear = highlight.materialClear,
                         pressIsDark = context.isDark,
-                        dropShadowAlpha = directDropShadowAlpha ?: if (sourceHasGlassBackground) frame.contentProgress
-                            else if (frame.contentProgress < 1f) 0f else 1f,
+                        dropShadowAlpha = directDropShadowAlpha ?: if (sourceHasGlassBackground) progress
+                            else if (progress < 1f) 0f else 1f,
                         materialEffect = retainedMaterialEffect,
                         materialPaint = if (retainedMaterialEffect != null) null else if (sourceHasGlassBackground) {
                             {
                                 // Weight each original fill on the same sampled backing so
                                 // non-SrcOver blend modes retain their native destination.
-                                val sourceAlpha = 1f - frame.contentProgress
+                                val sourceAlpha = 1f - progress
                                 if (sourceAlpha > 0f) {
                                     if (sourceMaterialPaint != null) sourceMaterialPaint(sourceAlpha)
                                     else if (appearance.usesBackdrop) {
-                                        renderer.paintMaterial(this, context.isDark, sourceMaterial, sourceAlpha)
+                                        surfaceRenderer.paintMaterial(this, context.isDark, sourceMaterial, sourceAlpha)
                                     } else {
                                         drawRect(
                                             colors.container.copy(alpha = if (appearance.reduceTransparency) 1f
@@ -427,14 +459,14 @@ fun LiquidMenuMorphSurface(
                                         )
                                     }
                                 }
-                                if (frame.contentProgress > 0f) {
+                                if (progress > 0f) {
                                     if (appearance.usesBackdrop) {
-                                        renderer.paintMaterial(this, context.isDark, NavigationGlassMaterial.RegularMedium, frame.contentProgress)
+                                        surfaceRenderer.paintMaterial(this, context.isDark, NavigationGlassMaterial.RegularMedium, progress)
                                     } else {
                                         drawRect(
                                             colors.container.copy(alpha = if (appearance.reduceTransparency) 1f
                                             else (colors.container.alpha * 1.25f).coerceIn(0f, 1f)),
-                                            alpha = frame.contentProgress,
+                                            alpha = progress,
                                         )
                                     }
                                 }
@@ -446,7 +478,13 @@ fun LiquidMenuMorphSurface(
                         anchorBackdrop = anchorBackdrop,
                     )
                 }
-                if (!sourceHasGlassBackground && frame.contentProgress < 1f &&
+                if (departing != null && sourceGeometry != null) {
+                    val groups = motion.prominentMaterials(sourceGeometry)
+                    mixSurfaces(bounds.inflate(sampleGuard), groups.receiving.opacity,
+                        { drawMaterial(groups.departing, departing) },
+                        { drawMaterial(groups.receiving) },
+                    )
+                } else if (!sourceHasGlassBackground && frame.contentProgress < 1f &&
                     highlight.glowProgress <= 0f &&
                     renderer.canCompleteDirectlyWithAlpha(
                         context.isDark, drawContext.canvas.nativeCanvas.isHardwareAccelerated,
@@ -502,7 +540,7 @@ fun LiquidMenuMorphSurface(
                 // squeeze its corners and make the initial capsule rectangular.
                 clipPath(path) {
                     if (!isRuntimeShaderSupported() || portal == null ||
-                        (lensHeight <= 0.01f && portalBlur <= 0.01f)) {
+                        (!displacing && portalBlur <= 0.01f)) {
                         this@drawWithContent.drawContent()
                     } else {
                         // AnimationKit filters the shared portal container: Gaussian first,
@@ -565,15 +603,14 @@ fun LiquidMenuMorphSurface(
             })
         }
         Column(
-            Modifier.fillMaxSize().graphicsLayer {
+            Modifier.fillMaxSize().drawWithContent {
+                if (motion.frame.contentProgress > 0f) {
+                    drawForeground(motion.menuForeground(size), menuClip, screenOrigin, foregroundPaint) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
+            }.graphicsLayer {
                 val frame = motion.frame
-                val content = frame.contentBounds(size, motion.menuViewport)
-                this.transformOrigin = TransformOrigin(0f, 0f)
-                val scale = content.width / size.width.coerceAtLeast(1f)
-                scaleX = scale
-                scaleY = scale
-                translationX = content.left - screenOrigin.x
-                translationY = content.top - screenOrigin.y
                 alpha = frame.contentProgress
                 val blur = frame.contentBlur
                 clip = blur > 0.01f
@@ -587,12 +624,57 @@ fun LiquidMenuMorphSurface(
     }
 }
 
-/** The list is top-centered in the moving viewport before the common portal zoom. */
-internal fun LiquidMenuMorphFrame.contentBounds(menu: Size, viewport: Rect = bounds): Rect {
-    val width = viewport.width * contentZoom
-    val height = width * menu.height / menu.width.coerceAtLeast(1f)
-    val origin = viewport.center - Offset(width, viewport.height * contentZoom) * .5f
-    return Rect(origin, Size(width, height))
+/** Each portal clips the unwarped contents, even if the two glass shapes already overlap. */
+private inline fun DrawScope.drawForeground(
+    foreground: LiquidMenuForeground,
+    path: Path,
+    screenOrigin: Offset,
+    paint: Paint,
+    draw: DrawScope.() -> Unit,
+) {
+    val old = foreground.previous
+    if (old == null) {
+        drawPortal(foreground, path, screenOrigin, paint, 1f, draw)
+    } else {
+        val opacity = old.opacity + foreground.opacity
+        drawPortal(old, path, screenOrigin, paint, old.opacity / opacity, draw)
+        drawPortal(foreground, path, screenOrigin, paint, foreground.opacity / opacity, draw)
+    }
+}
+
+private inline fun DrawScope.drawPortal(
+    foreground: LiquidMenuForeground,
+    path: Path,
+    screenOrigin: Offset,
+    paint: Paint,
+    fraction: Float,
+    draw: DrawScope.() -> Unit,
+) {
+    val bounds = foreground.viewport.translate(-screenOrigin)
+    if (bounds.isEmpty || fraction <= 0f) return
+    path.rewind()
+    if (foreground.continuous) {
+        val shape = ContinuousRoundedRectangle(foreground.radius.toDp())
+        path.addOutline(shape.createOutline(bounds.size, layoutDirection, this))
+        path.translate(bounds.topLeft)
+    } else {
+        path.addRoundRect(RoundRect(bounds, CornerRadius(foreground.radius)))
+    }
+    val canvas = drawContext.canvas
+    if (fraction < 1f) {
+        paint.alpha = fraction
+        canvas.saveLayer(bounds, paint)
+    }
+    try {
+        clipPath(path) {
+            withTransform({
+                translate(bounds.left, bounds.top)
+                scale(foreground.scale, foreground.scale, Offset.Zero)
+            }, draw)
+        }
+    } finally {
+        if (fraction < 1f) canvas.restore()
+    }
 }
 
 /** Plain and glass previews both participate in the field. Material opacity is independent. */
@@ -626,6 +708,12 @@ private fun isOutgoingBuried(
     val halfDiagonal = kotlin.math.hypot(outgoing.width * 0.5f, outgoing.height * 0.5f)
     val safetyMargin = halfDiagonal * field.cornerAspect + maxOf(smoothing * 4f, 4f)
     return centerDistance <= -safetyMargin
+}
+
+private class DepartingMenuMaterial(val renderer: GlassMorphRenderer) {
+    val workspace = LiquidMenuContourWorkspace()
+    val path = Path()
+    val field = LiquidMenuFieldTexture()
 }
 
 /** Draw-local recordings must not invalidate composition when their capture bands grow. */
