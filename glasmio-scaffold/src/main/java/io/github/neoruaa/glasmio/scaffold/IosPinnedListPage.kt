@@ -4,10 +4,11 @@ import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.ui.*
 
-import android.graphics.RenderEffect as AndroidRenderEffect
-import android.graphics.Shader
-import android.os.Build
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.ScrollableState
@@ -36,6 +37,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -48,26 +50,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 
-/**
- * A collapsed large title is a state, not a scroll position. Past the enter breakpoint the header
- * plays one spring to its collapsed state instead of tracking the finger; it only expands again
- * below the exit breakpoint, so a scroll resting near the boundary cannot retrigger the motion.
- */
+/** Automatic title switching follows the measured first item. Explicit breakpoints remain supported. */
 object GlasmioHeaderCollapseDefaults {
-    /** Scroll offset at which the large title starts collapsing. */
-    val EnterBreakpoint: Dp = 56.dp
-
-    /** Scroll offset the header must return above before expanding again. */
-    val ExitBreakpoint: Dp = 24.dp
+    val EnterBreakpoint: Dp = Dp.Unspecified
+    val ExitBreakpoint: Dp = Dp.Unspecified
+    val Crossfade: AnimationSpec<Float> = tween(200, easing = CubicBezierEasing(.42f, 0f, .58f, 1f))
 
     /**
      * SwiftUI `Spring(duration: 0.416, bounce: 0.25)` expressed as a Compose spring:
@@ -76,10 +71,110 @@ object GlasmioHeaderCollapseDefaults {
     val Spring: AnimationSpec<Float> = spring(dampingRatio = .75f, stiffness = 228.125f)
 }
 
-/**
- * Breakpoint state machine for the collapsing large title. Pure so the hysteresis is testable
- * without a Compose runtime: collapsing needs a deeper scroll than expanding does.
- */
+/** Large replaces the scrolling title. OnScroll and Fixed have no large insert. */
+enum class GlasmioTitleMode {
+    Large, OnScroll, Fixed;
+
+    internal fun inlineVisible(edge: Boolean) = this == Fixed || edge
+}
+
+internal fun headerReached(index: Int, offset: Int, height: Int, raisedPx: Float) =
+    index > 0 || (height > 0 && offset + raisedPx >= height)
+
+internal fun titleSpring(velocityDp: Float, showing: Boolean = true): SpringSpec<Float> {
+    val speed = (kotlin.math.abs(velocityDp) / 2000f).coerceAtMost(1f)
+    val duration = (if (showing) .7f else .45f) * (1f - .5f * speed)
+    val frequency = (2 * kotlin.math.PI / duration).toFloat()
+    return spring(dampingRatio = 1f - .4f * speed, stiffness = frequency * frequency)
+}
+
+/** Pass this provider directly to the page body so rebound participates in the same measurement. */
+class GlasmioTitleTransitionState internal constructor(
+    val title: State<Float>,
+    private val edge: State<Float>,
+    internal val overscroll: GlasmioHeaderOverscroll,
+) : () -> Float {
+    override fun invoke() = edge.value
+}
+
+@Composable
+fun rememberGlasmioTitleTransitionState(
+    state: ScrollableState,
+    mode: GlasmioTitleMode = GlasmioTitleMode.Large,
+    clearance: Dp = 0.dp,
+    enterBreakpoint: Dp = Dp.Unspecified,
+    exitBreakpoint: Dp = Dp.Unspecified,
+    animationSpec: AnimationSpec<Float>? = null,
+): GlasmioTitleTransitionState = key(state) {
+    require(state is LazyListState || state is LazyGridState) { "A lazy list or grid must own the header" }
+    val density = LocalDensity.current
+    val gap = with(density) { clearance.toPx().coerceAtLeast(0f) }
+    val bounce = remember { GlasmioHeaderOverscroll() }
+    fun index() = if (state is LazyListState) state.firstVisibleItemIndex else (state as LazyGridState).firstVisibleItemIndex
+    fun offset() = if (state is LazyListState) state.firstVisibleItemScrollOffset else (state as LazyGridState).firstVisibleItemScrollOffset
+    fun height() = if (state is LazyListState) state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.size
+        else (state as LazyGridState).layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.size?.height
+    val explicit = mode == GlasmioTitleMode.Large && (enterBreakpoint.isSpecified || exitBreakpoint.isSpecified)
+    val reached by remember(gap, mode) {
+        derivedStateOf {
+            if (mode == GlasmioTitleMode.Large) headerReached(index(), offset(), height() ?: 0, bounce.raisedPx - gap)
+            else headerScrolled(index(), offset(), gap - bounce.raisedPx)
+        }
+    }
+    val target = if (explicit) {
+        val enter = if (enterBreakpoint.isSpecified) enterBreakpoint else exitBreakpoint
+        val exit = if (exitBreakpoint.isSpecified) exitBreakpoint else enter
+        val enterPx = with(density) { enter.toPx().coerceAtLeast(1f) }
+        val exitPx = with(density) { exit.toPx() }.coerceIn(0f, enterPx)
+        var collapsed by remember(enterPx, exitPx) {
+            mutableStateOf(nextCollapsed(false, index(), offset() + bounce.raisedPx.toInt(), enterPx, exitPx))
+        }
+        LaunchedEffect(enterPx, exitPx) {
+            snapshotFlow { index() to (offset() + bounce.raisedPx.toInt()) }.collect { (i, y) ->
+                collapsed = nextCollapsed(collapsed, i, y, enterPx, exitPx)
+            }
+        }
+        collapsed
+    } else reached
+    val edge = key(mode) { rememberGlasmioHeaderReveal(target) }
+    val inline = if (mode.inlineVisible(target)) 1f else 0f
+    val title = if (mode != GlasmioTitleMode.Large) {
+        key(mode) { animateFloatAsState(inline, animationSpec ?: GlasmioHeaderCollapseDefaults.Crossfade, label = "GlasmioInlineTitle") }
+    } else {
+        // Only sample near the first insert. Freeze the spring parameters at the crossing.
+        val speed = remember(density) { TitleVelocity() }
+        LaunchedEffect(speed) {
+            snapshotFlow { if (index() == 0) offset() + bounce.raisedPx else null }.collect { y ->
+                if (y != null) speed.record(y / density.density, System.nanoTime())
+            }
+        }
+        val bouncing by remember { derivedStateOf { bounce.visible } }
+        val spec = remember(target, animationSpec, speed, explicit) {
+            if (!explicit && !state.isScrollInProgress && !bouncing && !speed.rebounding) snap<Float>()
+            else animationSpec ?: titleSpring(speed.current(System.nanoTime()), showing = target)
+        }
+        SideEffect { speed.rebounding = bouncing }
+        animateFloatAsState(inline, spec, label = "GlasmioLargeTitle")
+    }
+    remember(title, edge) { GlasmioTitleTransitionState(title, edge, bounce) }
+}
+
+private class TitleVelocity {
+    private var last = 0L
+    private var position = 0f
+    private var velocity = 0f
+    var rebounding = false
+
+    fun record(y: Float, now: Long) {
+        val elapsed = now - last
+        velocity = if (elapsed in 1..100_000_000L) (y - position) * 1e9f / elapsed else 0f
+        last = now
+        position = y
+    }
+
+    fun current(now: Long) = if (now - last <= 100_000_000L) velocity else 0f
+}
+
 internal fun nextCollapsed(
     collapsed: Boolean,
     firstVisibleItemIndex: Int,
@@ -92,61 +187,59 @@ internal fun nextCollapsed(
     else -> firstVisibleItemScrollOffset >= enterBreakpoint
 }
 
-/**
- * Scroll-linked edge progress for the top bar material. Unlike the title collapse this stays
- * continuous, so the blur fades in with the finger instead of pulsing on a breakpoint.
- */
+/** Reveal the header when content crosses its resting clearance [distance]. */
 @Composable
 fun rememberGlasmioHeaderScrollEdge(
     state: LazyListState,
-    distance: Dp = GlasmioHeaderCollapseDefaults.EnterBreakpoint,
+    distance: Dp = 0.dp,
 ): Float = rememberGlasmioHeaderScrollEdgeState(state, distance).value
 
 /** Read scroll-edge progress in draw/graphicsLayer scope to keep the list out of recomposition. */
 @Composable
 fun rememberGlasmioHeaderScrollEdgeState(
     state: LazyListState,
-    distance: Dp = GlasmioHeaderCollapseDefaults.EnterBreakpoint,
+    distance: Dp = 0.dp,
 ): State<Float> {
-    val distancePx = with(LocalDensity.current) { distance.toPx().coerceAtLeast(1f) }
-    return remember(state, distancePx) {
-        derivedStateOf { scrollEdge(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, distancePx) }
+    val distancePx = with(LocalDensity.current) { distance.toPx().coerceAtLeast(0f) }
+    val visible by remember(state, distancePx) {
+        derivedStateOf { headerScrolled(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, distancePx) }
     }
+    return key(state) { rememberGlasmioHeaderReveal(visible) }
 }
 
 /** Grid counterpart of [rememberGlasmioHeaderScrollEdge]. */
 @Composable
 fun rememberGlasmioHeaderScrollEdge(
     state: LazyGridState,
-    distance: Dp = GlasmioHeaderCollapseDefaults.EnterBreakpoint,
+    distance: Dp = 0.dp,
 ): Float = rememberGlasmioHeaderScrollEdgeState(state, distance).value
 
 /** Grid counterpart of [rememberGlasmioHeaderScrollEdgeState]. */
 @Composable
 fun rememberGlasmioHeaderScrollEdgeState(
     state: LazyGridState,
-    distance: Dp = GlasmioHeaderCollapseDefaults.EnterBreakpoint,
+    distance: Dp = 0.dp,
 ): State<Float> {
-    val distancePx = with(LocalDensity.current) { distance.toPx().coerceAtLeast(1f) }
-    return remember(state, distancePx) {
-        derivedStateOf { scrollEdge(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, distancePx) }
+    val distancePx = with(LocalDensity.current) { distance.toPx().coerceAtLeast(0f) }
+    val visible by remember(state, distancePx) {
+        derivedStateOf { headerScrolled(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, distancePx) }
     }
+    return key(state) { rememberGlasmioHeaderReveal(visible) }
 }
 
-internal fun scrollEdge(firstVisibleItemIndex: Int, firstVisibleItemScrollOffset: Int, distancePx: Float): Float =
-    if (firstVisibleItemIndex > 0) 1f
-    else (firstVisibleItemScrollOffset / distancePx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+internal fun headerScrolled(index: Int, offset: Int, thresholdPx: Float): Boolean =
+    index > 0 || offset > thresholdPx
 
 /**
- * Collapse progress driven by breakpoints instead of the scroll position. The returned value only
- * animates between 0 and 1; consumers keep their existing visual mapping unchanged.
+ * Switch when the measured large-title insert has scrolled out.
+ * A caller can override the automatic layout with explicit scroll breakpoints.
  */
 @Composable
 fun rememberGlasmioHeaderCollapse(
     state: LazyListState,
     enterBreakpoint: Dp = GlasmioHeaderCollapseDefaults.EnterBreakpoint,
     exitBreakpoint: Dp = GlasmioHeaderCollapseDefaults.ExitBreakpoint,
-    animationSpec: AnimationSpec<Float> = GlasmioHeaderCollapseDefaults.Spring,
+    animationSpec: AnimationSpec<Float>? = null,
 ): Float = rememberGlasmioHeaderCollapseState(state, enterBreakpoint, exitBreakpoint, animationSpec).value
 
 /** Read the animated progress in the title or its graphics layer to keep the list independent. */
@@ -155,15 +248,10 @@ fun rememberGlasmioHeaderCollapseState(
     state: LazyListState,
     enterBreakpoint: Dp = GlasmioHeaderCollapseDefaults.EnterBreakpoint,
     exitBreakpoint: Dp = GlasmioHeaderCollapseDefaults.ExitBreakpoint,
-    animationSpec: AnimationSpec<Float> = GlasmioHeaderCollapseDefaults.Spring,
-): State<Float> = rememberBreakpointCollapse(
-    stateKey = state,
-    firstVisibleItemIndex = { state.firstVisibleItemIndex },
-    firstVisibleItemScrollOffset = { state.firstVisibleItemScrollOffset },
-    enterBreakpoint = enterBreakpoint,
-    exitBreakpoint = exitBreakpoint,
-    animationSpec = animationSpec,
-)
+    animationSpec: AnimationSpec<Float>? = null,
+): State<Float> = rememberGlasmioTitleTransitionState(
+    state, enterBreakpoint = enterBreakpoint, exitBreakpoint = exitBreakpoint, animationSpec = animationSpec,
+).title
 
 /** Grid counterpart of [rememberGlasmioHeaderCollapse]. */
 @Composable
@@ -171,46 +259,10 @@ fun rememberGlasmioHeaderCollapse(
     state: LazyGridState,
     enterBreakpoint: Dp = GlasmioHeaderCollapseDefaults.EnterBreakpoint,
     exitBreakpoint: Dp = GlasmioHeaderCollapseDefaults.ExitBreakpoint,
-    animationSpec: AnimationSpec<Float> = GlasmioHeaderCollapseDefaults.Spring,
-): Float = rememberBreakpointCollapse(
-    stateKey = state,
-    firstVisibleItemIndex = { state.firstVisibleItemIndex },
-    firstVisibleItemScrollOffset = { state.firstVisibleItemScrollOffset },
-    enterBreakpoint = enterBreakpoint,
-    exitBreakpoint = exitBreakpoint,
-    animationSpec = animationSpec,
-).value
-
-@Composable
-private fun rememberBreakpointCollapse(
-    stateKey: Any,
-    firstVisibleItemIndex: () -> Int,
-    firstVisibleItemScrollOffset: () -> Int,
-    enterBreakpoint: Dp,
-    exitBreakpoint: Dp,
-    animationSpec: AnimationSpec<Float>,
-): State<Float> {
-    val density = LocalDensity.current
-    val enterPx = with(density) { enterBreakpoint.toPx().coerceAtLeast(1f) }
-    // A wider exit threshold would make the state flip back and forth around one offset.
-    val exitPx = with(density) { exitBreakpoint.toPx() }.coerceIn(0f, enterPx)
-    var collapsed by remember(stateKey, enterPx, exitPx) {
-        mutableStateOf(nextCollapsed(false, firstVisibleItemIndex(), firstVisibleItemScrollOffset(), enterPx, exitPx))
-    }
-    LaunchedEffect(stateKey, enterPx, exitPx) {
-        snapshotFlow {
-            // Every item past the first is collapsed, regardless of its scroll offset.
-            if (firstVisibleItemIndex() > 0) null else firstVisibleItemScrollOffset()
-        }.collect { firstItemOffset ->
-            collapsed = firstItemOffset == null || nextCollapsed(collapsed, 0, firstItemOffset, enterPx, exitPx)
-        }
-    }
-    return animateFloatAsState(
-        targetValue = if (collapsed) 1f else 0f,
-        animationSpec = animationSpec,
-        label = "GlasmioHeaderCollapse",
-    )
-}
+    animationSpec: AnimationSpec<Float>? = null,
+): Float = rememberGlasmioTitleTransitionState(
+    state, enterBreakpoint = enterBreakpoint, exitBreakpoint = exitBreakpoint, animationSpec = animationSpec,
+).title.value
 
 /**
  * Grid collapse progress. This keeps the historical name but now plays a breakpoint animation
@@ -244,7 +296,7 @@ fun GlasmioPinnedListPage(
     showsLargeTitle: Boolean = true,
     collapseEnterBreakpoint: Dp = GlasmioHeaderCollapseDefaults.EnterBreakpoint,
     collapseExitBreakpoint: Dp = GlasmioHeaderCollapseDefaults.ExitBreakpoint,
-    collapseAnimationSpec: AnimationSpec<Float> = GlasmioHeaderCollapseDefaults.Spring,
+    collapseAnimationSpec: AnimationSpec<Float>? = null,
     largeTitleHorizontalPadding: Dp = 4.dp,
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(10.dp),
     onNavigateBack: (() -> Unit)? = null,
@@ -255,6 +307,7 @@ fun GlasmioPinnedListPage(
     backgroundColor: Color? = null,
     backgroundBrush: Brush? = null,
     bottomPaddingValues: PaddingValues? = null,
+    showTitleAtScrollEdge: Boolean = true,
     content: LazyListScope.() -> Unit,
 ) = GlasmioPinnedListPage(
     title = title,
@@ -264,6 +317,7 @@ fun GlasmioPinnedListPage(
     subtitle = subtitle,
     listState = listState,
     showsLargeTitle = showsLargeTitle,
+    showTitleAtScrollEdge = showTitleAtScrollEdge,
     collapseEnterBreakpoint = collapseEnterBreakpoint,
     collapseExitBreakpoint = collapseExitBreakpoint,
     collapseAnimationSpec = collapseAnimationSpec,
@@ -293,7 +347,7 @@ fun GlasmioPinnedListPage(
     showsLargeTitle: Boolean = true,
     collapseEnterBreakpoint: Dp = GlasmioHeaderCollapseDefaults.EnterBreakpoint,
     collapseExitBreakpoint: Dp = GlasmioHeaderCollapseDefaults.ExitBreakpoint,
-    collapseAnimationSpec: AnimationSpec<Float> = GlasmioHeaderCollapseDefaults.Spring,
+    collapseAnimationSpec: AnimationSpec<Float>? = null,
     largeTitleHorizontalPadding: Dp = 4.dp,
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(10.dp),
     onNavigateBack: (() -> Unit)? = null,
@@ -305,20 +359,19 @@ fun GlasmioPinnedListPage(
     backgroundBrush: Brush? = null,
     bottomPaddingValues: PaddingValues? = null,
     showScrollBar: Boolean,
+    showTitleAtScrollEdge: Boolean = true,
     content: LazyListScope.() -> Unit,
 ) {
-    // The title collapses on a breakpoint, while the material keeps fading with the scroll offset.
-    val animatedCollapseState = rememberGlasmioHeaderCollapseState(
-        state = listState,
-        enterBreakpoint = collapseEnterBreakpoint,
-        exitBreakpoint = collapseExitBreakpoint,
-        animationSpec = collapseAnimationSpec,
-    )
-    val collapseProvider = remember(showsLargeTitle, animatedCollapseState) {
-        if (showsLargeTitle) ({ animatedCollapseState.value }) else ({ 1f })
+    val mode = when {
+        showsLargeTitle -> GlasmioTitleMode.Large
+        showTitleAtScrollEdge -> GlasmioTitleMode.Fixed
+        else -> GlasmioTitleMode.OnScroll
     }
-    val scrollEdgeState = rememberGlasmioHeaderScrollEdgeState(listState, collapseEnterBreakpoint)
-    val scrollEdgeProvider = remember(scrollEdgeState) { { scrollEdgeState.value } }
+    val motion = rememberGlasmioTitleTransitionState(
+        listState, mode, if (showsLargeTitle) 0.dp else 10.dp,
+        collapseEnterBreakpoint, collapseExitBreakpoint, collapseAnimationSpec,
+    )
+    val animatedCollapseState = motion.title
     GlasmioPinnedPage(
         title = title,
         scrollBarState = listState,
@@ -331,8 +384,8 @@ fun GlasmioPinnedListPage(
         actions = actions,
         actionsStyle = actionsStyle,
         actionsSeparationProgress = actionsSeparationProgress,
-        collapseProgressProvider = collapseProvider,
-        topBarBlurProgressProvider = scrollEdgeProvider,
+        collapseProgressProvider = { animatedCollapseState.value },
+        topBarBlurProgressProvider = motion,
         backgroundColor = backgroundColor,
         backgroundBrush = backgroundBrush,
         showScrollBar = showScrollBar,
@@ -358,21 +411,7 @@ fun GlasmioPinnedListPage(
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .graphicsLayer {
-                                    val collapse = animatedCollapseState.value.coerceIn(0f, 1f)
-                                    alpha = 1f - collapse
-                                    val scale = 1f - 0.04f * collapse
-                                    scaleX = scale
-                                    scaleY = scale
-                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                        val blurPx = 6.dp.toPx() * collapse
-                                        clip = blurPx >= 0.5f
-                                        renderEffect = if (blurPx >= 0.5f) {
-                                            createAnimatedBlurComposeRenderEffect(blurPx, Shader.TileMode.CLAMP, size)
-                                        } else null
-                                    }
-                                }
+                                .glasmioTitleTransition(large = true) { animatedCollapseState.value }
                                 .offset(y = (-10).dp)
                                 .padding(horizontal = largeTitleHorizontalPadding, vertical = 6.dp),
                         ) {

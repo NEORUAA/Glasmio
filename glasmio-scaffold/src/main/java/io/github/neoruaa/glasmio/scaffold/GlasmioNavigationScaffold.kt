@@ -323,7 +323,7 @@ fun GlasmioPageTitle(entryKey: Any, modifier: Modifier = Modifier) {
             Column(
                 Modifier.align(if (startsAtLeading) Alignment.CenterStart else Alignment.Center)
                     .fillMaxWidth()
-                    .graphicsLayer { alpha = (spec.scrollState?.collapseProgress?.invoke() ?: 1f).coerceIn(0f, 1f) },
+                    .glasmioTitleTransition(large = false) { spec.scrollState?.collapseProgress?.invoke() ?: 1f },
                 horizontalAlignment = if (startsAtLeading) Alignment.Start else Alignment.CenterHorizontally,
             ) {
                 GlasmioToolbarTitle(
@@ -562,8 +562,8 @@ private fun GlasmioTopNavigationSlot(
 
 /**
  * Page-owned body and scroll-edge blur. Horizontal page safe-area insets apply only to the foreground.
- * The untouched background and faded foreground feed [backdrop]; the complete blur profile is
- * overlaid afterward so it follows this page's transitions without restoring unfaded content.
+ * The background and foreground feed [backdrop] before the selected top-bar effect is overlaid.
+ * Only progressive blur fades the recorded foreground.
  * Descendant glass controls keep their existing backdrop provider.
  */
 @Composable
@@ -664,13 +664,19 @@ fun GlasmioPageBody(
     val appearance = LocalGlassAppearance.current
     val headerTop = WindowInsets.glasmioPageHeaderInsets.asPaddingValues().calculateTopPadding()
     val headerHeight = headerTop + 62.dp
-    val blurActive by remember(topBarBlurProgress) {
-        derivedStateOf { topBarBlurProgress() > 0f }
+    val fadeContent = LocalGlasmioTopBarEffect.current == GlasmioTopBarEffect.ProgressiveBlur
+    val motion = topBarBlurProgress as? GlasmioTitleTransitionState
+    val overscroll = motion?.overscroll ?: remember { GlasmioHeaderOverscroll() }
+    val edgeProgress: () -> Float = motion ?: run {
+        val bounceReveal = rememberGlasmioHeaderReveal(overscroll.visible)
+        val suppliedProgress = rememberUpdatedState(topBarBlurProgress)
+        remember(bounceReveal) { { maxOf(suppliedProgress.value(), bounceReveal.value) } }
     }
+    val blurActive by remember(edgeProgress) { derivedStateOf { edgeProgress() > 0f } }
     val pageBackdrop = backdrop ?: rememberLayerBackdrop()
     // Only the page-owned capture is private to the scroll-edge blur; cap its height to the blur band + support.
     val captureEnabled = backdrop != null || (appearance.usesBackdrop && blurActive)
-    val maxCaptureHeight = if (backdrop == null) headerHeight + 34.dp + 32.dp else Dp.Unspecified
+    val maxCaptureHeight = if (backdrop == null) headerHeight + GlasmioProgressiveBlurExtension + 32.dp else Dp.Unspecified
     val solidFadeBackground = if (backgroundBrush == null && background == null && backgroundColor.alpha == 1f) {
         backgroundColor
     } else androidx.compose.ui.graphics.Color.Unspecified
@@ -685,26 +691,30 @@ fun GlasmioPageBody(
                     .then(if (backgroundBrush != null) Modifier.background(backgroundBrush) else Modifier.background(backgroundColor)),
             ) { background?.invoke(this) }
             Box(
-                Modifier.fillMaxSize()
-                    .scrollEdgeContentFade(topBarBlurProgress, headerHeight, headerTop = headerTop, solidBackgroundColor = solidFadeBackground),
+                Modifier.fillMaxSize().then(if (fadeContent) {
+                    Modifier.scrollEdgeContentFade(edgeProgress, headerHeight, headerTop, solidFadeBackground)
+                } else Modifier),
             ) {
-                GlasmioOverscrollHost {
-                    Box(Modifier.fillMaxSize()
-                        .windowInsetsPadding(glasmioPageHorizontalInsets(includeSidebar = true))) {
-                        CompositionLocalProvider(LocalPageScrollBarState provides (scrollBarState ?: enclosingScrollBar)) {
-                            content(contentPadding)
+                CompositionLocalProvider(LocalGlasmioHeaderOverscroll provides overscroll) {
+                    GlasmioOverscrollHost {
+                        Box(Modifier.fillMaxSize()
+                            .windowInsetsPadding(glasmioPageHorizontalInsets(includeSidebar = true))) {
+                            CompositionLocalProvider(LocalPageScrollBarState provides (scrollBarState ?: enclosingScrollBar)) {
+                                content(contentPadding)
+                            }
                         }
                     }
                 }
             }
         }
-        Box(
-            Modifier.fillMaxWidth().glasmioAdaptiveContent().height(headerHeight + if (appearance.usesBackdrop) 34.dp else 0.dp)
-                .then(if (appearance.usesBackdrop) {
-                    Modifier.progressiveBlurBackdrop(pageBackdrop, active = blurActive, alpha = topBarBlurProgress)
-                } else {
-                    Modifier.graphicsLayer { alpha = topBarBlurProgress().coerceIn(0f, 1f) }.background(backgroundColor.copy(alpha = 1f))
-                }),
+        GlasmioTopBarBackground(
+            backdrop = pageBackdrop,
+            modifier = Modifier.fillMaxWidth().glasmioAdaptiveContent(),
+            active = blurActive,
+            progress = edgeProgress,
+            headerHeight = headerHeight,
+            headerTop = headerTop,
+            backgroundColor = backgroundColor,
         )
         if (showScrollBar && scrollBarState != null && scrollBarState !== enclosingScrollBar) {
             PageScrollBar(scrollBarState, contentPadding, reverseScrolling)

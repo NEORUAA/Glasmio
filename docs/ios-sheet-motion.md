@@ -565,9 +565,8 @@ input. A real drag cancellation returns to its origin detent. Both sheet corners
 and grabber use continuous curves; bottom radii adapt to Android's reported
 hardware corner radius using the native concentric rule.
 
-The optional `topBar` slot adopts Glasmio's navigation-header treatment: a separate
-body-only backdrop feeds the shared untinted 10dp progressive blur, extending 34dp below
-the measured header. The handle and toolbar are overlaid after recording, avoiding
+The optional `topBar` slot shares the [page header effect](components.md#top-bar-effects).
+With progressive blur enabled, a body-only backdrop feeds the untinted 10 dp progressive blur. The handle and toolbar are overlaid after recording, avoiding
 feedback. A foreground-only mask retains alpha 1 at the Reduce Transparency header
 block's bottom and alpha 0.25 at the toolbar's top, below the grabber. Alpha rises
 linearly within that toolbar region. The blur still extends
@@ -577,9 +576,12 @@ the already-faded content, with no extra spatial attenuation or dim/tint paint.
 Reduce Transparency uses an opaque canvas instead. The body extends to
 the sheet's bottom edge; `LocalGlasmioSheetContentPadding` supplies scroll-content
 and footer safe spacing without reserving a differently colored navigation strip.
-This chrome treatment is a Glasmio integration choice, not a recovered UIKit filter.
+By default (`GlasmioTopBarEffect.UIKit`), the film samples the original body without the foreground
+mask and stops at the measured header. The grabber occupies the top inset of the film.
 The header starts clear and uses the supplied `topBarBlurProgress` scroll-edge
-value to reveal its material, independently of compact/large-title state.
+value independently of compact/large-title state. The list helper uses the same 250 ms
+show and 350 ms hide transitions as a page. With the page overscroll factory, upward
+content rebound drives only the sheet header. Changing detents alone does not reveal it.
 
 The Android backdrop retains the shared Navigation blur, lens, outline and
 shadow stack, with sheet-specific paint and preserved source colors. It exports

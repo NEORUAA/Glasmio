@@ -19,7 +19,7 @@ Glasmio uses state-hoisted Compose APIs: pass a value and handle its change call
 | Messages | `GlasmioMessageBubble`, `MessageBubbleShape`, `MessageBubbleDefaults`, `GlasmioMessageContextMenu`, `GlasmioMessageReaction`, `GlasmioMessageReactionArtwork` |
 | Text editing | `GlasmioTextSelectionHost`, `GlasmioTextSelectionMenu`, `GlasmioTextSelectionLabels`, `GlasmioMagnifier`, `GlasmioLoupeMotion`, `GlasmioLoupeFlex`, `rememberGlasmioLoupeFollow`, `GlasmioLoupeFollowState` |
 | Lists | `GlasmioSectionIndex`, `GlasmioCard`, `GlasmioGroupedList`, `GlasmioListRow`, `GlasmioCardTitle`, `GlasmioSectionTitle`, `GlasmioGroupedTableFooter`, `GlasmioListValuePill`, `GlasmioListSwipeActions`, `GlasmioSwipeActionsConfiguration`, `GlasmioContextualAction`, `GlasmioContextualActionStyle`, `rememberGlasmioSwipeActionsState`, `GlasmioListSwipeAction`, `GlasmioSwipeActionStyle`, `GlasmioReorderableGroup` |
-| Toolbars | `GlasmioTopBar`, `GlasmioTopBarStyle`, `GlasmioToolbarActionGroup`, `GlasmioToolbarActionStyle`, `GlasmioBottomToolbar`, `GlasmioSheetTopToolbar`, `GlasmioSheetToolbarButton`, `GlasmioSheetButton` |
+| Toolbars | `GlasmioTopBarEffect`, `LocalGlasmioTopBarEffect`, `GlasmioTopBar`, `GlasmioTopBarStyle`, `GlasmioToolbarActionGroup`, `GlasmioToolbarActionStyle`, `GlasmioBottomToolbar`, `GlasmioSheetTopToolbar`, `GlasmioSheetToolbarButton`, `GlasmioSheetButton` |
 | Navigation | `GlasmioNavigationBar`, `GlasmioNavigationBarWithTrailingItem`, `GlasmioTabItem`, `GlasmioNavigationScrollState`, `rememberGlasmioNavigationScrollState`, `Modifier.glasmioNavigationScrollHint` |
 | Badges | `GlasmioBarButtonItemBadge`, `GlasmioBadge`, `GlasmioBadgedBox` |
 | Menus | `GlasmioMenu`, `GlasmioMenuItem`, `GlasmioContextMenu`, `GlasmioCascadingMenu`, `GlasmioCascadingMenuItem`, `GlasmioPopUpButton`, `rememberGlasmioMenuAnchorState`, `Modifier.glasmioMenuAnchor` |
@@ -415,7 +415,9 @@ Set `showScrollBar = false` on `GlasmioPinnedListPage` or on a `GlasmioPageBody`
 
 `GlasmioListPage` and `GlasmioPinnedListPage` advance the Android fling curve on the first frame after release. For a custom `LazyColumn` or `LazyVerticalGrid` inside `GlasmioPageBody`, `GlasmioPinnedPage` or `GlasmioOverscrollHost`, pass `flingBehavior = rememberGlasmioFlingBehavior()` inside the content lambda to use the same timing. Keep the existing `flingBehavior` on lists that snap to items.
 
-The large title collapses on a breakpoint rather than tracking the finger: it expands below `collapseExitBreakpoint` (24 dp by default) and collapses once the list passes `collapseEnterBreakpoint` (56 dp by default), playing one spring between the two states. The gap between the thresholds is hysteresis, so a scroll resting near the boundary cannot retrigger the motion. The top bar material stays continuous and still fades with the scroll offset.
+The default large title occupies the first list or grid item. When its measured height scrolls out, the background and inline title start together. The inline title rises from 15 dp below its resting position and clears 4 dp of blur. Faster scrolling shortens the spring response. Explicit collapse breakpoints remain available.
+
+With `showsLargeTitle = false`, the inline title stays visible by default. Set `showTitleAtScrollEdge = false` to reveal it only when content overlaps the bar. The background appears over 250 ms and disappears over 350 ms in all three modes. Upward rebound counts toward the same threshold.
 
 ```kotlin
 @Composable
@@ -460,7 +462,7 @@ Use `IosCardGroupSpacing` (20 dp) between card groups in page layouts. Keep a ca
 `rowClickable = true` to enable whole-row toggling and press feedback.
 Use `switchContentDescription` to label the switch for accessibility.
 
-For independently measured bars, use `GlasmioScaffold` and pass its `PaddingValues` to `GlasmioListPage(contentPadding = padding)`. The list applies and consumes that padding once. Use `GlasmioPinnedPage` with `rememberGlasmioHeaderCollapse(gridState)` when the body is a lazy grid rather than a list; `rememberGlasmioGridCollapseProgress` is the legacy name for the same breakpoint-driven value. `rememberGlasmioHeaderScrollEdge` returns the continuous progress for a top bar material that must not pulse with the collapse.
+For independently measured bars, use `GlasmioScaffold` and pass its `PaddingValues` to `GlasmioListPage(contentPadding = padding)`. The list applies and consumes that padding once. For a custom list or grid, use `val header = rememberGlasmioTitleTransitionState(state, GlasmioTitleMode.Large)`. Pass `topBarBlurProgressProvider = header` and `collapseProgressProvider = { header.title.value }` to `GlasmioPinnedPage`. Use `GlasmioTitleMode.OnScroll` or `GlasmioTitleMode.Fixed` for a compact bar without an insert.
 
 Wrap a vertically scrollable child in `GlasmioPullToRefreshBox`. Set `isRefreshing` to true in `onRefresh` when accepting a pull, then reset it when the work completes. The control reveals the bold `progress.indicator` glyph from the host symbol font and rotates it while the request is active. With a fixed toolbar, pass its top content inset as `indicatorPadding` and apply the page content padding to the scrollable child as usual.
 
@@ -563,6 +565,24 @@ iPhone 13 mini. The `probe` and `native` notes under
 `.local-research/ios/anchored-presentations/` record the geometry, motion, and
 material observations. The touch tooltip is specific to Glasmio.
 
+## Top bar effects
+
+`LocalGlasmioTopBarEffect` selects the background for page headers, sheet headers, and the top
+bar of `GlasmioScaffold(edgeBlur = true)`. It leaves title collapse, toolbar actions, body padding,
+and bottom bars unchanged. The sample saves this choice under **Settings → Appearance → TopAppBar Progressive Blur**.
+
+```kotlin
+CompositionLocalProvider(LocalGlasmioTopBarEffect provides GlasmioTopBarEffect.ProgressiveBlur) {
+    AppNavigation()
+}
+```
+
+The default `GlasmioTopBarEffect.UIKit` uses the floating navigation bar's
+thin film treatment. It samples unfaded content and ends at a one-pixel separator at the header
+boundary. It uses a height-dependent detail blur and a broader fill, with a uniform detail blur
+on Android 12. Both modes respect Reduce Transparency and use the same reveal timing. Explicit progress values still control the background directly.
+See the [implementation reference](toast-top-bar.md) for the native inputs and Android mapping.
+
 ## Alerts and sheets
 
 `GlasmioAlertButtonSpec` carries the action, role, and enabled state. Keep alerts and sheets in composition and drive their `visible` state so the window and its backdrop remain mounted through dismissal.
@@ -590,13 +610,13 @@ Sheet body and `windowOverlay` controls sample their local background. Cards and
 
 At the light glass detent, the sheet canvas uses `#E2E2E7` and cards use `#FFFFFF`, both at 55% opacity. At the expanded detent, the light canvas uses opaque `#F5F5F4` and cards use opaque white. In dark mode the content background uses `#1C1C1E` and expanded cards use `#272729`. The sheet body puts 20 dp between adjacent direct children that are cards or framed grouped lists. `GlasmioSheetCardGroups` and `GlasmioSheetCardList` provide the same spacing for stacks and scrollable lists inside the body. The sheet content padding controls the outer edges.
 
-Put `GlasmioSheetTopToolbar` in the modal's `topBar` slot for a pinned progressive-blur header.
+Put `GlasmioSheetTopToolbar` in the modal's `topBar` slot for a pinned header.
 Only the body is recorded into the header's backdrop, excluding the toolbar and grabber.
 `GlasmioSheetToolbarButton` and `GlasmioSheetButton` use the native navigation platter's
 interactive Regular glass material over that body-only source. Action groups retain their
 shared glass field while sheet content scrolls behind them.
-The header uses the same untinted 10dp progressive blur and foreground opacity mask as the page navigation header;
-Reduce Transparency replaces it with a solid canvas color. With this slot, content draws
+The header follows the same [top bar effect](#top-bar-effects) as a page.
+Reduce Transparency uses a solid canvas color. With this slot, content draws
 behind the handle, header and system navigation bar. Read `LocalGlasmioSheetContentPadding`:
 apply its top value to the list's **content padding**, and its bottom value inside the footer's
 background. Padding the whole list would prevent rows from scrolling beneath the header.
@@ -608,7 +628,7 @@ Header material starts clear by default. Supply the actual scroll edge through
 do not imply an already visible blur. The same scroll-edge default applies to page
 and shared navigation headers.
 
-Progressive blur and the title belong to each page. `GlasmioNavigationScaffold` keeps
+The scroll-edge effect and the title belong to each page. `GlasmioNavigationScaffold` keeps
 only the toolbar buttons shared; it does not draw a shared title or a combined blur over
 multiple navigation entries. Put `GlasmioPageTitle(entryKey)` after the page body inside
 each navigation entry's root Box, outside its content mask and blur recording. Use the
@@ -628,13 +648,13 @@ NavEntry(key = entryKey, contentKey = entryKey) {
 ```
 
 Pass the page's edge value to `GlasmioPageBody(topBarBlurProgress = edge)` inside each
-entry. The body records its own background and already-masked foreground, then overlays full progressive blur, so the blur
-follows that page during push, pop, tab changes and predictive Back. `GlasmioPinnedPage`
+entry. Each body records its own background and foreground. Its scroll-edge effect
+follows the page during push, pop, tab changes and predictive Back. `GlasmioPinnedPage`
 uses the same page-owned implementation; its standalone toolbar is already inside the page.
 Glass controls keep their existing independent
 backdrop source; the header's recording excludes its own foreground.
 
-Normal blur preserves the sampled colors and the full spatially variable radius profile.
+The optional progressive blur preserves the sampled colors and the full spatially variable radius profile.
 The foreground opacity mask retains alpha 1 at the Reduce Transparency header block's
 bottom. Its alpha 0.25 endpoint starts at the toolbar's top, below the status bar on a
 page or below the grabber in a sheet. It rises linearly between those endpoints and

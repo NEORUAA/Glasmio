@@ -94,6 +94,8 @@ import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import io.github.neoruaa.glasmio.glass.GlasmioMenuAnchorState
+import io.github.neoruaa.glasmio.glass.GlasmioTopBarEffect
+import io.github.neoruaa.glasmio.glass.LocalGlasmioTopBarEffect
 import io.github.neoruaa.glasmio.glass.GlassSurface
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
@@ -3527,10 +3529,41 @@ class ComponentBehaviorTest {
         rule.onNodeWithText("Retained sheet").assertDoesNotExist()
     }
 
+    @Test fun shortFittedSheetKeepsItsBoundsAcrossScrollEdgeChanges() {
+        lateinit var sheet: GlasmioSheetState
+        var effect by mutableStateOf(GlasmioTopBarEffect.ProgressiveBlur)
+        var progress by mutableFloatStateOf(0f)
+        rule.setContent {
+            GlasmioTheme {
+                CompositionLocalProvider(LocalGlasmioTopBarEffect provides effect) {
+                    sheet = rememberGlasmioSheetState()
+                    GlasmioBottomSheet(
+                        onDismissRequest = {},
+                        modifier = Modifier.testTag("short-sheet"),
+                        sheetState = sheet,
+                        fitContent = true,
+                        topBar = { Spacer(Modifier.fillMaxWidth().height(54.dp)) },
+                        topBarBlurProgress = progress,
+                    ) { Spacer(Modifier.height(20.dp)) }
+                }
+            }
+        }
+        awaitSheetDetent(sheet, GlasmioSheetValue.Large)
+        fun bounds() = rule.onNodeWithTag("short-sheet").fetchSemanticsNode().boundsInRoot
+        val original = bounds()
+        rule.runOnIdle { progress = 1f }
+        assertEquals(original, bounds())
+        rule.runOnIdle { effect = GlasmioTopBarEffect.UIKit }
+        assertEquals(original, bounds())
+        rule.runOnIdle { progress = 0f }
+        assertEquals(original, bounds())
+    }
+
     @Test fun sheetHeaderBlursUnderlappingContentAndKeepsNavigationAreaImmersive() {
         lateinit var sheet: GlasmioSheetState
         lateinit var list: androidx.compose.foundation.lazy.LazyListState
         lateinit var scope: CoroutineScope
+        var effect by mutableStateOf(GlasmioTopBarEffect.ProgressiveBlur)
         var reduceTransparency by mutableStateOf(false)
         var density = 1f
         var headerHeightPx = 0f
@@ -3539,7 +3572,7 @@ class ComponentBehaviorTest {
         var actionClicks = 0
         rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
         rule.runOnUiThread { rule.activity.enableEdgeToEdge() }
-        rule.setContent {
+        val screen: @Composable () -> Unit = {
             GlasmioTheme(appearance = GlassAppearance(reduceTransparency = reduceTransparency)) {
                 density = LocalDensity.current.density
                 GlasmioBackdropHost(
@@ -3591,6 +3624,7 @@ class ComponentBehaviorTest {
                 )
             }
         }
+        rule.setContent { CompositionLocalProvider(LocalGlasmioTopBarEffect provides effect, content = screen) }
         awaitSheetDetent(sheet, GlasmioSheetValue.Large)
         val restingHeader = rule.onNodeWithTag("sheet-chrome-header").fetchSemanticsNode().boundsInRoot
         val bounds = rule.onNodeWithTag("sheet-chrome").fetchSemanticsNode().boundsInRoot
@@ -3623,10 +3657,11 @@ class ComponentBehaviorTest {
         assertColor(Color.White, pixel(restingPixels, 80f, bodyY))
         rule.runOnIdle { scope.launch { list.scrollToItem(0, (28f * density).toInt()) } }
         rule.waitUntil(10_000) { list.firstVisibleItemScrollOffset >= (27f * density).toInt() }
+        rule.waitForIdle()
         val partialPixels = rule.onNode(isDialog()).captureToImage().toPixelMap()
         val partialForeground = pixel(partialPixels, 80f, partialY)
-        assertEquals("Partial scroll must fade foreground toward its minimum opacity",
-            0.925f, partialForeground.red, 0.04f)
+        assertEquals("A short scroll must finish the entire timed reveal",
+            0.85f, partialForeground.red, 0.04f)
         assertColor(bodyColor, pixel(partialPixels, backgroundX, upperY))
 
         rule.runOnIdle { scope.launch { list.scrollToItem(12) } }
@@ -3644,11 +3679,20 @@ class ComponentBehaviorTest {
         assertEquals("The fade midpoint must retain half the range above the 25% floor", 0.625f, middle.red, 0.05f)
         val fullPartialPosition = pixel(pixels, 80f, partialY)
         assertEquals("The mask must reach its final linear opacity inside the solid-header bounds", 0.85f, fullPartialPosition.red, 0.04f)
-        assertTrue("The completed reveal must fade more foreground than partial scroll",
-            fullPartialPosition.red < partialForeground.red - 0.03f)
+        assertEquals("Further scrolling must not change a revealed header",
+            partialForeground.red, fullPartialPosition.red, .03f)
         assertColor(Color.White, pixel(pixels, 80f, tailY))
         assertColor(bodyColor, pixel(pixels, backgroundX, tailY))
         assertColor(bodyColor, pixel(pixels, backgroundX, bounds.bottom - 8f * density))
+
+        rule.runOnIdle { effect = GlasmioTopBarEffect.UIKit }
+        val film = rule.onNode(isDialog()).captureToImage().toPixelMap()
+        assertTrue("The film samples the unfaded row", pixel(film, 80f, upperY).red > .85f)
+        assertColor(bodyColor, pixel(film, backgroundX, tailY))
+        assertEquals(12, list.firstVisibleItemIndex)
+        assertEquals(header, rule.onNodeWithTag("sheet-chrome-header").fetchSemanticsNode().boundsInRoot)
+        rule.runOnIdle { effect = GlasmioTopBarEffect.ProgressiveBlur }
+        assertColor(middle, pixel(rule.onNode(isDialog()).captureToImage().toPixelMap(), 80f, middleY))
 
         rule.runOnIdle { reduceTransparency = true }
         rule.waitForIdle()
@@ -4445,11 +4489,14 @@ class SampleNavigationBehaviorTest {
             rule.onNodeWithTag("demo-fps-counter").assertDoesNotExist()
             rule.onNode(tab and hasContentDescription("Settings")).performClick().assertIsSelected()
             awaitSettings()
+            option("settings-top-app-bar-progressive-blur").assertIsOff().performScrollTo().performClick()
+            option("settings-top-app-bar-progressive-blur").assertIsOn()
+            assertTrue(DemoPreferences.load(context, systemDark).topAppBarProgressiveBlur)
             option("settings-hdr-effects").assertIsOff()
             option("settings-fps-counter").assertIsOff()
             rule.onNodeWithText("Disabled Preference").assertDoesNotExist()
             rule.onNodeWithText("Name").assertDoesNotExist()
-            rule.onNodeWithContentDescription("Dark Appearance").performClick()
+            rule.onNodeWithContentDescription("Dark Appearance").performScrollTo().performClick()
             rule.onNodeWithContentDescription("Right to Left").performScrollTo().performClick()
             rule.onNodeWithContentDescription("Separate Navigation Item").performScrollTo().performClick()
             val alwaysExpand = rule.onNodeWithContentDescription("Always Expand Navigation Bar")
@@ -4459,6 +4506,8 @@ class SampleNavigationBehaviorTest {
             option("settings-hdr-effects").performScrollTo().performClick()
             awaitSettings(beforeHdr)
             option("settings-hdr-effects").assertIsOn()
+            option("settings-top-app-bar-progressive-blur").assertIsOn().performScrollTo().performClick()
+            assertFalse(DemoPreferences.load(context, systemDark).topAppBarProgressiveBlur)
 
             val beforeReduce = rule.activity
             rule.onNodeWithContentDescription("Reduce Transparency").performScrollTo().performClick()

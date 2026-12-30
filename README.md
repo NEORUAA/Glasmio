@@ -75,9 +75,9 @@ Run the component behavior tests on an Android device or emulator:
 ./gradlew :sample:connectedDebugAndroidTest
 ```
 
-The sample demonstrates materials, controls, navigation, lists, preferences, text styles, search, menus, and sheets. Its Home, Materials, Settings, and About tabs share a navigation bar with a separate floating search control. Each page owns its collapsing title and progressive edge blur; only the top toolbar buttons are shared between destinations. Root tabs fade between destinations; detail pages use Glasmio's iOS-style transitions and swipe-back interaction. It builds independently of MeiloX.
+The sample demonstrates materials, controls, navigation, lists, preferences, text styles, search, menus, and sheets. Its Home, Materials, Settings, and About tabs share a navigation bar with a separate floating search control. Each page owns its collapsing title and scroll-edge effect. Destinations share the top toolbar buttons. Root tabs fade between destinations; detail pages use Glasmio's iOS-style transitions and swipe-back interaction. It builds independently of MeiloX.
 
-Settings contains persistent options that affect the Demo, including HDR Effects and FPS Counter, both off by default. The counter shows rendered-window FPS and the recent 1% Low without requesting extra animation frames. Preference component examples live in Controls under Preference Rows.
+Settings retains your choices. Turn on **Appearance → TopAppBar Progressive Blur** to switch page and sheet headers from the default UIKit-style scroll edge to progressive blur. HDR Effects and FPS Counter are off by default. The counter shows rendered-window FPS and the recent 1% Low without requesting extra animation frames. Preference component examples live in Controls under Preference Rows.
 
 Pass the paths to the SF Pro upright and italic fonts when building the Demo.
 

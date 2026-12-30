@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationSource
 import androidx.compose.foundation.layout.imeAnimationTarget
@@ -113,13 +114,19 @@ import io.github.neoruaa.glasmio.core.IosCardGroupSpacing
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.LocalGlassAppearance
 import io.github.neoruaa.glasmio.core.LocalGlasmioHorizontalSafeAreaEnabled
+import io.github.neoruaa.glasmio.glass.GlasmioHeaderOverscroll
+import io.github.neoruaa.glasmio.glass.LocalGlasmioHeaderOverscroll
+import io.github.neoruaa.glasmio.glass.rememberGlasmioHeaderReveal
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
 import io.github.neoruaa.glasmio.glass.LocalBottomControlContact
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.LocalIosToolbarActionGroup
 import io.github.neoruaa.glasmio.glass.LocalToolbarActionSeparation
 import io.github.neoruaa.glasmio.glass.glassBackdropSource
-import io.github.neoruaa.glasmio.glass.progressiveBlurBackdrop
+import io.github.neoruaa.glasmio.glass.GlasmioProgressiveBlurExtension
+import io.github.neoruaa.glasmio.glass.GlasmioTopBarBackground
+import io.github.neoruaa.glasmio.glass.GlasmioTopBarEffect
+import io.github.neoruaa.glasmio.glass.LocalGlasmioTopBarEffect
 import io.github.neoruaa.glasmio.glass.scrollEdgeContentFade
 import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import kotlinx.coroutines.CoroutineStart
@@ -176,7 +183,7 @@ private fun resolveSheetHorizontalInsets(
 
 /** Safe content spacing for a sheet with a pinned [GlasmioBottomSheet] top bar.
  * Apply the top inset to scroll-content padding, rather than the scroll viewport, so rows
- * can pass behind the progressive header. Include the bottom inset in the padding reserved for a pinned footer.
+ * can pass behind the pinned header. Include the bottom inset in the padding reserved for a pinned footer.
  * Without a top-bar slot the modal continues to apply these insets itself.
  */
 val LocalGlasmioSheetContentPadding = staticCompositionLocalOf { PaddingValues() }
@@ -232,7 +239,7 @@ private class SheetDragInteractions : MutableInteractionSource {
  * With [topBar], content extends behind all chrome. Read [LocalGlasmioSheetContentPadding]
  * to keep initial scroll content and footer controls clear of the pinned bar and system insets.
  * [topBarBlurProgress] defaults to hidden; drive it from the content's scroll-edge progress.
- * [contentBackground] stays visible while scrollable foreground fades beneath [topBar].
+ * [contentBackground] participates in the backdrop. Only progressive blur fades the foreground.
  * Set [prefersScrollingExpandsWhenScrolledToEdge] to false to scroll the body at either detent.
  * With a [topBar], direct dragging then starts in the header, including the grabber.
  * Short windows use a full-screen modal.
@@ -815,7 +822,10 @@ fun GlasmioBottomSheet(
                 val lensHost = remember(view) { ControlLensOverlayHost(view) }
                 val overlayBackdrop = if (windowOverlay != null) remember { mutableStateOf<Backdrop?>(null) } else null
                 val groupedStyle = LocalGlasmioSheetGroupedListStyle.current
-                val directBackplate = contentBackground == null && topBarBlurProgress <= 0.001f
+                val headerOverscroll = remember { GlasmioHeaderOverscroll() }
+                val bounceReveal by rememberGlasmioHeaderReveal(headerOverscroll.visible)
+                val headerProgress = maxOf(topBarBlurProgress, bounceReveal)
+                val directBackplate = contentBackground == null && headerProgress <= 0.001f
                 val contentMaterial = remember(colors.isDark, glass, groupedStyle, directBackplate) {
                     IosSheetMaterialContext(colors.isDark, 1f, groupedStyle, directBackplate, glass.asState())
                 }
@@ -949,6 +959,7 @@ fun GlasmioBottomSheet(
                         CompositionLocalProvider(
                             LocalGlasmioSheetContentPadding provides chromePadding,
                             LocalOverscrollFactory provides contentOverscrollFactory,
+                            LocalGlasmioHeaderOverscroll provides headerOverscroll.takeIf { topBar != null },
                             LocalControlLensBackdrop provides lensBackdrop,
                         ) { content() }
                     }
@@ -966,7 +977,10 @@ fun GlasmioBottomSheet(
                                     }
                                 }
                             } else {
-                                Box(Modifier.fillMaxWidth()) {
+                                val fadeContent = LocalGlasmioTopBarEffect.current == GlasmioTopBarEffect.ProgressiveBlur
+                                // A fitted sheet keeps the same minimum height when its overlay changes or hides.
+                                val minHeight = headerHeight + if (appearance.usesBackdrop) GlasmioProgressiveBlurExtension else 0.dp
+                                Box(Modifier.fillMaxWidth().heightIn(min = minHeight)) {
                                     Box(
                                         (if (contentSized) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
                                             .conditionalLayerBackdrop(
@@ -987,22 +1001,25 @@ fun GlasmioBottomSheet(
                                         SheetBodyColumn(
                                             (if (contentSized) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
                                                 .windowInsetsPadding(sheetHorizontalInsets)
-                                                .scrollEdgeContentFade(topBarBlurProgress, headerHeight, headerTop = handleHeight),
+                                                .then(if (fadeContent) {
+                                                    Modifier.scrollEdgeContentFade(headerProgress, headerHeight, headerTop = handleHeight)
+                                                } else Modifier),
                                         ) {
                                             SheetContent()
                                         }
                                     }
                                     // Record the body only: the bar and grabber must never sample themselves.
-                                    Box(
-                                        Modifier.fillMaxWidth()
-                                            .height(headerHeight + if (appearance.usesBackdrop) 34.dp else 0.dp)
-                                            .then(if (appearance.usesBackdrop && topBarBlurProgress > 0.001f) Modifier.progressiveBlurBackdrop(
-                                                backdrop = chromeBackdrop,
-                                                progress = topBarBlurProgress,
-                                            ) else if (appearance.usesBackdrop) Modifier else Modifier.graphicsLayer {
-                                                alpha = topBarBlurProgress.coerceIn(0f, 1f)
-                                            }.background(chromeColors.groupedBackground.copy(alpha = 1f))),
-                                    )
+                                    if (headerProgress > 0.001f) {
+                                        GlasmioTopBarBackground(
+                                            backdrop = chromeBackdrop,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            active = true,
+                                            progress = { headerProgress },
+                                            headerHeight = headerHeight,
+                                            headerTop = handleHeight,
+                                            backgroundColor = chromeColors.groupedBackground,
+                                        )
+                                    }
                                     Box(
                                         Modifier.fillMaxWidth().then(if (dragFromHeader) sheetDragModifier else Modifier),
                                     ) {

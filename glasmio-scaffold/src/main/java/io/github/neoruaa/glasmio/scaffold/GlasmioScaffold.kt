@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.LocalGlassAppearance
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.glass.GlasmioTopBarBackground
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.progressiveBlurBackdrop
@@ -84,9 +85,10 @@ fun GlasmioScaffold(
 }
 
 /**
- * With [edgeBlur], the bars sample the body and [containerColor] through a progressive blur that
- * fades toward the page. A translucent or transparent container needs a provided glass backdrop
- * to sample the pixels behind it. Without one, the bars keep the page's original compositing.
+ * With [edgeBlur], the top bar uses the selected scroll-edge effect and the bottom bar uses
+ * progressive blur. Both sample the body and [containerColor]. A translucent or transparent
+ * container needs a provided glass backdrop to sample the pixels behind it.
+ * Without one, the bars keep the page's original compositing.
  */
 @Composable
 fun GlasmioScaffold(
@@ -135,10 +137,11 @@ private fun ScaffoldEdgeBar(
 ) {
     Box {
         if (backdrop != null) {
-            Box(
-                Modifier.matchParentSize()
-                    .progressiveBlurBackdrop(backdrop, active = true, alpha = { 1f }, bottomEdge = bottomEdge),
-            )
+            if (bottomEdge) {
+                Box(Modifier.matchParentSize().progressiveBlurBackdrop(backdrop, active = true, alpha = { 1f }, bottomEdge = true))
+            } else {
+                GlasmioTopBarBackground(backdrop, Modifier.matchParentSize(), active = true, progress = { 1f })
+            }
         }
         val sources = if (backdrop == null) emptyArray() else arrayOf(
             LocalGlassBackdrop provides backdrop,

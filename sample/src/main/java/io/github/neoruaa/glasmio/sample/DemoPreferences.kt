@@ -9,6 +9,7 @@ internal data class DemoPreferences(
     val dark: Boolean,
     val reduceTransparency: Boolean = false,
     val glassDiffusion: Float = DefaultGlassDiffusion,
+    val topAppBarProgressiveBlur: Boolean = false,
     val hdrEffects: Boolean = false,
     val fpsCounter: Boolean = false,
     val rtl: Boolean = false,
@@ -23,6 +24,7 @@ internal data class DemoPreferences(
             .putBoolean("dark", dark)
             .putBoolean("reduceTransparency", reduceTransparency)
             .putFloat("glassDiffusion", normalizeGlassDiffusion(glassDiffusion))
+            .putBoolean("topAppBarProgressiveBlur", topAppBarProgressiveBlur)
             .putBoolean("hdrEffects", hdrEffects)
             .putBoolean("fpsCounter", fpsCounter)
             .putBoolean("rtl", rtl)
@@ -40,6 +42,7 @@ internal data class DemoPreferences(
                 dark = values.getBoolean("dark", systemDark),
                 reduceTransparency = values.getBoolean("reduceTransparency", false),
                 glassDiffusion = normalizeGlassDiffusion(values.getFloat("glassDiffusion", DefaultGlassDiffusion)),
+                topAppBarProgressiveBlur = values.getBoolean("topAppBarProgressiveBlur", false),
                 hdrEffects = values.getBoolean("hdrEffects", false),
                 fpsCounter = values.getBoolean("fpsCounter", false),
                 rtl = values.getBoolean("rtl", false),

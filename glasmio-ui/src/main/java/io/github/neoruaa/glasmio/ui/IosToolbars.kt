@@ -4,9 +4,7 @@ import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.*
 
-import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.Shader
-import android.os.Build
 import androidx.annotation.RestrictTo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -47,7 +45,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.BlendMode
@@ -191,6 +188,22 @@ fun GlasmioToolbarTitle(
     }
 }
 
+/** Both navigation hosts use the same optics and the caller's title crossfade clock. */
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+fun Modifier.glasmioTitleTransition(large: Boolean, collapseProgress: () -> Float): Modifier = graphicsLayer {
+    val motion = collapseProgress()
+    val progress = motion.coerceIn(0f, 1f)
+    val hidden = if (large) progress else 1f - progress
+    alpha = 1f - hidden
+    scaleX = 1f - (if (large) .04f else .08f) * hidden
+    scaleY = scaleX
+    if (large) transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, .5f)
+    translationY = if (large) 0f else 15.dp.toPx() * (1f - motion)
+    val blurPx = (if (large) 6.dp else 4.dp).toPx() * hidden
+    clip = blurPx >= .5f
+    renderEffect = if (clip) createAnimatedBlurComposeRenderEffect(blurPx, Shader.TileMode.CLAMP, size) else null
+}
+
 /** The five top-toolbar variants from Figma node 5661:41970. */
 @Composable
 fun GlasmioTopBar(
@@ -300,20 +313,7 @@ fun GlasmioTopBar(
                             .align(if (startsAtLeading) Alignment.CenterStart else Alignment.Center)
                             .fillMaxWidth()
                             .then(if (startsAtLeading) Modifier.padding(start = leadingPad, end = trailingPad) else Modifier)
-                            .graphicsLayer {
-                                val progress = progressProvider().coerceIn(0f, 1f)
-                                alpha = progress
-                                val scale = 0.92f + 0.08f * progress
-                                scaleX = scale
-                                scaleY = scale
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                    val blurPx = 8.dp.toPx() * (1f - progress)
-                                    clip = blurPx >= 0.5f
-                                    renderEffect = if (blurPx >= 0.5f) {
-                                        createAnimatedBlurComposeRenderEffect(blurPx, Shader.TileMode.CLAMP, size)
-                                    } else null
-                                }
-                            },
+                            .glasmioTitleTransition(large = false, collapseProgress = progressProvider),
                         horizontalAlignment = if (startsAtLeading) Alignment.Start else Alignment.CenterHorizontally,
                     ) {
                         GlasmioToolbarTitle(
@@ -358,7 +358,7 @@ fun GlasmioTopBar(
     }
 }
 
-/** Compact toolbar for the [GlasmioBottomSheet] topBar slot, which owns the progressive blur.
+/** Compact toolbar for the [GlasmioBottomSheet] topBar slot, which owns the scroll-edge effect.
  * The sheet supplies its body-only backdrop to the native navigation action material. */
 @Composable
 fun GlasmioSheetTopToolbar(

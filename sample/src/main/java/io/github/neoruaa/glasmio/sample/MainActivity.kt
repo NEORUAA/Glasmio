@@ -262,6 +262,9 @@ class MainActivity : ComponentActivity() {
                     ) {
                         CompositionLocalProvider(
                             LocalSampleAssets provides loadedAssets,
+                            LocalGlasmioTopBarEffect provides if (preferences.topAppBarProgressiveBlur) {
+                                GlasmioTopBarEffect.ProgressiveBlur
+                            } else GlasmioTopBarEffect.UIKit,
                             LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
                         ) {
                             Box(Modifier.fillMaxSize()) {
@@ -274,6 +277,7 @@ class MainActivity : ComponentActivity() {
                                     preferences.fpsCounter, { updatePreferences(preferences.copy(fpsCounter = it)) },
                                     preferences.separateNavigationItem, { updatePreferences(preferences.copy(separateNavigationItem = it)) },
                                     preferences.alwaysExpandNavigationBar, { updatePreferences(preferences.copy(alwaysExpandNavigationBar = it)) },
+                                    onTopAppBarProgressiveBlur = { updatePreferences(preferences.copy(topAppBarProgressiveBlur = it)) },
                                 )
                                 if (preferences.fpsCounter) DemoFpsCounter(
                                     Modifier.align(Alignment.TopEnd).statusBarsPadding()
@@ -388,7 +392,9 @@ private fun SampleNavigation(
     onDetachTrailingItem: (Boolean) -> Unit,
     alwaysExpandNavigationBar: Boolean,
     onAlwaysExpandNavigationBar: (Boolean) -> Unit,
+    onTopAppBarProgressiveBlur: (Boolean) -> Unit,
 ) {
+    val currentOnTopAppBarProgressiveBlur by rememberUpdatedState(onTopAppBarProgressiveBlur)
     val layoutDirection = LocalLayoutDirection.current
     val navigationDensity = LocalDensity.current.density
     val topLevelKeys = rememberSaveable(
@@ -611,8 +617,10 @@ private fun SampleNavigation(
                                                     } else if (route == "Menus") {
                                                         MenusDemo(bottomPadding, currentDark, currentOnDark)
                                                     } else {
+                                                        var titleMode by rememberSaveable { mutableStateOf(GlasmioTitleMode.Large) }
                                                         SamplePinnedPage(
                                                             title = samplePageTitle(route),
+                                                            titleMode = titleMode,
                                                             bottomPadding = bottomPadding,
                                                             wallpaper = source.takeIf { wallpaper },
                                                             topPaddingAdjustment = if (currentTopTabs && route.isSampleSearch())
@@ -627,7 +635,7 @@ private fun SampleNavigation(
                                                                 "Home" -> Catalog(layout, navigate)
                                                                 "MaterialTab", "Materials" -> MaterialsDemo(layout, navigate)
                                                                 "Controls" -> ControlsDemo(layout)
-                                                                "Navigation" -> NavigationDemo(layout)
+                                                                "Navigation" -> NavigationDemo(layout, titleMode) { titleMode = it }
                                                                 "Indicators" -> IndicatorsDemo(layout)
                                                                 "Pickers" -> PickersDemo(layout)
                                                                 "SettingsTab" -> DemoSettings(
@@ -638,7 +646,7 @@ private fun SampleNavigation(
                                                                     currentAlwaysExpandNavigationBar, currentOnAlwaysExpandNavigationBar,
                                                                     currentHdrEffects, currentOnHdrEffects,
                                                                     currentFpsCounter, currentOnFpsCounter,
-                                                                    navigate,
+                                                                    currentOnTopAppBarProgressiveBlur, navigate,
                                                                 )
                                                                 "Liquid Glass" -> LiquidGlassDemo(
                                                                     listState = layout.listState,
@@ -851,6 +859,7 @@ private fun SamplePinnedPage(
     bottomPadding: Dp,
     wallpaper: LayerBackdrop?,
     listState: LazyListState? = null,
+    titleMode: GlasmioTitleMode = GlasmioTitleMode.Large,
     topPaddingAdjustment: Dp = 0.dp,
     backgroundColor: Color = LocalGlassColors.current.groupedBackground,
     showScrollBar: Boolean = true,
@@ -859,24 +868,22 @@ private fun SamplePinnedPage(
     val state = listState ?: rememberLazyListState()
     val entry = LocalSampleHeaderEntry.current
     if (!entry.alwaysCompact) BindSamplePageScroll(state)
-    // The title collapses on a breakpoint; the top bar material keeps tracking the scroll offset.
-    val collapseProgress = if (entry.alwaysCompact) {
-        remember { mutableFloatStateOf(1f) }
-    } else {
-        rememberGlasmioHeaderCollapseState(state)
-    }
+    val motion = rememberGlasmioTitleTransitionState(
+        state, if (entry.alwaysCompact) GlasmioTitleMode.Fixed else titleMode,
+        clearance = topPaddingAdjustment.coerceAtLeast(0.dp) + if (titleMode == GlasmioTitleMode.Large) 0.dp else 10.dp,
+    )
+    val collapseProgress = motion.title
     SideEffect { entry.collapseProgress = collapseProgress }
     val hostPadding = LocalSampleBodyPadding.current
     val bodyPadding = PaddingValues(
         start = IosPageHorizontalPadding, top = hostPadding.calculateTopPadding() + topPaddingAdjustment,
         end = IosPageHorizontalPadding, bottom = bottomPadding + 24.dp,
     )
-    val scrollEdge = rememberGlasmioHeaderScrollEdgeState(state)
     GlasmioPageBody(
         contentPadding = bodyPadding,
         scrollBarState = state.takeIf { showScrollBar && !entry.alwaysCompact },
         backgroundColor = backgroundColor,
-        topBarBlurProgress = { scrollEdge.value },
+        topBarBlurProgress = motion,
         background = wallpaper?.let { source ->
             { Box(Modifier.fillMaxSize().drawWithContent { drawLayer(source.graphicsLayer) }) }
         },
@@ -886,36 +893,20 @@ private fun SamplePinnedPage(
 }
 
 @Composable
-private fun SampleLargeTitle(title: String, collapseProgress: Float) {
-    SampleLargeTitle(title, rememberUpdatedState(collapseProgress))
-}
-
-@Composable
 private fun SampleLargeTitle(title: String, collapse: State<Float>) {
     Text(
         title,
         style = IosTypography.largeTitle,
         fontWeight = FontWeight.Bold,
         modifier = Modifier.fillMaxWidth()
-            .graphicsLayer {
-                val collapseProgress = collapse.value.coerceIn(0f, 1f)
-                alpha = 1f - collapseProgress
-                scaleX = 1f - 0.04f * collapseProgress
-                scaleY = scaleX
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                val blurPx = 6.dp.toPx() * collapseProgress
-                clip = blurPx >= 0.5f
-                renderEffect = if (blurPx >= 0.5f) {
-                    createAnimatedBlurComposeRenderEffect(blurPx, android.graphics.Shader.TileMode.CLAMP, size)
-                } else null
-            }
+            .glasmioTitleTransition(large = true) { collapse.value }
             .offset(y = (-10).dp)
             .padding(horizontal = 4.dp, vertical = 6.dp),
     )
 }
 
 @Composable
-private fun DemoList(layout: SamplePageLayout, content: LazyListScope.() -> Unit) {
+private fun DemoList(layout: SamplePageLayout, largeTitle: Boolean = true, content: LazyListScope.() -> Unit) {
     LazyColumn(
         state = layout.listState,
         flingBehavior = rememberGlasmioFlingBehavior(),
@@ -924,7 +915,7 @@ private fun DemoList(layout: SamplePageLayout, content: LazyListScope.() -> Unit
         contentPadding = glasmioHorizontalContentPadding(layout.padding),
         verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing),
     ) {
-        item(key = "sample-large-title") { SampleLargeTitle(layout.title, layout.collapseProgress) }
+        if (largeTitle) item(key = "sample-large-title") { SampleLargeTitle(layout.title, layout.collapseProgress) }
         content()
     }
 }
@@ -1789,7 +1780,11 @@ private fun PickersDemo(layout: SamplePageLayout) {
 }
 
 @Composable
-private fun NavigationDemo(layout: SamplePageLayout) {
+private fun NavigationDemo(
+    layout: SamplePageLayout,
+    titleMode: GlasmioTitleMode,
+    onTitleModeChange: (GlasmioTitleMode) -> Unit,
+) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var compact by rememberSaveable { mutableStateOf(false) }
     val compactProgress = animateFloatAsState(
@@ -1799,7 +1794,15 @@ private fun NavigationDemo(layout: SamplePageLayout) {
     )
     var style by rememberSaveable { mutableIntStateOf(0) }
     var favoriteUpdates by rememberSaveable { mutableIntStateOf(3) }
-    DemoList(layout) {
+    DemoList(layout, largeTitle = titleMode == GlasmioTitleMode.Large) {
+        item(key = "title-mode") {
+            Section("Navigation Title") {
+                GlasmioSegmentedControl(
+                    listOf(GlasmioTitleMode.Large to "Large", GlasmioTitleMode.OnScroll to "On Scroll", GlasmioTitleMode.Fixed to "Fixed"),
+                    titleMode, onTitleModeChange, Modifier.fillMaxWidth(),
+                )
+            }
+        }
         item {
             GlasmioGroupedList {
                 GlasmioSwitchPreference(
@@ -1883,10 +1886,8 @@ private fun ListDemo(bottomPadding: Dp) {
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     BindSamplePageScroll(if (grid) gridState else listState)
-    val collapseProgress = if (grid) rememberGlasmioHeaderCollapse(gridState) else rememberGlasmioHeaderCollapse(listState)
-    val edgeProgress = if (grid) rememberGlasmioHeaderScrollEdgeState(gridState) else rememberGlasmioHeaderScrollEdgeState(listState)
+    val motion = rememberGlasmioTitleTransitionState(if (grid) gridState else listState)
     val headerEntry = LocalSampleHeaderEntry.current
-    val currentCollapse = rememberUpdatedState(collapseProgress)
     val currentRefresh = rememberUpdatedState(refresh)
     val headerActions = remember(grid, refreshing) {
         val layoutSymbol = if (grid) "list.bullet" else "rectangle.grid.2x2"
@@ -1901,7 +1902,7 @@ private fun ListDemo(bottomPadding: Dp) {
         )
     }
     SideEffect {
-        headerEntry.collapseProgress = currentCollapse
+        headerEntry.collapseProgress = motion.title
         headerEntry.actions = headerActions
     }
     val headerPadding = LocalSampleBodyPadding.current
@@ -1909,7 +1910,7 @@ private fun ListDemo(bottomPadding: Dp) {
         PaddingValues(start = IosPageHorizontalPadding, top = headerPadding.calculateTopPadding(), end = IosPageHorizontalPadding,
             bottom = bottomPadding),
         scrollBarState = if (grid) gridState else listState,
-        topBarBlurProgress = { edgeProgress.value },
+        topBarBlurProgress = motion,
     ) { padding ->
         GlasmioPullToRefreshBox(
             isRefreshing = refreshing,
@@ -1929,7 +1930,7 @@ private fun ListDemo(bottomPadding: Dp) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    item(key = "large-title", span = { GridItemSpan(maxLineSpan) }) { SampleLargeTitle("Lists", collapseProgress) }
+                    item(key = "large-title", span = { GridItemSpan(maxLineSpan) }) { SampleLargeTitle("Lists", motion.title) }
                     items(entries, key = { it }) { index ->
                         GlasmioCard(Modifier.fillMaxWidth().height(120.dp)) {
                             Text("Item $index", style = IosTypography.headline, modifier = Modifier.padding(20.dp))
@@ -1945,7 +1946,7 @@ private fun ListDemo(bottomPadding: Dp) {
                     contentPadding = glasmioHorizontalContentPadding(padding),
                     verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing),
                 ) {
-                    item(key = "large-title") { SampleLargeTitle("Lists", collapseProgress) }
+                    item(key = "large-title") { SampleLargeTitle("Lists", motion.title) }
                     if (!messageArchived || receiptVisible) item(key = "swipe-actions") {
                         GlasmioCardTitle("Swipe Actions")
                         GlasmioGroupedList {
@@ -2107,6 +2108,7 @@ private fun DemoSettings(
     onHdrEffects: (Boolean) -> Unit,
     fpsCounter: Boolean,
     onFpsCounter: (Boolean) -> Unit,
+    onTopAppBarProgressiveBlur: (Boolean) -> Unit,
     onOpen: (String) -> Unit,
 ) {
     val shaderEffectsSupported = isRuntimeShaderSupported()
@@ -2132,6 +2134,13 @@ private fun DemoSettings(
                             )
                         },
                         onClick = { onOpen("Liquid Glass") },
+                    )
+                    GlasmioSwitchPreference(
+                        modifier = Modifier.testTag("settings-top-app-bar-progressive-blur"),
+                        title = { Text("TopAppBar Progressive Blur") },
+                        switchContentDescription = "TopAppBar Progressive Blur",
+                        checked = LocalGlasmioTopBarEffect.current == GlasmioTopBarEffect.ProgressiveBlur,
+                        onCheckedChange = onTopAppBarProgressiveBlur,
                     )
                     GlasmioSwitchPreference(
                         title = { Text("Reduce Transparency") },

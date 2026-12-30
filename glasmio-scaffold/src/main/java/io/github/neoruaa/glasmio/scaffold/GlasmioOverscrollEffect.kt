@@ -25,6 +25,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
+import io.github.neoruaa.glasmio.glass.GlasmioHeaderOverscroll
+import io.github.neoruaa.glasmio.glass.LocalGlasmioHeaderOverscroll
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -43,6 +45,7 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
     internal val y = Axis()
 
     // Injected by the node when attached.
+    internal var headerOverscroll: GlasmioHeaderOverscroll? = null
     internal var invalidateNodePlacement: (() -> Unit)? = null
     internal var launchAnimation: ((suspend CoroutineScope.() -> Unit) -> Job)? = null
     internal var framePeriodSeconds = 1f / 60f
@@ -60,6 +63,9 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
                 field = value
                 val rounded = round(value)
                 if (rounded != lastPlaced) {
+                    if (this === y && (lastPlaced < 0f || rounded < 0f)) {
+                        headerOverscroll?.update(this, -rounded)
+                    }
                     lastPlaced = rounded
                     invalidateNodePlacement?.invoke()
                 }
@@ -181,6 +187,7 @@ internal class GlasmioOverscrollEffect : OverscrollEffect {
         y.cancel()
         x.reset()
         y.reset()
+        headerOverscroll = null
     }
 }
 
@@ -189,6 +196,7 @@ private class GlasmioOverscrollNode(
 ) : Modifier.Node(), CompositionLocalConsumerModifierNode, LayoutModifierNode {
 
     override fun onAttach() {
+        effect.headerOverscroll = currentValueOf(LocalGlasmioHeaderOverscroll)
         updateEnvironment()
         // Undispatched: a spring started inside a frame awaits the very next frame.
         effect.launchAnimation = { block -> coroutineScope.launch(start = CoroutineStart.UNDISPATCHED, block = block) }

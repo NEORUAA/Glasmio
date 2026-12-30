@@ -4,6 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -56,6 +59,37 @@ class NavigationHeaderTest {
     private var menuAnchor: GlasmioMenuAnchorState? = null
     private var bodyColor by mutableStateOf(Color.White)
     private var usesIconSlot = false
+
+    @Test fun measuredInsertAndCompactModesResolveTitleAndBackgroundTogether() {
+        lateinit var list: LazyListState
+        lateinit var header: GlasmioTitleTransitionState
+        var mode by mutableStateOf(GlasmioTitleMode.Large)
+        rule.setContent {
+            list = rememberLazyListState()
+            header = rememberGlasmioTitleTransitionState(list, mode)
+            LazyColumn(Modifier.height(150.dp), state = list) {
+                item { Spacer(Modifier.fillMaxWidth().height(60.dp)) }
+                item { Spacer(Modifier.fillMaxWidth().height(300.dp)) }
+            }
+        }
+        fun checkAt(offset: Int, title: Float, background: Float) {
+            rule.runOnIdle { list.requestScrollToItem(0, offset) }
+            rule.runOnIdle {
+                assertEquals(title, header.title.value, .001f)
+                assertEquals(background, header(), .001f)
+            }
+        }
+        val insert = rule.runOnIdle { list.layoutInfo.visibleItemsInfo.first().size }
+        checkAt(insert - 1, 0f, 0f)
+        checkAt(insert, 1f, 1f)
+        checkAt(0, 0f, 0f)
+        rule.runOnIdle { mode = GlasmioTitleMode.OnScroll }
+        checkAt(0, 0f, 0f)
+        checkAt(1, 1f, 1f)
+        rule.runOnIdle { mode = GlasmioTitleMode.Fixed }
+        checkAt(0, 1f, 0f)
+        checkAt(1, 1f, 1f)
+    }
 
     private fun rawClockPlacementControl(): Boolean =
         androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("scaffoldRawBoth") == "true"
@@ -488,33 +522,63 @@ class NavigationHeaderTest {
         rule.runOnIdle { assertEquals(listOf("body", "bottom", "top"), mounts.sorted()) }
     }
 
+    @Test fun defaultHeaderCoversTheFirstPixelAndPreservesHighlightHue() {
+        org.junit.Assume.assumeTrue(supportsLiquidGlassShaders())
+        val orange = Color(1f, .6f, .2f)
+        rule.setContent {
+            GlasmioTheme {
+                GlasmioScaffold(
+                    modifier = Modifier.size(160.dp).testTag("film-edges"),
+                    topBar = { Spacer(Modifier.fillMaxWidth().height(60.dp)) },
+                    containerColor = orange,
+                    edgeBlur = true,
+                ) {}
+            }
+        }
+        val image = rule.onNodeWithTag("film-edges").captureToImage().toPixelMap()
+        val x = image.width / 2
+        val interior = image[x, image.height / 8]
+        assertEquals(1f, interior.red, .02f)
+        assertEquals(.552f, interior.green, .02f)
+        assertEquals(.104f, interior.blue, .02f)
+        for (column in listOf(0, x, image.width - 1)) {
+            val first = image[column, 0]
+            assertEquals(interior.green, first.green, .012f)
+            assertEquals(interior.blue, first.blue, .012f)
+        }
+        assertEquals(orange.blue, image[x, image.height / 2].blue, .01f)
+    }
+
     @Test fun scaffoldEdgeBlurCompositesContainerAndReversesTheBottomGradient() {
         org.junit.Assume.assumeTrue(supportsLiquidGlassShaders())
         var container by mutableStateOf(Color.Blue)
         rule.setContent {
-            GlasmioTheme {
-                GlasmioBackdropHost(
-                    modifier = Modifier.size(160.dp).testTag("edge-scaffold"),
-                    sampledContent = {
-                        Spacer(Modifier.fillMaxSize().drawBehind {
-                            val stripe = 4.dp.toPx()
-                            drawRect(Color.Black)
-                            var x = 0f
-                            while (x < size.width) {
-                                drawRect(Color.White, Offset(x, 0f), Size(stripe, size.height))
-                                x += 2 * stripe
-                            }
-                        })
-                    },
-                    overlayContent = {
-                        GlasmioScaffold(
-                            topBar = { Spacer(Modifier.fillMaxWidth().height(40.dp)) },
-                            bottomBar = { Spacer(Modifier.fillMaxWidth().height(40.dp)) },
-                            containerColor = container,
-                            edgeBlur = true,
-                        ) {}
-                    },
-                )
+            assertEquals(GlasmioTopBarEffect.UIKit, LocalGlasmioTopBarEffect.current)
+            CompositionLocalProvider(LocalGlasmioTopBarEffect provides GlasmioTopBarEffect.ProgressiveBlur) {
+                GlasmioTheme {
+                    GlasmioBackdropHost(
+                        modifier = Modifier.size(160.dp).testTag("edge-scaffold"),
+                        sampledContent = {
+                            Spacer(Modifier.fillMaxSize().drawBehind {
+                                val stripe = 4.dp.toPx()
+                                drawRect(Color.Black)
+                                var x = 0f
+                                while (x < size.width) {
+                                    drawRect(Color.White, Offset(x, 0f), Size(stripe, size.height))
+                                    x += 2 * stripe
+                                }
+                            })
+                        },
+                        overlayContent = {
+                            GlasmioScaffold(
+                                topBar = { Spacer(Modifier.fillMaxWidth().height(40.dp)) },
+                                bottomBar = { Spacer(Modifier.fillMaxWidth().height(40.dp)) },
+                                containerColor = container,
+                                edgeBlur = true,
+                            ) {}
+                        },
+                    )
+                }
             }
         }
         fun pixels() = rule.onNodeWithTag("edge-scaffold").captureToImage().toPixelMap()
@@ -586,6 +650,7 @@ class NavigationHeaderTest {
     }
 
     @Test fun pageOwnedBlurPreservesColorsAndMovesIndependentlyOfTheSharedToolbar() {
+        var effect by mutableStateOf(GlasmioTopBarEffect.ProgressiveBlur)
         var edge by mutableFloatStateOf(0f)
         var slide by mutableFloatStateOf(0f)
         var pattern by mutableStateOf(false)
@@ -597,7 +662,7 @@ class NavigationHeaderTest {
         val blue = Color(0xFF004488)
         rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
         rule.runOnUiThread { rule.activity.enableEdgeToEdge() }
-        rule.setContent {
+        val screen: @Composable () -> Unit = {
             GlasmioTheme {
                 density = LocalDensity.current.density
                 val headerTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -641,6 +706,7 @@ class NavigationHeaderTest {
                 }
             }
         }
+        rule.setContent { CompositionLocalProvider(LocalGlasmioTopBarEffect provides effect, content = screen) }
         rule.waitForIdle()
         val root = rule.onRoot()
         val origin = root.fetchSemanticsNode().boundsInRoot.topLeft
@@ -704,6 +770,13 @@ class NavigationHeaderTest {
             stats(blurredPattern, 24f * density, 104f * density, tailY).first, 0.02f)
 
         val button = rule.onNodeWithContentDescription("Shared action").fetchSemanticsNode().boundsInRoot
+        rule.runOnIdle { effect = GlasmioTopBarEffect.UIKit }
+        val film = root.captureToImage().toPixelMap()
+        assertTrue("The film blurs the toolbar", stats(film, 24f * density, 104f * density, upperY).first < .8f)
+        assertEquals("The film ends at the header", clearContrast,
+            stats(film, 24f * density, 104f * density, belowHeaderY).first, .02f)
+        assertEquals(button, rule.onNodeWithContentDescription("Shared action").fetchSemanticsNode().boundsInRoot)
+        rule.runOnIdle { effect = GlasmioTopBarEffect.ProgressiveBlur }
         rule.mainClock.autoAdvance = false
         rule.runOnUiThread {
             slide = widthPx / 2f
