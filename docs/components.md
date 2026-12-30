@@ -24,6 +24,7 @@ Glasmio uses state-hoisted Compose APIs: pass a value and handle its change call
 | Badges | `GlasmioBarButtonItemBadge`, `GlasmioBadge`, `GlasmioBadgedBox` |
 | Menus | `GlasmioMenu`, `GlasmioMenuItem`, `GlasmioContextMenu`, `GlasmioCascadingMenu`, `GlasmioCascadingMenuItem`, `GlasmioPopUpButton`, `rememberGlasmioMenuAnchorState`, `Modifier.glasmioMenuAnchor` |
 | Anchored help and content | `GlasmioTooltip`, `GlasmioPopover` |
+| Toasts | `GlasmioToast`, `GlasmioToastHost`, `GlasmioToastHostState`, `rememberGlasmioToastHostState` |
 | Alerts | `GlasmioAlertDialog`, `GlasmioAlertButtonSpec`, `GlasmioAlertButtonRole`, `GlasmioAlertButtonLayout`, `GlasmioAlertSurface`, `GlasmioAlertButton`, `GlasmioAlertFieldGroup`, `GlasmioAlertTextField` |
 | Sheets and overlays | `GlasmioBottomSheet`, `GlasmioSheetSurface`, `GlasmioActionSheet`, `GlasmioActionSheetContent`, `GlasmioModalOverlay` |
 | Pages | `GlasmioNavigationScaffold`, `GlasmioPageBody`, `GlasmioPageTitle`, `GlasmioScaffold`, `GlasmioListPage`, `GlasmioVerticalScrollBar`, `GlasmioPinnedListPage`, `GlasmioPinnedPage`, `rememberGlasmioGridCollapseProgress`, `GlasmioOverscrollHost`, `GlasmioPullToRefreshBox`, `GlasmioProgressIndicator`, `Modifier.pullToRefreshRebound`, `rememberGlasmioAppBarScrollBehavior` |
@@ -564,6 +565,28 @@ Glasmio's contour and material were informed by a native popover probe on an
 iPhone 13 mini. The `probe` and `native` notes under
 `.local-research/ios/anchored-presentations/` record the geometry, motion, and
 material observations. The touch tooltip is specific to Glasmio.
+
+## Toasts
+
+Place one host above the content of a window. A new message replaces the current one and restarts
+the timeout, including when the text is identical. The default is three seconds, extended by the
+system accessibility timeout. Call `host.dismiss()` to close early.
+
+```kotlin
+val host = rememberGlasmioToastHostState()
+Box(Modifier.fillMaxSize()) {
+    GlasmioButton(onClick = {
+        host.show("Saved", "Your changes are ready to share.") {
+            SfIcon("checkmark.circle.fill", null, size = 24.dp)
+        }
+    }) { Text("Save") }
+    GlasmioToastHost(host)
+}
+```
+
+The title alone is sufficient. The host centers the banner 8 dp below the safe top edge with
+8 dp side gutters and a 480 dp width limit. Use `GlasmioToast` directly for caller-managed
+placement and timing. For a dialog, place the host in that window's overlay.
 
 ## Top bar effects
 

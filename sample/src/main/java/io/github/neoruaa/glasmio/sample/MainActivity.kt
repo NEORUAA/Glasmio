@@ -394,6 +394,7 @@ private fun SampleNavigation(
     onAlwaysExpandNavigationBar: (Boolean) -> Unit,
     onTopAppBarProgressiveBlur: (Boolean) -> Unit,
 ) {
+    val toastHost = rememberGlasmioToastHostState()
     val currentOnTopAppBarProgressiveBlur by rememberUpdatedState(onTopAppBarProgressiveBlur)
     val layoutDirection = LocalLayoutDirection.current
     val navigationDensity = LocalDensity.current.density
@@ -637,6 +638,7 @@ private fun SampleNavigation(
                                                                 "Controls" -> ControlsDemo(layout)
                                                                 "Navigation" -> NavigationDemo(layout, titleMode) { titleMode = it }
                                                                 "Indicators" -> IndicatorsDemo(layout)
+                                                                "Toast" -> ToastDemo(layout, toastHost)
                                                                 "Pickers" -> PickersDemo(layout)
                                                                 "SettingsTab" -> DemoSettings(
                                                                     layout, currentDark, currentOnDark, currentReduceTransparency,
@@ -772,6 +774,7 @@ private fun SampleNavigation(
         }
         }
     }
+    GlasmioToastHost(toastHost)
 }
 
 @Composable
@@ -1016,6 +1019,7 @@ private val catalog = listOf(
     CatalogEntry("Text Editing", "character.cursor.ibeam", "Selection and input"),
     CatalogEntry("Messages", "message", "Bubbles and reactions"),
     CatalogEntry("Indicators", "ellipsis.circle", "Pages, progress, and empty states"),
+    CatalogEntry("Toast", "bell", "Brief confirmations and updates"),
     CatalogEntry("Pickers", "calendar", "Wheels, dates, and times"),
 )
 private val catalogComponents = catalog.drop(1)
@@ -1615,6 +1619,38 @@ private fun SliderDemoSymbol(showWaves: Boolean) {
         "speaker.wave.3", null, modifier = modifier, size = 22.dp,
         tint = LocalGlassColors.current.secondaryContent, weight = FontWeight.Medium,
     )
+}
+
+@Composable
+private fun ToastDemo(layout: SamplePageLayout, host: GlasmioToastHostState) {
+    DemoList(layout) {
+        item {
+            ViewportBody {
+                SettingsCardGroup("Show Toast") {
+                    GlasmioListRow(
+                        title = "Title Only",
+                        onClick = { host.show("Link copied") },
+                        showDisclosure = false,
+                        showTopSeparator = false,
+                    )
+                    GlasmioListRow(
+                        title = "Title and Message",
+                        onClick = { host.show("Saved", "Your changes are ready to share.") },
+                        showDisclosure = false,
+                    )
+                    GlasmioListRow(
+                        title = "With Icon",
+                        onClick = {
+                            host.show("Download complete", "Three files are available offline.") {
+                                SfIcon("checkmark.circle.fill", null, size = 24.dp, tint = LocalGlassColors.current.accent)
+                            }
+                        },
+                        showDisclosure = false,
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -4,6 +4,21 @@ The references are iPhone18,3 firmware 24B156 and macOS 26C62 iOSSupport.
 [Local static evidence](../.local-research/toast-topbar-20261230/README.md)
 includes the UIKitCore identities, paired method addresses, and branch conditions.
 
+## Toast
+
+The layout follows UIKitCore's private `_UIBannerContainerView` and `_UIBannerView`.
+The banner is centered with 8 pt side gutters, up to 480 pt wide, and starts 8 pt below
+the status area. It has 13 pt continuous corners and a black shadow with 10 pt radius,
+5 pt vertical offset and 20% opacity. The title and body use emphasized subheadline
+and footnote. The title baseline starts at 28 pt, the body follows at 20 pt, and the
+last baseline clears the bottom by 16 pt. Larger fonts can increase these distances.
+
+The minimum-safe-area branch moves from above the window with a critically damped
+0.5 s response and a scale of 0.8 to 1. Separate 0.5 s tracks raise opacity and
+reduce Gaussian radius from 30 to zero. Glasmio uses Android safe insets, semantic
+surface colors and a bounded animated blur. Replacement, accessibility timeout and
+the two-line title and three-line body limits are host decisions.
+
 ## Top bar
 
 `ScrollEdgeEffectView.v8` can select `thinFilm(floating)` for a bar with floating

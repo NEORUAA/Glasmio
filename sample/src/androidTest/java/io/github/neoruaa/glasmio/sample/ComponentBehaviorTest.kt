@@ -139,6 +139,21 @@ private fun pressSystemBack(rule: ComposeContentTestRule) {
 class ComponentBehaviorTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun toastReplacesTheVisibleMessageAndRestartsItsTimeout() {
+        val host = GlasmioToastHostState()
+        content { GlasmioToastHost(host) }
+        rule.mainClock.autoAdvance = false
+        rule.runOnIdle { host.show("Saved", durationMillis = 2000) }
+        rule.mainClock.advanceTimeBy(1200)
+        rule.onNodeWithText("Saved").assertIsDisplayed()
+        rule.runOnIdle { host.show("Copied", "Two items", durationMillis = 2000) }
+        rule.mainClock.advanceTimeBy(1200)
+        rule.onNodeWithText("Saved").assertDoesNotExist()
+        rule.onNodeWithText("Two items", useUnmergedTree = true).assertIsDisplayed()
+        rule.mainClock.advanceTimeBy(2200)
+        rule.onNodeWithText("Copied", useUnmergedTree = true).assertDoesNotExist()
+    }
+
     private fun symbolBitmap(description: String): Bitmap =
         rule.onNodeWithContentDescription(description).captureToImage().asAndroidBitmap()
 
