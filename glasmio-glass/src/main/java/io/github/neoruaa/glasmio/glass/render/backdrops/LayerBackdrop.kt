@@ -70,7 +70,7 @@ class LayerBackdrop @JvmOverloads internal constructor(
     internal val recordsContent: Boolean = onDraw === DefaultOnDraw
     internal var staticContent = false
     var recordingRevision = 0L
-        internal set
+        private set
 
     override val isCoordinatesDependent: Boolean = true
 

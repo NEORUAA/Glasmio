@@ -205,7 +205,25 @@ fun Modifier.drawPlainBackdrop(
     onDrawBackdrop: DrawScope.(drawBackdrop: DrawScope.() -> Unit) -> Unit = DefaultOnDrawBackdrop,
     onDrawSurface: (DrawScope.() -> Unit)? = null,
     onDrawFront: (DrawScope.() -> Unit)? = null,
-    clipForeground: Boolean = true,
+): Modifier = drawPlainBackdrop(
+    backdrop, shape, effects, layerBlock, exportedBackdrop, luminanceState,
+    samplingScale, onDrawBehind, onDrawBackdrop, onDrawSurface, clipForeground = true, onDrawFront = onDrawFront,
+)
+
+/** Set [clipForeground] to false only when foreground content stays inside the native material. */
+fun Modifier.drawPlainBackdrop(
+    backdrop: Backdrop,
+    shape: () -> Shape,
+    effects: BackdropEffectScope.() -> Unit,
+    layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
+    exportedBackdrop: LayerBackdrop? = null,
+    luminanceState: BackdropLuminance? = null,
+    samplingScale: (Size, Density) -> Float = FullResolutionSampling,
+    onDrawBehind: (DrawScope.() -> Unit)? = null,
+    onDrawBackdrop: DrawScope.(drawBackdrop: DrawScope.() -> Unit) -> Unit = DefaultOnDrawBackdrop,
+    onDrawSurface: (DrawScope.() -> Unit)? = null,
+    clipForeground: Boolean,
+    onDrawFront: (DrawScope.() -> Unit)? = null,
 ): Modifier {
     val shapeProvider = ShapeProvider(shape)
     return this
@@ -228,7 +246,8 @@ fun Modifier.drawPlainBackdrop(
                 onDrawBehind = onDrawBehind,
                 onDrawBackdrop = onDrawBackdrop,
                 onDrawSurface = onDrawSurface,
-                onDrawFront = onDrawFront
+                onDrawFront = onDrawFront,
+                clipForeground = clipForeground,
             )
         )
 }
@@ -249,7 +268,28 @@ fun Modifier.drawBackdrop(
     onDrawBackdrop: DrawScope.(drawBackdrop: DrawScope.() -> Unit) -> Unit = DefaultOnDrawBackdrop,
     onDrawSurface: (DrawScope.() -> Unit)? = null,
     onDrawFront: (DrawScope.() -> Unit)? = null,
-    clipForeground: Boolean = true,
+): Modifier = drawBackdrop(
+    backdrop, shape, effects, highlight, shadow, innerShadow, layerBlock, exportedBackdrop, luminanceState,
+    samplingScale, onDrawBehind, onDrawBackdrop, onDrawSurface, clipForeground = true, onDrawFront = onDrawFront,
+)
+
+/** Set [clipForeground] to false only when foreground content stays inside the native material. */
+fun Modifier.drawBackdrop(
+    backdrop: Backdrop,
+    shape: () -> Shape,
+    effects: BackdropEffectScope.() -> Unit,
+    highlight: (() -> Highlight?)? = DefaultHighlight,
+    shadow: (() -> Shadow?)? = DefaultShadow,
+    innerShadow: (() -> InnerShadow?)? = null,
+    layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
+    exportedBackdrop: LayerBackdrop? = null,
+    luminanceState: BackdropLuminance? = null,
+    samplingScale: (Size, Density) -> Float = FullResolutionSampling,
+    onDrawBehind: (DrawScope.() -> Unit)? = null,
+    onDrawBackdrop: DrawScope.(drawBackdrop: DrawScope.() -> Unit) -> Unit = DefaultOnDrawBackdrop,
+    onDrawSurface: (DrawScope.() -> Unit)? = null,
+    clipForeground: Boolean,
+    onDrawFront: (DrawScope.() -> Unit)? = null,
 ): Modifier {
     val shapeProvider = ShapeProvider(shape)
     return this
@@ -555,16 +595,7 @@ private class DrawBackdropNode(
             return null
         }
         val consumer = layoutCoordinates?.takeIf { it.isAttached } ?: return null
-        if (graphicsLayer?.renderEffect == null) return null
-        val scale = effectScope.samplingScale
-        val size = effectScope.size
-        if (!size.width.isFinite() || !size.height.isFinite() || scale <= 0f) return null
-        val texturePadding = padding
-        val output = if (effectScope.effectTextureSize == null) effectScope.materialOutputSize else null
-        val width = maxOf(size.width + texturePadding * 2f, (output?.width ?: 0).toFloat())
-        val height = maxOf(size.height + texturePadding * 2f, (output?.height ?: 0).toFloat())
-        val region = Rect(-texturePadding / scale - 1f, -texturePadding / scale - 1f,
-            (ceil(width) - texturePadding) / scale + 1f, (ceil(height) - texturePadding) / scale + 1f)
+        val region = recordingRegion() ?: return null
         val sourceSig = backdrop.staticRecordingSignature(consumer, region) ?: return null
         return StaticRenderKey(
             backdrop = backdrop,
@@ -572,8 +603,8 @@ private class DrawBackdropNode(
             effectRevision = appliedEffectRevision,
             baseSize = baseSize,
             consumerSize = consumerSize,
-            paddingBits = texturePadding.toRawBits(),
-            scaleBits = scale.toRawBits(),
+            paddingBits = padding.toRawBits(),
+            scaleBits = effectScope.samplingScale.toRawBits(),
             densityBits = effectScope.sourceDensity.density.toRawBits(),
             fontScaleBits = effectScope.sourceDensity.fontScale.toRawBits(),
             layoutDirection = effectScope.layoutDirection,
@@ -609,6 +640,13 @@ private class DrawBackdropNode(
     private fun sourceSignature(coordinates: LayoutCoordinates?): Any? {
         if (luminanceOnly || sampleBounds != null || onDrawBackdrop !== DefaultOnDrawBackdrop) return null
         val consumer = coordinates?.takeIf { it.isAttached } ?: return null
+        val region = recordingRegion() ?: return null
+        val primary = backdrop.recordingSignature(consumer, region) ?: return null
+        val auxiliary = effectScope.auxiliaryBackdrop?.let { it.recordingSignature(consumer, region) ?: return null }
+        return listOf(primary, auxiliary, region)
+    }
+
+    private fun recordingRegion(): Rect? {
         // Only a filtered layer bounds its source to the recorded size; unfiltered layers can overflow.
         if (graphicsLayer?.renderEffect == null) return null
         val scale = effectScope.samplingScale
@@ -621,11 +659,8 @@ private class DrawBackdropNode(
         val output = if (effectScope.effectTextureSize == null) effectScope.materialOutputSize else null
         val width = maxOf(size.width + texturePadding * 2f, (output?.width ?: 0).toFloat())
         val height = maxOf(size.height + texturePadding * 2f, (output?.height ?: 0).toFloat())
-        val region = Rect(-texturePadding / scale - 1f, -texturePadding / scale - 1f,
+        return Rect(-texturePadding / scale - 1f, -texturePadding / scale - 1f,
             (ceil(width) - texturePadding) / scale + 1f, (ceil(height) - texturePadding) / scale + 1f)
-        val primary = backdrop.recordingSignature(consumer, region) ?: return null
-        val auxiliary = effectScope.auxiliaryBackdrop?.let { it.recordingSignature(consumer, region) ?: return null }
-        return listOf(primary, auxiliary, region)
     }
 
     private fun DrawScope.recordSource(applyDrawCallback: Boolean, source: GraphicsLayer? = null) {

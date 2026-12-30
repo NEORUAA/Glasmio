@@ -196,8 +196,10 @@ internal fun Backdrop.staticRecordingSignature(consumer: LayoutCoordinates, regi
             backdrop3.staticRecordingSignature(consumer, region) ?: return null,
         )
         is CombinedBackdrops -> backdrops.map { it.staticRecordingSignature(consumer, region) ?: return null }
-        else -> staticGlassRecordingSignature(consumer, region)
-            ?: if (hasBuiltInCoordinateIndependentSource()) PositionIndependentSource else null
+        // A canvas lambda can read snapshot state even when its coordinates never change.
+        // Only a fixed color and the empty source have immutable pixels by construction.
+        else -> if (isLocalColorFill() || this === emptyBackdrop()) PositionIndependentSource
+            else staticGlassRecordingSignature(consumer, region)
     }
 }
 

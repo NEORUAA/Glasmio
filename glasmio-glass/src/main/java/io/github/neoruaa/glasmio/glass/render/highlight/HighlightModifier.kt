@@ -135,7 +135,8 @@ internal class HighlightRenderer(var shapeProvider: ShapeProvider) {
         val selfClippedSupercircle = nativeStyle && isRuntimeShaderSupported() &&
             (shape == ContinuousCapsule || (shape is ContinuousRoundedRectangle && shape.continuity == Continuity.Default))
         val nextGeometry = Geometry(shape, size, layoutDirection, density, fontScale)
-        if (geometry != nextGeometry) {
+        val changed = geometry != nextGeometry || style != nextStyle
+        if (changed) {
             if (!selfClippedSupercircle) {
                 path.rewind()
                 when (val outline = shapeProvider.shape.createOutline(size, layoutDirection, this)) {
@@ -149,7 +150,7 @@ internal class HighlightRenderer(var shapeProvider: ShapeProvider) {
                 maxOf(r[0], r[1], r[2], r[3])
             } else Float.POSITIVE_INFINITY
         }
-        if (geometry != nextGeometry || style != nextStyle || shape is LiquidContactShape) {
+        if (changed || shape is LiquidContactShape) {
             shader = with(nextStyle) { createShader(shape, cache) }
             paint.shader = if (isRuntimeShaderSupported()) shader?.asComposeShader() else null
             geometry = nextGeometry
@@ -278,7 +279,8 @@ fun createFusedArtworkHighlightShader(
     val angle = (style as? HighlightStyle.Default)?.angle ?: 0f
     val falloff = (style as? HighlightStyle.Default)?.falloff ?: 1f
     val widthPx = highlight.width.value * density
-    if (widthPx <= 0f || highlight.alpha <= 0f) return null
+    val alpha = (highlight.alpha * style.color.alpha).coerceIn(0f, 1f)
+    if (widthPx <= 0f || !widthPx.isFinite() || alpha <= 0f || !alpha.isFinite()) return null
     return createFusedArtworkHighlightShaderApi36(
         bitmap = bitmap,
         size = size,
@@ -286,7 +288,7 @@ fun createFusedArtworkHighlightShader(
         widthPx = widthPx,
         angle = angle * (PI / 180.0).toFloat(),
         curvature = 0.75f * falloff.coerceAtLeast(0.01f),
-        alpha = highlight.alpha.coerceIn(0f, 1f),
+        alpha = alpha,
         matrix = matrix,
     )
 }

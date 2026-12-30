@@ -76,7 +76,7 @@ fun BackdropEffectScope.nativeFusedControlGlass(
         lensHeight > 0f && lensAmount > 0f && size.minDimension > 0f
     if (storage == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         !isRuntimeShaderSupported() ||
-        !storage.supportsNativeGlassHardwareLinearSampling ||
+        !storage.nativeGlassHardwareRendering || !storage.supportsNativeGlassHardwareLinearSampling ||
         renderEffect != null ||
         sigma > 1.45f
     ) {

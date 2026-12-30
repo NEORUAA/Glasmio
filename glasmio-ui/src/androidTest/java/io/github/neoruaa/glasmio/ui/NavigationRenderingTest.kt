@@ -151,6 +151,12 @@ import io.github.neoruaa.glasmio.glass.rememberGlassMorphRenderer
 import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
 import io.github.neoruaa.glasmio.glass.NativeControlLensStyle
 import io.github.neoruaa.glasmio.glass.nativeControlLens
+import io.github.neoruaa.glasmio.glass.nativeFusedControlGlass
+import io.github.neoruaa.glasmio.glass.render.highlight.GlassHighlightCache
+import io.github.neoruaa.glasmio.glass.render.highlight.Highlight
+import io.github.neoruaa.glasmio.glass.render.highlight.HighlightStyle
+import io.github.neoruaa.glasmio.glass.render.highlight.createFusedArtworkHighlightShader
+import io.github.neoruaa.glasmio.glass.render.highlight.drawGlassHighlight
 import io.github.neoruaa.glasmio.glass.nativeControlLensProgram
 import io.github.neoruaa.glasmio.glass.nativeControlLensReferenceProducer
 import io.github.neoruaa.glasmio.glass.render.BackdropEffectScopeImpl
@@ -209,6 +215,92 @@ import org.junit.runner.RunWith
 class NavigationRenderingTest {
     @get:Rule val compose = createComposeRule()
     private val library = GlasmioTabItem("library", "Library", SfSymbol.MusicNoteList)
+
+    @Test
+    fun unchangedGeometryStillRedrawsLiveCanvasBackdrop() {
+        val color = mutableStateOf(Color.Red)
+        compose.setContent {
+            val backdrop = rememberCanvasBackdrop { drawRect(color.value) }
+            Spacer(Modifier.size(64.dp).testTag("live-canvas")
+                .drawPlainBackdrop(backdrop, { RectangleShape }, effects = { blur(2.dp.toPx()) }))
+        }
+        fun center(): Color {
+            val pixels = compose.onNodeWithTag("live-canvas").captureToImage().toPixelMap()
+            return pixels[pixels.width / 2, pixels.height / 2]
+        }
+        assertTrue(center().red > .9f)
+        compose.runOnIdle { color.value = Color.Blue }
+        assertTrue(center().blue > .9f)
+        compose.runOnIdle { color.value = Color.Green }
+        assertTrue(center().green > .9f)
+    }
+
+    @Test
+    fun plainFusedGlassRespectsForegroundClipOptOut() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        compose.setContent {
+            val backdrop = rememberCanvasBackdrop(Color.Black)
+            Row(Modifier.background(Color.Black).testTag("plain-clip")) {
+                for (clip in listOf(true, false)) {
+                    Spacer(Modifier.size(64.dp).drawPlainBackdrop(
+                        backdrop = backdrop,
+                        shape = { ContinuousRoundedRectangle(32.dp) },
+                        effects = { nativeFusedControlGlass(isDark = false) },
+                        clipForeground = clip,
+                    ).background(Color.Red))
+                }
+            }
+        }
+        val pixels = compose.onNodeWithTag("plain-clip").captureToImage().toPixelMap()
+        assertTrue(pixels[2, 2].red < .25f)
+        assertTrue(pixels[pixels.width - 3, 2].red > .9f)
+    }
+
+    @Test
+    fun fusedArtworkCombinesStyleAndHighlightOpacity() {
+        if (android.os.Build.VERSION.SDK_INT < 36) return
+        val image = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)
+        image.eraseColor(android.graphics.Color.DKGRAY)
+        compose.setContent {
+            Canvas(Modifier.size(128.dp, 64.dp).testTag("artwork")) {
+                val side = size.height
+                val paint = android.graphics.Paint()
+                val canvas = drawContext.canvas.nativeCanvas
+                for (index in 0..1) {
+                    val highlight = if (index == 0) Highlight(style = HighlightStyle.Ambient(.25f))
+                        else Highlight(alpha = .25f)
+                    paint.shader = checkNotNull(createFusedArtworkHighlightShader(
+                        image, Size(side, side), 12.dp.toPx(), density, highlight,
+                    ))
+                    canvas.save()
+                    canvas.translate(index * side, 0f)
+                    canvas.drawRect(0f, 0f, side, side, paint)
+                    canvas.restore()
+                }
+            }
+        }
+        val pixels = compose.onNodeWithTag("artwork").captureToImage().toPixelMap()
+        val left = pixels.width / 4
+        val right = left + pixels.width / 2
+        assertTrue(pixels[left, 1].red > pixels[left, pixels.height / 2].red)
+        assertEquals(pixels[left, 1].red, pixels[right, 1].red, .01f)
+    }
+
+    @Test
+    fun sharedHighlightBuildsThePlainOutlineAfterAnUnclippedShader() {
+        if (android.os.Build.VERSION.SDK_INT < 36) return
+        val effect = mutableStateOf(Highlight.Default)
+        compose.setContent {
+            val cache = remember { GlassHighlightCache() }
+            Box(Modifier.size(64.dp).testTag("edge").background(Color.Black)
+                .drawGlassHighlight(ContinuousRoundedRectangle(14.dp), effect.value, cache))
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { effect.value = Highlight.Plain.copy(width = 4.dp) }
+        val pixels = compose.onNodeWithTag("edge").captureToImage().toPixelMap()
+        assertTrue(pixels[pixels.width / 2, 2].red > .2f)
+        assertTrue(pixels[pixels.width / 2, pixels.height / 2].red < .05f)
+    }
 
     @Test
     fun platformBlurReusesOnlyMatchingInputsUntilDetach() {
