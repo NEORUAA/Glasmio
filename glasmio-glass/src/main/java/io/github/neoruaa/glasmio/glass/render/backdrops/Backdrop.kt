@@ -28,6 +28,41 @@ fun rememberBackdrop(
     }
 }
 
+/**
+ * Wraps [backdrop] so it draws only when [enabled] returns true, while preserving static-source
+ * recording signatures for consumer layer reuse when [enabled] is unchanged.
+ */
+@Composable
+fun rememberConditionalBackdrop(
+    backdrop: Backdrop,
+    enabled: () -> Boolean,
+): Backdrop {
+    return remember(backdrop, enabled) {
+        ConditionalBackdrop(backdrop, enabled)
+    }
+}
+
+@Immutable
+internal class ConditionalBackdrop(
+    val backdrop: Backdrop,
+    val enabled: () -> Boolean,
+) : Backdrop {
+
+    override val isCoordinatesDependent: Boolean = backdrop.isCoordinatesDependent
+
+    override fun observeSourceChanges(observer: () -> Unit): () -> Unit = backdrop.observeSourceChanges(observer)
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?
+    ) {
+        if (enabled()) {
+            with(backdrop) { drawBackdrop(density, coordinates, layerBlock) }
+        }
+    }
+}
+
 @Immutable
 private class Backdrop(
     val backdrop: Backdrop,

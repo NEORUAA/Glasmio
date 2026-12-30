@@ -601,6 +601,29 @@ private const val NativeGlassCompletionShaderSuffixWithAlpha = """
 }
 """
 
+private const val NativeGlassCompletionPostMatrixUniforms = """
+uniform float4 nativePostRow0;
+uniform float4 nativePostRow1;
+uniform float4 nativePostRow2;
+uniform float4 nativePostRow3;
+uniform float4 nativePostBias;
+"""
+
+private const val NativeGlassCompletionShaderSuffixWithPostMatrix = """
+    float4 encoded = nativeAtlasEncodeRelative(completed, originalRaw);
+    float pa = encoded.a;
+    float3 unpremul = pa > .000001 ? encoded.rgb / pa : float3(0.0);
+    float4 u = float4(unpremul, pa);
+    float4 mapped = clamp(float4(
+        dot(nativePostRow0, u),
+        dot(nativePostRow1, u),
+        dot(nativePostRow2, u),
+        dot(nativePostRow3, u)
+    ) + nativePostBias, 0.0, 1.0);
+    return half4(mapped.rgb * mapped.a, mapped.a);
+}
+"""
+
 /** Preserve the transparent capture's transfer; only the foreground delta receives coverage. */
 private const val NativeGlassCompletionPressGlowSuffix = """
     float4 encoded = float4(half4(nativeAtlasEncodeRelative(completed, originalRaw)));
@@ -649,6 +672,7 @@ internal fun nativeGlassCompletionShader(topology: NativeGlassCompletionTopology
     twoRateSample: Boolean = false,
     customShadowDistance: Boolean = true,
     menuTransition: Boolean = false,
+    postColorMatrix: Boolean = false,
 ): String {
     val sourceFace = if (topology.hasSourceRecipe) {
         val face = if (topology.hasSourceAppearance) "source_navigationMaterialFaceRawForAppearance(sampled, sourceAlternate)"
@@ -682,6 +706,7 @@ internal fun nativeGlassCompletionShader(topology: NativeGlassCompletionTopology
         hasTint = topology.hasTargetTintMatrix,
     ) + sourceFunctions + NativeGlassCompletionShaderPrefix +
         (if (menuTransition) "uniform float nativeOutputAlpha;\n" else "") +
+        (if (postColorMatrix) NativeGlassCompletionPostMatrixUniforms else "") +
         (if (hasShadow) NativeGlassCompletionShadowUniforms else "") +
         (if (hasShadow && topology.hasSourceShadow) NativeGlassCompletionSourceShadowUniforms else "") +
         (if (topology.hasPressGlow) NativePressGlowApplyFunctions + NativePressGlowMaskFunctions else "") + """
@@ -776,7 +801,11 @@ float4 nativeCompletionTint(float4 destination, float3 original, float mask, flo
     } + if (topology.hasPressGlow) {
         if (menuTransition) NativeGlassCompletionPressGlowSuffixWithAlpha else NativeGlassCompletionPressGlowSuffix
     } else {
-        if (menuTransition) NativeGlassCompletionShaderSuffixWithAlpha else NativeGlassCompletionShaderSuffix
+        when {
+            menuTransition -> NativeGlassCompletionShaderSuffixWithAlpha
+            postColorMatrix -> NativeGlassCompletionShaderSuffixWithPostMatrix
+            else -> NativeGlassCompletionShaderSuffix
+        }
     }
 }
 

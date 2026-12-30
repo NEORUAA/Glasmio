@@ -9,6 +9,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -17,6 +19,9 @@ import io.github.neoruaa.glasmio.glass.render.BackdropEffectScope
 import io.github.neoruaa.glasmio.glass.render.BackdropEffectScopeImpl
 import io.github.neoruaa.glasmio.glass.render.GlassColorSpaceShaderFunctions
 import io.github.neoruaa.glasmio.glass.render.asAndroidRuntimeShader
+import io.github.neoruaa.glasmio.glass.render.effects.blur
+import io.github.neoruaa.glasmio.glass.render.effects.colorFilter
+import io.github.neoruaa.glasmio.glass.render.effects.lens
 import io.github.neoruaa.glasmio.glass.render.isRuntimeShaderSupported
 import io.github.neoruaa.glasmio.glass.render.internal.FilterOutputInset
 import io.github.neoruaa.glasmio.glass.render.optics.glassCornerRadii
@@ -25,6 +30,7 @@ import io.github.neoruaa.glasmio.glass.render.optics.NativeGlassSpectralFunction
 import io.github.neoruaa.glasmio.glass.render.optics.CustomGlassChromaticFunctions
 import java.util.LinkedHashMap
 import kotlin.math.ceil
+import kotlin.math.exp
 import kotlin.math.max
 
 /**
@@ -40,6 +46,255 @@ fun BackdropEffectScope.nativeControlGlass(
     material: NavigationGlassMaterial? = null,
     optics: BackdropEffectScope.() -> Unit,
 ) = nativeControlGlassImpl(isDark, materialAlpha, idleColor, overlayColor, material, optics = optics)
+
+/**
+ * Single-pass fused control glass combining Gaussian blur, inward SDF lens refraction, native
+ * coverage/edge completion, and optional post-completion [postColorMatrix] directly on a single
+ * captured source texture — eliminating intermediate blur, lens, region-pack, BlendMode.PLUS, and
+ * color-filter render passes while preserving exact optical output.
+ *
+ * Falls back cleanly to multi-pass [nativeControlGlassImpl] when [blurRadius] exceeds the
+ * single-pass 4x4 hardware-bilinear Gaussian exactness envelope or hardware linear sampling is
+ * unavailable.
+ */
+fun BackdropEffectScope.nativeFusedControlGlass(
+    isDark: Boolean,
+    materialAlpha: Float = 1f,
+    blurRadius: Float = 0f,
+    lensHeight: Float = 0f,
+    lensAmount: Float = 0f,
+    material: NavigationGlassMaterial? = null,
+    postColorMatrix: ColorMatrix? = null,
+    idleColor: Color = Color.Transparent,
+    overlayColor: Color = Color.Transparent,
+) {
+    val storage = this as? BackdropEffectScopeImpl
+    val clampedBlur = blurRadius.takeIf { it.isFinite() && it > 0f } ?: 0f
+    // Android RenderEffect.createBlurEffect converts radius -> Skia sigma via 0.57735 * r + 0.5.
+    val sigma = if (clampedBlur > 0f) 0.57735f * clampedBlur + 0.5f else 0f
+    val hasLens = lensHeight.isFinite() && lensAmount.isFinite() &&
+        lensHeight > 0f && lensAmount > 0f && size.minDimension > 0f
+    if (storage == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        !isRuntimeShaderSupported() ||
+        !storage.supportsNativeGlassHardwareLinearSampling ||
+        renderEffect != null ||
+        sigma > 1.45f
+    ) {
+        val fallbackPadding = maxOf(ceil(sigma * 3.5f), if (hasLens) lensAmount else 0f, 4f)
+        nativeControlGlassImpl(
+            isDark = isDark,
+            materialAlpha = materialAlpha,
+            idleColor = idleColor,
+            overlayColor = overlayColor,
+            material = material,
+            sourcePadding = fallbackPadding,
+        ) {
+            if (clampedBlur > 0f) blur(clampedBlur)
+            if (hasLens) lens(lensHeight, lensAmount)
+        }
+        if (postColorMatrix != null) colorFilter(ColorFilter.colorMatrix(postColorMatrix))
+        return
+    }
+    applyFusedControlGlass(
+        storage = storage,
+        isDark = isDark,
+        materialAlpha = materialAlpha,
+        sigma = sigma,
+        hasLens = hasLens,
+        lensHeight = lensHeight,
+        lensAmount = lensAmount,
+        material = material,
+        postColorMatrix = postColorMatrix,
+        idleColor = idleColor,
+        overlayColor = overlayColor,
+    )
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun BackdropEffectScope.applyFusedControlGlass(
+    storage: BackdropEffectScopeImpl,
+    isDark: Boolean,
+    materialAlpha: Float,
+    sigma: Float,
+    hasLens: Boolean,
+    lensHeight: Float,
+    lensAmount: Float,
+    material: NavigationGlassMaterial?,
+    postColorMatrix: ColorMatrix?,
+    idleColor: Color,
+    overlayColor: Color,
+) {
+
+    val blurMode = when {
+        sigma <= 0f -> 0
+        sigma <= 0.85f -> 1 // 3x3 hardware-bilinear Gaussian (9 taps, max step error <= 0.25/255)
+        else -> 2           // 4x4 hardware-bilinear Gaussian (16 taps, max step error <= 0.74/255 at 520dpi)
+    }
+    var blurP0 = 0f
+    var blurP1 = 0f
+    var blurP2 = 0f
+    var blurP3 = 0f
+    val blurPad: Float
+    when (blurMode) {
+        0 -> blurPad = 2f
+        1 -> {
+            val inv2s2 = 0.5 / (sigma.toDouble() * sigma.toDouble())
+            val w0 = 1.0
+            val w1 = exp(-1.0 * inv2s2)
+            val w2 = exp(-4.0 * inv2s2)
+            val w12 = w1 + w2
+            val d = (1.0 * w1 + 2.0 * w2) / w12
+            val norm = w0 + 2.0 * w12
+            blurP0 = d.toFloat()
+            blurP1 = (w0 / norm).toFloat()
+            blurP2 = (w12 / norm).toFloat()
+            blurPad = ceil(d.toFloat() + 1.5f)
+        }
+        else -> {
+            val inv2s2 = 0.5 / (sigma.toDouble() * sigma.toDouble())
+            val w0h = 0.5
+            val w1 = exp(-1.0 * inv2s2)
+            val w2 = exp(-4.0 * inv2s2)
+            val w3 = exp(-9.0 * inv2s2)
+            val a1 = w0h + w1
+            val d1 = w1 / a1
+            val a2 = w2 + w3
+            val d2 = (2.0 * w2 + 3.0 * w3) / a2
+            val norm = 2.0 * (a1 + a2)
+            blurP0 = d1.toFloat()
+            blurP1 = (a1 / norm).toFloat()
+            blurP2 = d2.toFloat()
+            blurP3 = (a2 / norm).toFloat()
+            blurPad = ceil(d2.toFloat() + 1.5f)
+        }
+    }
+    val lensOverflow = if (hasLens) (lensAmount - size.minDimension).coerceAtLeast(0f) else 0f
+    val requiredPad = maxOf(blurPad + lensOverflow, 4f)
+    padding = max(padding, requiredPad)
+
+    val base = IntSize(
+        ceil(size.width + padding * 2f).toInt().coerceAtLeast(1),
+        ceil(size.height + padding * 2f).toInt().coerceAtLeast(1),
+    )
+    val resolvedCompletion = NativeGlassCompletion(
+        recipe = NavigationMaterialRecipe.resolve(isDark, material),
+        isDark = isDark,
+        clearFraction = if (material == NavigationGlassMaterial.Clear) 1f else 0f,
+        materialAlpha = materialAlpha,
+        edgeAlpha = materialAlpha,
+        idleColor = idleColor,
+        overlayColor = overlayColor,
+    )
+    val topology = resolvedCompletion.programTopology()
+    val hasPostMatrix = postColorMatrix != null
+    val colorManaged = storage.colorManagedNativeGlass
+    val shaderKey = "Glasmio.NativeControl.fused.$colorManaged.$blurMode.$hasLens.$hasPostMatrix.${topology.cacheKey}"
+    val sources = storage.cachedResource("Glasmio.NativeControl.fused.sources") {
+        mutableMapOf<String, String>()
+    }
+    val source = sources.getOrPut(shaderKey) {
+        buildFusedControlGlassShader(
+            colorManaged = colorManaged,
+            blurMode = blurMode,
+            hasLens = hasLens,
+            hasPostMatrix = hasPostMatrix,
+            topology = topology,
+        )
+    }
+    val shader = obtainRuntimeShader(shaderKey, source).asAndroidRuntimeShader()
+    shader.setFloatUniform("size", size.width, size.height)
+    shader.setFloatUniform("cornerRadii", glassCornerRadii(shape, size, layoutDirection, this))
+    shader.setFloatUniform("nativeFusedBaseSize", base.width.toFloat(), base.height.toFloat())
+    if (hasLens) {
+        shader.setFloatUniform("nativeFusedLens", lensHeight, lensAmount, 1f / lensHeight.coerceAtLeast(0.001f))
+    }
+    if (blurMode != 0) {
+        shader.setFloatUniform("nativeFusedBlur", blurP0, blurP1, blurP2, blurP3)
+    }
+    if (postColorMatrix != null) {
+        val m = postColorMatrix.values
+        shader.setFloatUniform("nativePostRow0", m[0], m[1], m[2], m[3])
+        shader.setFloatUniform("nativePostRow1", m[5], m[6], m[7], m[8])
+        shader.setFloatUniform("nativePostRow2", m[10], m[11], m[12], m[13])
+        shader.setFloatUniform("nativePostRow3", m[15], m[16], m[17], m[18])
+        shader.setFloatUniform("nativePostBias", m[4] / 255f, m[9] / 255f, m[14] / 255f, m[19] / 255f)
+    }
+    storage.effectTextureSize = base
+    storage.materializedMipAtlas = null
+    storage.materializedInputEffects = emptyList()
+    configureNativeGlassCompletion(shader, resolvedCompletion, storage, Offset(padding, padding))
+    renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
+}
+
+private fun buildFusedControlGlassShader(
+    colorManaged: Boolean,
+    blurMode: Int,
+    hasLens: Boolean,
+    hasPostMatrix: Boolean,
+    topology: NativeGlassCompletionTopology,
+): String {
+    val lensStep = if (hasLens) {
+        """
+    if (field.x <= 0.0 && -field.x < nativeFusedLens.x) {
+        p += field.yz * nativeGlassDisplacement(field.x, nativeFusedLens.z, -nativeFusedLens.y);
+    }
+"""
+    } else ""
+    val blurBody = when (blurMode) {
+        0 -> "    float4 sampled = nativeAtlasDecode(nativeFusedSample(p));\n"
+        1 -> """
+    float d = nativeFusedBlur.x;
+    float w0 = nativeFusedBlur.y;
+    float w1 = nativeFusedBlur.z;
+    float4 r0 = nativeFusedSample(p + float2(-d, -d)) * w1 + nativeFusedSample(p + float2(0.0, -d)) * w0 + nativeFusedSample(p + float2(d, -d)) * w1;
+    float4 r1 = nativeFusedSample(p + float2(-d, 0.0)) * w1 + nativeFusedSample(p) * w0 + nativeFusedSample(p + float2(d, 0.0)) * w1;
+    float4 r2 = nativeFusedSample(p + float2(-d, d)) * w1 + nativeFusedSample(p + float2(0.0, d)) * w0 + nativeFusedSample(p + float2(d, d)) * w1;
+    float4 sampled = nativeAtlasDecode(r0 * w1 + r1 * w0 + r2 * w1);
+"""
+        else -> """
+    float d1 = nativeFusedBlur.x;
+    float w1 = nativeFusedBlur.y;
+    float d2 = nativeFusedBlur.z;
+    float w2 = nativeFusedBlur.w;
+    float4 r0 = (nativeFusedSample(p + float2(-d2, -d2)) + nativeFusedSample(p + float2(d2, -d2))) * w2
+              + (nativeFusedSample(p + float2(-d1, -d2)) + nativeFusedSample(p + float2(d1, -d2))) * w1;
+    float4 r1 = (nativeFusedSample(p + float2(-d2, -d1)) + nativeFusedSample(p + float2(d2, -d1))) * w2
+              + (nativeFusedSample(p + float2(-d1, -d1)) + nativeFusedSample(p + float2(d1, -d1))) * w1;
+    float4 r2 = (nativeFusedSample(p + float2(-d2, d1)) + nativeFusedSample(p + float2(d2, d1))) * w2
+              + (nativeFusedSample(p + float2(-d1, d1)) + nativeFusedSample(p + float2(d1, d1))) * w1;
+    float4 r3 = (nativeFusedSample(p + float2(-d2, d2)) + nativeFusedSample(p + float2(d2, d2))) * w2
+              + (nativeFusedSample(p + float2(-d1, d2)) + nativeFusedSample(p + float2(d1, d2))) * w1;
+    float4 sampled = nativeAtlasDecode((r0 + r3) * w2 + (r1 + r2) * w1);
+"""
+    }
+    return nativeGlassCompletionFieldFunctions(NativeDefaultFieldShader, topology.needsRoundedField) +
+        nativeGlassAtlasColorFunctions(colorManaged) +
+        (if (hasLens) NativeGlassRefractionFunctions else "") +
+        NativeControlFlushFunctions +
+        """
+uniform shader content;
+uniform float2 nativeFusedBaseSize;
+""" +
+        (if (hasLens) "uniform float3 nativeFusedLens;\n" else "") +
+        (if (blurMode != 0) "uniform float4 nativeFusedBlur;\n" else "") +
+        """
+float4 nativeFusedSample(float2 c) {
+    return float4(content.eval(clamp(c, float2(0.5), nativeFusedBaseSize - float2(0.5))));
+}
+float4 nativeAtlasBilinear(float2 coordinate, int level) {
+    return nativeAtlasDecode(nativeFusedSample(coordinate));
+}
+float4 nativeAtlasFiltered(float2 coordinate, float3 field) {
+    float2 p = coordinate;
+$lensStep$blurBody    return float4(nativeAtlasFlush(sampled.rgb / max(sampled.a, .000001)), sampled.a);
+}
+""" +
+        nativeGlassCompletionShader(
+            topology = topology,
+            customShadowDistance = false,
+            postColorMatrix = hasPostMatrix,
+        )
+}
 
 internal fun BackdropEffectScope.nativeControlGlassImpl(
     isDark: Boolean,

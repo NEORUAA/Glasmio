@@ -61,7 +61,9 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.isLocalColorFill
 import io.github.neoruaa.glasmio.glass.render.backdrops.isUnitTranslation
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberBoundedLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.preservesContent
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.staticRecordingSignature
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import kotlin.math.ceil
@@ -497,6 +499,11 @@ internal fun Backdrop.hasBuiltInGlassLayerBlockIndependentSource(): Boolean = wh
     else -> false
 }
 
+internal fun Backdrop.staticGlassRecordingSignature(consumer: LayoutCoordinates, region: Rect): Any? = when (this) {
+    is SharedGlassBackdrop -> staticRecordingSignature(consumer, region)
+    else -> null
+}
+
 private val BottomCaptureHeight = 240.dp
 
 private class SharedGlassBackdrop(
@@ -540,6 +547,37 @@ private class SharedGlassBackdrop(
     }
 
     internal fun hasLayerBlockIndependentBase(): Boolean = base.hasBuiltInLayerBlockIndependentSource()
+
+    internal fun staticRecordingSignature(consumer: LayoutCoordinates, region: Rect): Any? {
+        if (deferredCapture != null || detachedCapture != null) return null
+        if (!source.staticContent || !source.graphicsLayer.preservesContent()) return null
+        val sourceCoordinates = backdropSourcePositions[source]?.get()?.takeIf { it.isAttached } ?: return null
+        if (!consumer.isAttached || sourceCoordinates.size != source.graphicsLayer.size) return null
+        val baseSig = if (base === source) null else (base.staticRecordingSignature(consumer, region) ?: return null)
+        // Track exact source-to-consumer transform and recording revision for the shared raster.
+        sampleToConsumer.reset()
+        if (sourceCoordinates.findRootCoordinates() === consumer.findRootCoordinates()) {
+            try {
+                consumer.transformFrom(sourceCoordinates, sampleToConsumer)
+            } catch (_: Exception) {
+                sampleToConsumer.reset()
+                sourceCoordinates.transformToScreen(sampleToConsumer)
+                screenToConsumerBounds.reset()
+                consumer.transformToScreen(screenToConsumerBounds)
+                screenToConsumerBounds.invert()
+                sampleToConsumer *= screenToConsumerBounds
+            }
+        } else {
+            sourceCoordinates.transformToScreen(sampleToConsumer)
+            screenToConsumerBounds.reset()
+            consumer.transformToScreen(screenToConsumerBounds)
+            screenToConsumerBounds.invert()
+            sampleToConsumer *= screenToConsumerBounds
+        }
+        val vals = sampleToConsumer.values
+        if (vals.any { !it.isFinite() }) return null
+        return SharedStaticSignature(source, source.recordingRevision, baseSig, vals.copyOf())
+    }
 
     override val isCoordinatesDependent: Boolean get() = true
 
@@ -725,4 +763,23 @@ internal fun Backdrop.boundedSampleRegion(coordinates: LayoutCoordinates, logica
     this is SharedGlassBackdrop -> boundedSamples(coordinates, logicalSize)
     isLocalColorFill() -> Rect(Offset.Zero, logicalSize)
     else -> null
+}
+
+private class SharedStaticSignature(
+    val source: LayerBackdrop,
+    val revision: Long,
+    val base: Any?,
+    val transform: FloatArray,
+) {
+    override fun equals(other: Any?): Boolean =
+        other is SharedStaticSignature && other.source === source && other.revision == revision &&
+            other.base == base && other.transform.contentEquals(transform)
+
+    override fun hashCode(): Int {
+        var h = System.identityHashCode(source)
+        h = 31 * h + revision.hashCode()
+        h = 31 * h + (base?.hashCode() ?: 0)
+        h = 31 * h + transform.contentHashCode()
+        return h
+    }
 }

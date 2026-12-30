@@ -73,6 +73,7 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.hasBuiltInCoordinateInde
 import io.github.neoruaa.glasmio.glass.render.backdrops.hasBuiltInLayerBlockIndependentSource
 import io.github.neoruaa.glasmio.glass.render.backdrops.recordingSignature
 import io.github.neoruaa.glasmio.glass.render.backdrops.preservesContent
+import io.github.neoruaa.glasmio.glass.render.backdrops.staticRecordingSignature
 import io.github.neoruaa.glasmio.glass.render.highlight.Highlight
 import io.github.neoruaa.glasmio.glass.render.highlight.HighlightElement
 import io.github.neoruaa.glasmio.glass.render.internal.ShapeProvider
@@ -203,7 +204,8 @@ fun Modifier.drawPlainBackdrop(
     onDrawBehind: (DrawScope.() -> Unit)? = null,
     onDrawBackdrop: DrawScope.(drawBackdrop: DrawScope.() -> Unit) -> Unit = DefaultOnDrawBackdrop,
     onDrawSurface: (DrawScope.() -> Unit)? = null,
-    onDrawFront: (DrawScope.() -> Unit)? = null
+    onDrawFront: (DrawScope.() -> Unit)? = null,
+    clipForeground: Boolean = true,
 ): Modifier {
     val shapeProvider = ShapeProvider(shape)
     return this
@@ -246,7 +248,8 @@ fun Modifier.drawBackdrop(
     onDrawBehind: (DrawScope.() -> Unit)? = null,
     onDrawBackdrop: DrawScope.(drawBackdrop: DrawScope.() -> Unit) -> Unit = DefaultOnDrawBackdrop,
     onDrawSurface: (DrawScope.() -> Unit)? = null,
-    onDrawFront: (DrawScope.() -> Unit)? = null
+    onDrawFront: (DrawScope.() -> Unit)? = null,
+    clipForeground: Boolean = true,
 ): Modifier {
     val shapeProvider = ShapeProvider(shape)
     return this
@@ -299,7 +302,8 @@ fun Modifier.drawBackdrop(
                 onDrawBehind = onDrawBehind,
                 onDrawBackdrop = onDrawBackdrop,
                 onDrawSurface = onDrawSurface,
-                onDrawFront = onDrawFront
+                onDrawFront = onDrawFront,
+                clipForeground = clipForeground,
             )
         )
 }
@@ -318,6 +322,7 @@ private class DrawBackdropElement(
     val onDrawFront: (DrawScope.() -> Unit)?,
     val luminanceOnly: Boolean = false,
     val sampleBounds: (() -> Rect)? = null,
+    val clipForeground: Boolean = true,
 ) : ModifierNodeElement<DrawBackdropNode>() {
 
     override fun create(): DrawBackdropNode {
@@ -335,6 +340,7 @@ private class DrawBackdropElement(
             onDrawFront = onDrawFront,
             luminanceOnly = luminanceOnly,
             sampleBounds = sampleBounds,
+            clipForeground = clipForeground,
         )
     }
 
@@ -355,6 +361,7 @@ private class DrawBackdropElement(
         node.onDrawFront = onDrawFront
         node.luminanceOnly = luminanceOnly
         node.sampleBounds = sampleBounds
+        node.clipForeground = clipForeground
         node.invalidateDrawCache()
     }
 
@@ -392,6 +399,7 @@ private class DrawBackdropElement(
         if (onDrawFront != other.onDrawFront) return false
         if (luminanceOnly != other.luminanceOnly) return false
         if (sampleBounds != other.sampleBounds) return false
+        if (clipForeground != other.clipForeground) return false
 
         return true
     }
@@ -410,6 +418,7 @@ private class DrawBackdropElement(
         result = 31 * result + (onDrawFront?.hashCode() ?: 0)
         result = 31 * result + luminanceOnly.hashCode()
         result = 31 * result + (sampleBounds?.hashCode() ?: 0)
+        result = 31 * result + clipForeground.hashCode()
         return result
     }
 }
@@ -428,6 +437,7 @@ private class DrawBackdropNode(
     var onDrawFront: (DrawScope.() -> Unit)?,
     luminanceOnly: Boolean,
     var sampleBounds: (() -> Rect)?,
+    var clipForeground: Boolean,
 ) : LayoutModifierNode, DrawModifierNode, GlobalPositionAwareModifierNode, ObserverModifierNode, Modifier.Node() {
 
     // The retained layer block must refresh its outline even when only the shape changes.
@@ -488,6 +498,7 @@ private class DrawBackdropNode(
     private val onBackdropSourceChanged: () -> Unit = {
         if (isAttached && !keepsStaticSourceRecording()) {
             recordedSourceSignature = null
+            recordedStaticKey = null
             invalidateDraw()
             luminanceState?.let { state ->
                 luminanceRevision++
@@ -517,6 +528,60 @@ private class DrawBackdropNode(
     // What the current source recordings contain relative to this consumer; see recordingSignature.
     private var recordedSourceSignature: Any? = null
     private var recordedStaticSourceRevision: Long? = null
+    private var recordedStaticKey: StaticRenderKey? = null
+
+    private data class StaticRenderKey(
+        val backdrop: Backdrop,
+        val sourceSignature: Any,
+        val effectRevision: Int,
+        val baseSize: IntSize,
+        val consumerSize: IntSize,
+        val paddingBits: Int,
+        val scaleBits: Int,
+        val densityBits: Int,
+        val fontScaleBits: Int,
+        val layoutDirection: LayoutDirection,
+        val hardware: Boolean,
+        val colorManaged: Boolean,
+        val headroomBits: Int,
+    )
+
+    private fun currentStaticRenderKey(baseSize: IntSize, consumerSize: IntSize): StaticRenderKey? {
+        if (luminanceOnly || sampleBounds != null || onDrawBackdrop !== DefaultOnDrawBackdrop ||
+            exportedBackdrop != null || stationaryFrame != null || layerBlock != null ||
+            effectScope.auxiliaryBackdrop != null
+        ) return null
+        if (luminanceState != null && (luminanceSourceDirty || luminanceProbeRevision != luminanceRevision || luminanceProbeLayer == null)) {
+            return null
+        }
+        val consumer = layoutCoordinates?.takeIf { it.isAttached } ?: return null
+        if (graphicsLayer?.renderEffect == null) return null
+        val scale = effectScope.samplingScale
+        val size = effectScope.size
+        if (!size.width.isFinite() || !size.height.isFinite() || scale <= 0f) return null
+        val texturePadding = padding
+        val output = if (effectScope.effectTextureSize == null) effectScope.materialOutputSize else null
+        val width = maxOf(size.width + texturePadding * 2f, (output?.width ?: 0).toFloat())
+        val height = maxOf(size.height + texturePadding * 2f, (output?.height ?: 0).toFloat())
+        val region = Rect(-texturePadding / scale - 1f, -texturePadding / scale - 1f,
+            (ceil(width) - texturePadding) / scale + 1f, (ceil(height) - texturePadding) / scale + 1f)
+        val sourceSig = backdrop.staticRecordingSignature(consumer, region) ?: return null
+        return StaticRenderKey(
+            backdrop = backdrop,
+            sourceSignature = sourceSig,
+            effectRevision = appliedEffectRevision,
+            baseSize = baseSize,
+            consumerSize = consumerSize,
+            paddingBits = texturePadding.toRawBits(),
+            scaleBits = scale.toRawBits(),
+            densityBits = effectScope.sourceDensity.density.toRawBits(),
+            fontScaleBits = effectScope.sourceDensity.fontScale.toRawBits(),
+            layoutDirection = effectScope.layoutDirection,
+            hardware = effectScope.nativeGlassHardwareRendering,
+            colorManaged = effectScope.colorManagedNativeGlass,
+            headroomBits = effectScope.nativeGlassHeadroom.toRawBits(),
+        )
+    }
 
     private fun keepsStaticSourceRecording(): Boolean {
         val source = backdrop as? LayerBackdrop ?: return false
@@ -720,7 +785,7 @@ private class DrawBackdropNode(
         return stationary.mipTransform(effectScope.sourceDensity, transform, padding)
     }
 
-    private val drawBackdropLayer: DrawScope.() -> Unit = {
+    private val drawBackdropLayer: DrawScope.() -> Unit = block@{
         val layer = graphicsLayer
         if (layer != null) {
             val baseSize = IntSize(
@@ -731,6 +796,14 @@ private class DrawBackdropNode(
             val outputSize = effectScope.materialOutputSize
             val consumerSize = if (outputSize == null) recordingSize else IntSize(
                 maxOf(recordingSize.width, outputSize.width), maxOf(recordingSize.height, outputSize.height))
+            val staticKey = currentStaticRenderKey(baseSize, consumerSize)
+            if (staticKey != null && staticKey == recordedStaticKey &&
+                recordedConsumerSize == consumerSize && layer.size != IntSize.Zero && !layer.isReleased
+            ) {
+                layer.topLeft = IntOffset.Zero
+                drawRecordedBackdrop()
+                return@block
+            }
             recordedConsumerSize = consumerSize
             val producerEffects = effectScope.materializedInputEffects
             val mipAtlas = effectScope.materializedMipAtlas
@@ -869,17 +942,28 @@ private class DrawBackdropNode(
                     recordLayer(this@DrawBackdropNode, backing, recordingSize, recordAtlasBackingBlock)
                     recordLayer(this@DrawBackdropNode, layer, finalInputSize, recordAtlasConsumerBlock)
                 } else recordLayer(this@DrawBackdropNode, layer, finalInputSize, recordAtlasBackingBlock)
-            } else if (source != null) {
-                recordLayer(this@DrawBackdropNode, layer, consumerSize, recordBackdropFromLuminanceBlock)
             } else {
-                recordLayer(this@DrawBackdropNode, layer, consumerSize, recordBackdropBlock)
+                val directSize = if (effectScope.nativeGlassHardwareRendering && effectScope.nativeMaterialCompleted &&
+                    android.os.Build.VERSION.SDK_INT >= 36
+                ) {
+                    consumerBacking.resolve(consumerSize, alignTo64 = true, inset = effectScope.outputInset)
+                } else consumerSize
+                if (source != null) {
+                    recordLayer(this@DrawBackdropNode, layer, directSize, recordBackdropFromLuminanceBlock)
+                } else {
+                    recordLayer(this@DrawBackdropNode, layer, directSize, recordBackdropBlock)
+                }
             }
 
             layer.topLeft = IntOffset.Zero
             drawRecordedBackdrop()
             recordedSourceSignature = sourceSignature(layoutCoordinates)
             recordedStaticSourceRevision = (backdrop as? LayerBackdrop)?.takeIf { it.staticContent }?.recordingRevision
-        } else recordedSourceSignature = null
+            recordedStaticKey = staticKey
+        } else {
+            recordedSourceSignature = null
+            recordedStaticKey = null
+        }
     }
 
     override fun MeasureScope.measure(
@@ -948,9 +1032,15 @@ private class DrawBackdropNode(
             onDrawBehind?.invoke(this)
             drawBackdropLayer()
             recordExportedBackdrop()
-            withForegroundClip {
+            if (clipForeground) {
+                withForegroundClip {
+                    onDrawSurface?.invoke(this)
+                    this@draw.drawContent()
+                    onDrawFront?.invoke(this)
+                }
+            } else {
                 onDrawSurface?.invoke(this)
-                this@draw.drawContent()
+                drawContent()
                 onDrawFront?.invoke(this)
             }
         } else if (shapeProvider.shape.createOutline(size, layoutDirection, this).needsConcaveClip()) {
@@ -1025,6 +1115,7 @@ private class DrawBackdropNode(
     fun updateBackdrop(value: Backdrop) {
         if (backdrop === value) return
         recordedSourceSignature = null
+        recordedStaticKey = null
         // An old source's in-flight snapshot must not publish into the replacement.
         luminanceGeneration++
         luminanceJob?.cancel()
@@ -1326,6 +1417,7 @@ private class DrawBackdropNode(
         // Publish the filter only while recording its matching source planes. Applying it
         // to a retained atlas from the previous frame can expose rectangular artifacts.
         // The wrapped layer that records this draw must observe effect changes itself.
+        recordedStaticKey = null
         effectRevision++
         invalidateDraw()
     }
@@ -1355,6 +1447,7 @@ private class DrawBackdropNode(
         atlasProducerLayer = null
         consumerBacking.reset()
         recordedSourceSignature = null
+        recordedStaticKey = null
         appliedEffectRevision = -1
     }
 
@@ -1426,6 +1519,7 @@ private class DrawBackdropNode(
         stationaryFrame = null
         completedLayout = false
         recordedSourceSignature = null
+        recordedStaticKey = null
         layoutCoordinates = null
         exportedBackdrop?.clearRecordingCoordinates()
     }

@@ -19,6 +19,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.unit.Density
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.hasBuiltInGlassLayerBlockIndependentSource
+import io.github.neoruaa.glasmio.glass.staticGlassRecordingSignature
 
 @Composable
 fun rememberCombinedBackdrop(
@@ -154,6 +155,7 @@ private class CombinedBackdrops(
 internal fun Backdrop.recordingSignature(consumer: LayoutCoordinates, region: Rect): Any? {
     return when (this) {
         is LayerBackdrop -> recordingSignature(consumer, region)
+        is ConditionalBackdrop -> if (!enabled()) DisabledConditionalSource else backdrop.recordingSignature(consumer, region)
         is Combined2Backdrops -> listOf(
             backdrop1.recordingSignature(consumer, region) ?: return null,
             backdrop2.recordingSignature(consumer, region) ?: return null,
@@ -169,4 +171,41 @@ internal fun Backdrop.recordingSignature(consumer: LayoutCoordinates, region: Re
     }
 }
 
+/**
+ * Full content-and-position signature for static backdrops whose pixels only change when their
+ * owning [LayerBackdrop] records a new revision. Equal signatures guarantee identical sampled
+ * pixels even across ancestor display-list replays, or null if the source is live/unknown.
+ */
+internal fun Backdrop.staticRecordingSignature(consumer: LayoutCoordinates, region: Rect): Any? {
+    return when (this) {
+        is LayerBackdrop -> {
+            if (!staticContent || !graphicsLayer.preservesContent()) return null
+            val recorded = layerCoordinates?.takeIf { it.isAttached } ?: return null
+            if (recorded.size != graphicsLayer.size) return null
+            val pos = recordingSignature(consumer, region) ?: return null
+            StaticLayerSignature(this, recordingRevision, pos)
+        }
+        is ConditionalBackdrop -> if (!enabled()) DisabledConditionalSource else backdrop.staticRecordingSignature(consumer, region)
+        is Combined2Backdrops -> listOf(
+            backdrop1.staticRecordingSignature(consumer, region) ?: return null,
+            backdrop2.staticRecordingSignature(consumer, region) ?: return null,
+        )
+        is Combined3Backdrops -> listOf(
+            backdrop1.staticRecordingSignature(consumer, region) ?: return null,
+            backdrop2.staticRecordingSignature(consumer, region) ?: return null,
+            backdrop3.staticRecordingSignature(consumer, region) ?: return null,
+        )
+        is CombinedBackdrops -> backdrops.map { it.staticRecordingSignature(consumer, region) ?: return null }
+        else -> staticGlassRecordingSignature(consumer, region)
+            ?: if (hasBuiltInCoordinateIndependentSource()) PositionIndependentSource else null
+    }
+}
+
 private object PositionIndependentSource
+private object DisabledConditionalSource
+
+private data class StaticLayerSignature(
+    val backdrop: LayerBackdrop,
+    val revision: Long,
+    val position: Any,
+)
